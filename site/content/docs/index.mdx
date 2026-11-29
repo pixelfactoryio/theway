@@ -4,17 +4,11 @@ description: The concepts theway is built on.
 ---
 
 import { ConceptFlow } from '@/components/concept-flow';
-import { FileText, Gauge, ScrollText, Workflow, ListOrdered, MessageSquareText } from 'lucide-react';
+import { FileText, Gauge, ScrollText } from 'lucide-react';
 
 <ConceptFlow />
 
-## The engine
-
-<Cards className="concept-cards">
-  <Card icon={<Workflow />} title="Workflow" href="/docs/concepts/workflows/" description="An ordered list of steps in a YAML file. Write your own, or edit a shipped one." />
-  <Card icon={<ListOrdered />} title="Step" href="/docs/concepts/workflows/#steps" description="Runs one prompt with its inputs, in your session or through agents. On fail, runs its fix and tries again." />
-  <Card icon={<MessageSquareText />} title="Prompt" href="/docs/concepts/workflows/#pass-fail-blocked" description="A step's instructions, in Markdown. Answers pass, fail or blocked." />
-</Cards>
+## A workflow's steps
 
 ```yaml
 - uses: prompts/review.md
@@ -29,7 +23,7 @@ Edit a shipped workflow or prompt, or write your own, for every project or for o
 
 ## Shipped workflows
 
-The shipped workflows are spec-first: `engineering` writes a change, then `develop` or `agents` implements it.
+Spec-first: `engineering` writes a change, then `develop` or `agents` implements it.
 
 <Cards className="concept-cards">
   <Card icon={<FileText />} title="Change" href="/docs/concepts/changes/" description="One unit of work, such as add-rate-limiting: a spec and an ordered task list." />
