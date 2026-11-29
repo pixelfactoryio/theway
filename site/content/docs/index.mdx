@@ -1,27 +1,37 @@
 ---
 title: Introduction
-description: The Claude Code slash commands that write a change's spec and ordered tasks, then implement the tasks, and the folders where theway keeps its files.
+description: The concepts theway is built on.
 ---
 
-theway is a set of Claude Code slash commands for planning and implementing changes in a codebase. It turns a request into a spec and an ordered task list, then implements the tasks, either inline in your session or through agents that open a pull request, run review rounds and drive CI green.
+import { ConceptFlow } from '@/components/concept-flow';
+import { FileText, Gauge, ScrollText, Workflow, ListOrdered, MessageSquareText } from 'lucide-react';
 
-## Why spec-first
+<ConceptFlow />
 
-`/theway:engineering` writes only the spec, through the shipped `engineering` workflow. It investigates the code, settles the unknowns and records what it found, the decisions and their reasons, the risks and the tasks. `/theway:workflow` then writes the code from that spec, inline in your session or through agents, and stops with what it found and the options when the code contradicts the spec (see [`/theway:workflow`](./commands/workflow.mdx#steps)). For a small change with nothing to decide, `/theway:engineering --light` writes a shorter spec.
+## Concepts
 
-Every full spec (`/theway:engineering`) includes a [TAMM](./concepts/tamm.mdx) hardpoints table that names the Medium and High risks of the change and their countermeasures.
+<Cards className="concept-cards">
+  <Card icon={<FileText />} title="Change" href="/docs/concepts/changes/" description="One unit of work, such as add-rate-limiting: a spec and an ordered task list." />
+  <Card icon={<Gauge />} title="TAMM" href="/docs/concepts/tamm/" description="The spec's risk framework: Time, Autonomy, Mastery, Machine. Medium and High risks get countermeasures." />
+  <Card icon={<ScrollText />} title="Standards" href="/docs/concepts/standards/" description="The rules the prompts follow, such as how to develop, commit and open a PR." />
+  <Card icon={<Workflow />} title="Workflow" href="/docs/concepts/workflows/" description="An ordered list of steps that /theway:workflow runs to implement a change." />
+  <Card icon={<ListOrdered />} title="Step" href="/docs/concepts/workflows/#steps" description="Runs one prompt with its inputs, in your session or through agents." />
+  <Card icon={<MessageSquareText />} title="Prompt" href="/docs/concepts/workflows/#pass-fail-blocked" description="The instructions a step gives Claude. Answers pass, fail or blocked." />
+</Cards>
 
-## Where things live
+## A workflow's steps
 
-theway keeps its files in a data home, `~/.theway` by default, or the folder chosen at install (the install question or `--home`), or `THEWAY_HOME` (see [Installation](./installation.mdx#other-locations)). The config is `<home>/config.yaml`.
+```yaml
+- uses: prompts/review.md
+  matrix:
+    lens: [prompts/conformance.md, prompts/correctness.md]
+- uses: prompts/triage.md
+  on-fail: prompts/fix-review.md
+  tries: 1
+```
 
-Each change is a folder under `<home>/projects/<key>/changes/`, where `<key>` is your repository's path with every non-alphanumeric character turned into `-` (`/home/you/code/my-api` gives `-home-you-code-my-api`). The folder holds `spec.md`, `change.yaml` (the tasks) and, when needed, `design.md` and `notes.md`. A finished change moves to `changes/archive/`, so the history of every change stays in the data home. See [Changes](./concepts/changes.mdx).
+Edit a shipped workflow or prompt, or write your own, for every project or for one.
 
-## Your own workflows
+## See also
 
-`/theway:workflow` runs a workflow: a YAML file listing the steps of a change, each run in your session or through agents. Each step uses a Markdown prompt and answers pass, fail or blocked; a fail can run a fix and the step again. theway ships `develop` (in your session) and `agents` (implement, review and pull request through agents), the two `engineering` workflows, and their prompts, as files in `<home>/workflows/` and `<home>/prompts/`. You add your own workflows and prompts there, or per project. See [Workflows](./concepts/workflows.mdx).
-
-## Next steps
-
-- [Install theway](./installation.mdx).
-- Read [How it works](./workflow.mdx) for the commands a change goes through.
+[How it works](./workflow.mdx), [Workflows](./concepts/workflows.mdx), [Installation](./installation.mdx), [Examples](./examples/full-change.mdx).

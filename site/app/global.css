@@ -321,8 +321,8 @@ a.sr-only[href='#nd-page']:focus-visible {
 }
 
 /*
- * Docs prose: the dashboard's document scale (DESIGN.md, Typography, Documents), body 17/24 in the 36rem reading
- * column (about 65 characters a line), headings at 600 under a 28/34 page title; links blue, underlined at 40% of the blue and fully
+ * Docs prose: the dashboard's document scale (DESIGN.md, Typography, Documents), body 17/24 in the 48rem reading
+ * column (about 85 characters a line), headings at 600 under a 28/34 page title; links blue, underlined at 40% of the blue and fully
  * on hover; inline code the mono step on a tint, 4px corners; tables ruled with no box. Only the page's prose: the
  * search results and the "On this page" popover are `prose` too, and keep Fumadocs' sizes.
  */
@@ -334,7 +334,7 @@ a.sr-only[href='#nd-page']:focus-visible {
   text-wrap: balance;
 }
 #nd-page h1 + p {
-  max-width: 36rem;
+  max-width: 48rem;
   font-size: 1.0625rem;
   line-height: 1.625rem;
   color: var(--muted-foreground);
@@ -358,7 +358,7 @@ a.sr-only[href='#nd-page']:focus-visible {
   line-height: 1.5rem;
 }
 #nd-page .prose :is(p, li, blockquote) {
-  max-width: 36rem;
+  max-width: 48rem;
 }
 /*
  * The prose rhythm on the 4px scale, in rem: Fumadocs' margins are in em of the 17px body. Its resets come again after,
@@ -420,6 +420,21 @@ a.sr-only[href='#nd-page']:focus-visible {
 #nd-page .prose h4 {
   font-size: 1.0625rem;
   font-weight: 600;
+}
+/*
+ * Fumadocs cards (`<Cards>`, the introduction's concepts): their title is an h3 outside the prose scale, at the
+ * interface's 15/22 and 600, with 4px under it; the concepts grid takes three columns from 1024px.
+ */
+#nd-page .prose [data-card] h3 {
+  margin: 0 0 0.25rem;
+  font-size: 0.9375rem;
+  line-height: 1.375rem;
+  font-weight: 600;
+}
+@media (min-width: 1024px) {
+  #nd-page .prose .concept-cards {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
 }
 #nd-page .prose :is(p, li, td, th, blockquote) a:not(.not-prose a) {
   font-weight: inherit;
