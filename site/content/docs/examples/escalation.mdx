@@ -1,48 +1,39 @@
 ---
 title: An escalation
-description: "A request that looks small but needs a decision: the light path (`--light`) writes nothing and sends you to `/theway:engineering`."
+description: "A `--light` request that needs a decision: nothing written, escalated to `/theway:engineering`."
 ---
 
-This is an illustrative run on the sample project `my-api`, with the rate limit of the [full change](./full-change.mdx) in place.
+`my-api`, with the rate limit of the [full change](./full-change.mdx).
 
-## The request
+## Request
 
 ```text
 /theway:engineering --light update-shared-rate-limits: share the rate limit across instances
 ```
 
-## The investigation
+## Investigation
 
-The command read the code and the docs before writing anything:
+- Limiter state: `src/rate-limit.js` keeps a `Map` per process.
+- Instances: `README.md` says "single instance, no proxy"; several is new.
+- Shared store: none in `package.json` or `src/`, none in the request.
 
-- Where is the limiter's state? Read `src/rate-limit.js`: a `Map` in the process, so each instance counts on its own.
-- How many instances run? Read `README.md`: "single instance, no proxy". Running several is new.
-- Is there a shared store to use? Read `package.json` and `src/`: no dependencies, no database, no cache. The request does not name one either.
+The store is a choice the code, the docs and the request do not settle: a decision. The escalation check stops before any file is written.
 
-Sharing the counters needs a store that the code, the docs and the request do not choose: for example Redis, or a database table. That is a decision, so the escalation check stops the command before any file is written.
+## Report
 
-## The report
+`scaffold-light` answers `blocked`; `spec-review` does not run:
 
 ```text
-Escalated: this change needs a decision, so no change folder was written.
+Workflow: engineering-light (/home/you/.theway/workflows/engineering-light.yaml)
+- 1.scaffold-light: blocked (inline)
 
-Found:
-- The limiter keeps its counters in a Map in each process (src/rate-limit.js).
-- The README says "single instance, no proxy"; sharing the limit across instances is new.
-- No shared store exists (no dependencies, no database), and the request names none:
-  which one to use (for example Redis, or a database table) is a decision.
-
-Run instead:
-  /theway:engineering update-shared-rate-limits: share the rate limit across instances
-
-Standards read: none.
+1.scaffold-light: blocked
+escalated: the limiter keeps its counters in a Map per process (src/rate-limit.js), the README says "single instance, no proxy", and no shared store exists or is named in the request: which store to use (for example Redis, or a database table) is a decision; run /theway:engineering update-shared-rate-limits: share the rate limit across instances without --light
 ```
 
-The light path (`--light`) never writes a full spec itself: its `scaffold-light` step answered `blocked` with the escalation report, so the run stopped there and its `spec-review` step did not run, as there was nothing to review.
+## Full run
 
-## The full spec
-
-`/theway:engineering`, run with the same request, writes `<home>/projects/-home-you-code-my-api/changes/update-shared-rate-limits/spec.md` and stops on the store as an open question. Its first lines:
+Same request without `--light`: writes `spec.md` with the store as an open question, answers `blocked` with it, and the review does not run. First lines:
 
 ```md
 # Spec Analysis: Share the Rate Limit Across Instances
@@ -58,4 +49,6 @@ The limiter keeps its fixed window, but reads and increments each IP's counter i
 **Open question:** which store holds the counters? The code, the README and the request name none, and the project has no dependencies today. Redis adds a dependency and a service to run; a database table adds a database. The rest of the spec waits on this choice.
 ```
 
-The spec is not ready until you answer, and the review does not run while the question is open.
+## See also
+
+[A light fix](./light-fix.mdx), [`/theway:engineering`](../commands/engineering.mdx).

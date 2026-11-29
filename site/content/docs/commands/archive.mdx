@@ -3,49 +3,35 @@ title: /theway:archive
 description: Move a finished change to changes/archive/ under a dated folder
 ---
 
-Use it once the change is implemented, tested, deployed when that applies, and confirmed working.
-
-## Usage
+## Synopsis
 
 ```text
 /theway:archive <change-id>
 ```
 
-## Example
+## Description
 
-On `my-api`, once the [full change example](../examples/full-change.mdx)'s change is done:
+Moves the change folder to the archive. Only on an explicit request naming the change: "it's merged" or "ship it" is not one, and the command asks.
 
-```text
-/theway:archive add-rate-limiting
-```
+1. Runs `theway list` and shows the task count.
+2. Not at `N/N tasks done`, or `change.yaml` invalid: shows the open tasks or the error lines and asks you to fix them or accept. Tasks are ticked with [`theway task done`](../cli.mdx#task-done).
+3. Runs [`theway archive <change-id>`](../cli.mdx#archive), with `--force` only on your explicit acceptance.
+4. Reports the `Archived: <path>` line.
 
-```text
-Archived: <home>/projects/-home-you-code-my-api/changes/archive/YYYY-MM-DD-add-rate-limiting
-```
+## Options
 
-## Steps
+`<change-id>`: the change to archive. Required.
 
-1. **Require an explicit instruction.** Archiving moves the folder, so it runs only when you name the change and say to archive it. Signals such as "it's merged" or "ship it" are not enough: it stops and asks.
-2. **Verify completion.** It runs `theway list` and shows the task count. If the change is not at `N/N tasks done`, it shows the open tasks and asks you to fix them or accept an override. A task that is done is ticked with [`theway task done`](../cli.mdx#task-done).
-3. **Move to the archive:**
+## Files
 
-   ```bash
-   theway archive <change-id>
-   # only when you accept the remaining open tasks:
-   theway archive <change-id> --force
-   ```
-
-   The CLI also refuses while a task is open or the change's `change.yaml` is invalid, unless `--force` is given: the command then shows the error lines it printed and uses `--force` only on your explicit acceptance. It also refuses when `changes/archive/YYYY-MM-DD-<change-id>/` already exists, for example the same change archived twice in one day.
-4. **Confirm:** it reports the `Archived: <path>` line `theway archive` prints.
-
-## Output
-
-The whole change folder (`spec.md`, `change.yaml`, `design.md`, `notes.md` and any other file) moves to:
+Moves `<home>/projects/<key>/changes/<change-id>/`, every file in it, to:
 
 ```text
 <home>/projects/<key>/changes/archive/YYYY-MM-DD-<change-id>/
 ```
 
-`<home>` is the folder `theway path` prints, `~/.theway` by default.
+Refuses when that folder exists (the same change archived twice in a day).
 
-See [Changes](../concepts/changes.mdx#archive-format) and [`theway archive`](../cli.mdx#archive).
+## See also
+
+[Archive format](../concepts/changes.mdx#archive-format), [`/theway:list`](./list.mdx), [`theway archive`](../cli.mdx#archive).

@@ -1,31 +1,42 @@
 ---
 title: Introduction
-description: A spec-first workflow for Claude Code, and where it keeps its files.
+description: The concepts theway is built on.
 ---
 
-theway is a set of Claude Code slash commands for planning and implementing changes in a codebase. It turns a request into a spec and an ordered task list, then implements the tasks, either inline in your session or through agents that open a pull request, run review rounds and drive CI green.
+import { ConceptFlow } from '@/components/concept-flow';
+import { FileText, Gauge, ScrollText, Workflow, ListOrdered, MessageSquareText } from 'lucide-react';
 
-It is for Claude Code users who want the reasoning behind a change written down before its code.
+<ConceptFlow />
 
-## Why spec-first
+## The engine
 
-`/theway:engineering` writes only the spec, through the shipped `engineering` workflow. It investigates the code, settles the unknowns and records what it found, the decisions and their reasons, the risks and the tasks. The code is written later, by `/theway:workflow`, inline in your session or through agents, from that spec. For a small change with nothing to decide, `/theway:engineering --light` writes a shorter spec, still before any code.
+<Cards className="concept-cards">
+  <Card icon={<Workflow />} title="Workflow" href="/docs/concepts/workflows/" description="An ordered list of steps in a YAML file. Write your own, or edit a shipped one." />
+  <Card icon={<ListOrdered />} title="Step" href="/docs/concepts/workflows/#steps" description="Runs one prompt with its inputs, in your session or through agents. On fail, runs its fix and tries again." />
+  <Card icon={<MessageSquareText />} title="Prompt" href="/docs/concepts/workflows/#pass-fail-blocked" description="A step's instructions, in Markdown. Answers pass, fail or blocked." />
+</Cards>
 
-Writing the spec first means the blockers and alternatives are weighed before any code exists. During implementation, when the code contradicts the spec, the work stops and you get what was found and the options.
+```yaml
+- uses: prompts/review.md
+  matrix:
+    lens: [prompts/conformance.md, prompts/correctness.md]
+- uses: prompts/triage.md
+  on-fail: prompts/fix-review.md
+  tries: 1
+```
 
-Every full spec (`/theway:engineering`) includes a [TAMM](./concepts/tamm.mdx) hardpoints table that names the Medium and High risks of the change and their countermeasures.
+Edit a shipped workflow or prompt, or write your own, for every project or for one.
 
-## Where things live
+## Shipped workflows
 
-theway keeps its files in a data home, `~/.theway` by default, or the folder chosen at install (the install question or `--home`), or `THEWAY_HOME` (see [Installation](./installation.mdx#other-locations)). The config is `<home>/config.yaml`.
+The shipped workflows are spec-first: `engineering` writes a change, then `develop` or `agents` implements it.
 
-Each change is a folder under `<home>/projects/<key>/changes/`, where `<key>` is your repository's path with every non-alphanumeric character turned into `-` (`/home/you/code/my-api` gives `-home-you-code-my-api`). The folder holds `spec.md`, `change.yaml` (the tasks) and, when needed, `design.md` and `notes.md`. A finished change moves to `changes/archive/`, so the history of every change stays in the data home. See [Changes](./concepts/changes.mdx).
+<Cards className="concept-cards">
+  <Card icon={<FileText />} title="Change" href="/docs/concepts/changes/" description="One unit of work, such as add-rate-limiting: a spec and an ordered task list." />
+  <Card icon={<Gauge />} title="TAMM" href="/docs/concepts/tamm/" description="The spec's risk framework: Time, Autonomy, Mastery, Machine. Medium and High risks get countermeasures." />
+  <Card icon={<ScrollText />} title="Standards" href="/docs/concepts/standards/" description="The rules the shipped prompts follow, such as how to develop, commit and open a PR." />
+</Cards>
 
-## Your own workflows
+## See also
 
-`/theway:workflow` runs a workflow: a YAML file listing the steps of a change, each run in your session or through agents. Each step uses a Markdown prompt and answers pass, fail or blocked; a fail can run a fix and the step again. theway ships its workflows and prompts written the same way as yours: `develop` (in your session) and `agents` (implement, review and pull request through agents), and the two `engineering` workflows. You add your own workflows and prompts in `<home>/`, or per project. See [Workflows](./concepts/workflows.mdx).
-
-## Next steps
-
-- [Install theway](./installation.mdx).
-- Read [How it works](./workflow.mdx) for the commands a change goes through.
+[How it works](./workflow.mdx), [Workflows](./concepts/workflows.mdx), [Installation](./installation.mdx), [Examples](./examples/full-change.mdx).

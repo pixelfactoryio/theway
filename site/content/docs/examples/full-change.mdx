@@ -1,23 +1,19 @@
 ---
 title: Full change
-description: "Per-IP rate limiting added to a small Node API: the request, the spec, the nine tasks, the implementation and the check."
+description: "Per-IP rate limiting for a small Node API: request, spec, tasks, code and report."
 ---
 
-## The request
+`my-api`: a single Node server with no dependencies.
 
-`my-api` is a small JSON API: a single Node server with no dependencies.
+## Request
 
 ```text
 /theway:engineering add rate limiting, 60 requests per minute per IP, /health exempt
 ```
 
-## The spec
+## Spec
 
-`/theway:engineering` read the code first, then wrote this file to `~/.theway/projects/-home-you-code-my-api/changes/add-rate-limiting/spec.md`. Three things to notice:
-
-- The findings: it read the README and found "single instance, no proxy", so in-memory state and the socket address are the correct choices.
-- The decisions and their accepted trade-offs: a fixed window allows up to 120 requests across a window boundary, and `X-Forwarded-For` is never read.
-- The TAMM table: two medium Machine risks, each with countermeasures.
+Written to `~/.theway/projects/-home-you-code-my-api/changes/add-rate-limiting/spec.md`, after reading the code and the README:
 
 ```md
 # Spec Analysis: Add Rate Limiting
@@ -93,11 +89,11 @@ An in-process fixed-window counter keyed by client IP, applied in `createApp` re
 - [ ] `npm test` passes
 ```
 
-This recording predates the spec review: runs since then end with the review outcome table (see the `spec-review` step in [`/theway:engineering`](../commands/engineering.mdx#steps)).
+The run then reviews the spec (`spec-review`, `spec-triage`): see [`/theway:engineering`](../commands/engineering.mdx).
 
-## The tasks
+## Tasks
 
-`/theway:engineering` also wrote `change.yaml`: nine tasks, in the order they are done. The implementer ticked each one with `theway task done`.
+`change.yaml`, in the order the tasks are done; `theway task done` ticks each one:
 
 ```yaml
 version: theway.change/v1beta1
@@ -132,9 +128,13 @@ tasks:
     done: true
 ```
 
-## The implementation
+## Implementation
 
-`/theway:workflow` implemented the tasks in the session and ticked them with `theway task done`. First `src/rate-limit.js`:
+```text
+/theway:workflow add-rate-limiting
+```
+
+The default `develop` workflow implements the tasks in your session. `src/rate-limit.js`:
 
 ```js
 export function createRateLimiter({ limit, windowMs, now }) {
@@ -163,7 +163,7 @@ export function createRateLimiter({ limit, windowMs, now }) {
 }
 ```
 
-Then `src/app.js`:
+`src/app.js`:
 
 ```diff
 @@ -1,15 +1,30 @@
@@ -203,38 +203,30 @@ Then `src/app.js`:
  }
 ```
 
-And one line added to the README:
+README line:
 
 > Rate limit: 60 requests per minute per client IP (fixed window), except `/health`. Excess requests get `429` with a `Retry-After` header. State is in memory and keyed on the socket address, so it assumes a single instance with no proxy in front.
 
-The tests:
+## Report
 
-- GET /users returns the users
-- allows 60 requests, denies the 61st with retryAfterSec
-- retryAfterSec is at least 1
-- window resets after windowMs
-- keys are independent
-- sweep removes expired entries only
-- HTTP: third request is 429 with Retry-After and body; /health exempt
-- HTTP: /health does not consume quota
-- HTTP: 404 responses count toward the limit
-- close clears the sweep timer
-
-10 tests, 10 pass, 0 fail.
-
-## The check
-
-The run ends by checking each Success Criterion against how it was verified.
+Each Success Criterion with how it was verified. Nothing committed.
 
 ```text
+Workflow: develop (/home/you/.theway/workflows/develop.yaml)
+- 1.implement: pass (inline)
+
+1.implement: pass
+npm test: 10 tests, 10 pass, 0 fail.
 Success Criteria:
-- 60 requests pass, the 61st gets 429 with integer Retry-After ≥ 1: covered by two limiter tests, one checking the 60/61 boundary and the other the minimum of 1. The HTTP test checks the 429 status, a positive-integer Retry-After and the JSON body.
-- IP is served again after the window: the limiter window-reset test.
-- /health returns 200 once limited and never consumes quota: two HTTP tests, one hitting /health after the limit is reached and one hitting it 5 times before the quota is used.
-- Counters are per IP: the independent-keys test. This is at limiter level only; there is no HTTP test with two source addresses.
+- 60 requests pass, the 61st gets 429 with integer Retry-After ≥ 1: the limiter's 60/61 boundary and minimum-of-1 tests; the HTTP test checks the 429, the header and the JSON body.
+- IP is served again after the window: the window-reset test.
+- /health returns 200 once limited and never consumes quota: two HTTP tests.
+- Counters are per IP: the independent-keys test, at limiter level only; no HTTP test sends from two addresses.
 - Expired entries are removed: the sweep test.
-- Sweep timer is unref()ed and cleared on close: only partly verified. The unref and clearInterval calls are in the code, and the test runner exits cleanly. The close test only checks that close completes, not that the timer is cleared.
+- Sweep timer is unref()ed and cleared on close: partly verified. The calls are in the code and the runner exits cleanly; the close test does not check that the timer is cleared.
 - npm test passes: yes.
 ```
 
-The sweep-timer criterion is reported as only partly verified rather than claimed, and nothing was committed.
+## See also
+
+[A light fix](./light-fix.mdx), [Run through a workflow](./workflow.mdx) (the same change through agents).

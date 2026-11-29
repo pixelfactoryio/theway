@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const tagline =
-  'theway writes a spec and an ordered task list before any code, then implements the tasks in your session or through agents that open a reviewed, CI-green pull request.';
+  'theway runs the workflows you write in Claude Code: YAML steps, each a Markdown prompt that passes or fails, with a fix and a retry on failure. Spec-first workflows ship as defaults.';
 
-export const title = 'theway · A spec-first workflow for Claude Code';
+export const title = 'theway · Workflows you write, run by Claude Code';
 
 /* The site's one host and base path; every canonical and sharing URL is absolute, with the trailing slash the export serves. */
 export const siteUrl = 'https://pixelfactoryio.github.io/theway';

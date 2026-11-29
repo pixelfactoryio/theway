@@ -385,11 +385,13 @@ export default function HomePage() {
               id="hero"
               className="text-pretty text-display-sm font-semibold tracking-display md:text-display"
             >
-              A spec-first workflow for Claude&nbsp;Code
+              Workflows you write, run by Claude&nbsp;Code
             </h1>
             <p className={`mt-5 max-w-[40rem] text-pretty text-lead text-dim ${prose}`}>
-              <code>/theway:engineering</code> writes a spec and ordered tasks for a change. <code>/theway:workflow</code>{' '}
-              implements them by running a workflow: a YAML file of steps, each a Markdown prompt, run in your session or through agents.
+              Write your process as a YAML file of steps, each a Markdown prompt. theway runs them in order, in your
+              session or through agents; a step that fails runs its fix and tries again. Every change goes through the
+              same steps, and you can rewrite any of them. The shipped workflows write a spec first, then the code, the
+              review and the pull request: use them as they are, or replace them.
             </p>
           </div>
           <div className="flex min-w-0 max-w-[31rem] flex-col gap-2.5">

@@ -1,8 +1,10 @@
 # theway
 
-theway writes a spec and an ordered task list before any code, then implements the tasks in your session or through agents that open a reviewed, CI-green pull request.
+theway runs the workflows you write in Claude Code: YAML steps, each a Markdown prompt that passes or fails, with a fix and a retry on failure. Spec-first workflows ship as defaults.
 
-The steps are yours: a workflow is a YAML file listing steps, each using a Markdown prompt that answers pass, fail or blocked, run in your session or through agents, with commit conventions and git host commands you can replace per project. Writing the spec is a workflow too: `/theway:engineering` runs the shipped `engineering` workflow, whose investigation, critics and templates are prompts you can change. See [Workflows](https://pixelfactoryio.github.io/theway/docs/concepts/workflows/).
+A workflow is a YAML file listing steps. Each step uses a Markdown prompt, runs in your session or through agents, and answers pass, fail or blocked; a fail runs the step's fix, when it has one, then the step again. Every change goes through the same steps, and you can rewrite any of them, for every project or for one. See [Workflows](https://pixelfactoryio.github.io/theway/docs/concepts/workflows/).
+
+The shipped workflows are spec-first: `/theway:engineering` writes a spec and an ordered task list, and `/theway:workflow` implements it, in your session (`develop`) or through agents that open a reviewed, CI-green pull request (`agents`). Use them as they are, or replace them.
 
 ![A Claude Code session: /theway:engineering writes the spec and tasks, then /theway:develop implements them](.github/demo.gif)
 
