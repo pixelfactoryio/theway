@@ -1,41 +1,34 @@
 ---
 title: Run through a workflow
-description: "The `add-rate-limiting` change of the full change example, run through the `agents` workflow: a local review round, then a PR and its CI checks."
+description: "The `add-rate-limiting` change run through the `agents` workflow: local review, PR, CI."
 ---
 
-This is an illustrative run on the sample project `my-api`. It takes the `add-rate-limiting` change of the [full change](./full-change.mdx), from the same spec and tasks, and runs it through agents with the shipped `agents` workflow, instead of inline in the session with the default `develop` workflow.
+`my-api`: the change of the [full change](./full-change.mdx), same spec and tasks, through agents instead of the default `develop`.
 
-## The request
+## Request
 
 ```text
 /theway:workflow --workflow agents add-rate-limiting
 ```
 
-`--workflow agents` picks the shipped `agents` workflow. `theway workflow agents` showed its one input, `change`, of `type: change`, so the argument is the change ID; `theway workflow agents --input change=add-rate-limiting --compact` then printed its six steps resolved, each run with its prompt file and the change ID as its input value: `branch` in the session, then `implement`, `review` through the `conformance` and `correctness` lenses, `triage` with `fix-review` on fail (`tries: 1`), `open-pr`, and `ci` with `fix-ci` on fail (`tries: 2`), through agents.
+`agents` has one input of `type: change`, so the argument is the change ID.
 
-## The branch
+## Steps
 
-The session ran `1.branch` itself: it synced `main` and created the branch `add-rate-limiting`, and answered `pass` with the branch and its base. The other five steps are one segment: one call of the `theway:run-pipeline` workflow, with that report.
+| Step | Runs | Result |
+|---|---|---|
+| `1.branch` | Session | Syncs `main`, creates branch `add-rate-limiting` |
+| `2.implement` | Agent | Commits (`feat`, from `add-`), ticks the nine tasks, `npm test`: 10 pass |
+| `3.review` | One agent per lens: `conformance`, `correctness` | Three findings, always `pass` |
+| `4.triage` | Agent | Two `confirmed`, one `false_positive`: `fail` |
+| `4.fix-review` | Agent | Adds both tests in a `test` commit, writes `notes.md`, `npm test`: 12 pass |
+| `4.triage` (round 2) | Agent | Both findings resolved: `pass` |
+| `5.open-pr` | Agent | Pushes once, opens PR #12 `feat: add per-ip rate limiting` |
+| `6.ci` | Agent | Checks green on the first round; `fix-ci` does not run |
 
-## Implement
+Steps 2 to 6 run as one call of the Workflow tool. One change, so no merge question: the PR waits for your validation.
 
-`2.implement` read `prompts/change.md`, followed `develop.md`, committed locally with the `feat` type of an `add-` change, ticked the nine tasks of `change.yaml` with `theway task done`, ran `npm test` (10 tests, 10 pass) and answered `pass`.
-
-## Review locally
-
-Before anything was pushed, the two reviewers, `3.review[prompts/conformance.md]` and `3.review[prompts/correctness.md]`, ran at the same time and tried to refute the branch diff. Both answered `pass`, with three findings between them. `4.triage` read their reports and gave each finding a verdict:
-
-- `0` `confirmed`: the close test only checks that `close` completes, not that the sweep timer is cleared.
-- `1` `confirmed`: per-IP counting is tested on the limiter only; no HTTP test sends from two addresses.
-- `2` `false_positive`: "`Retry-After` can be `0` in the window's last millisecond". Refuted: the header is `max(1, ceil((resetAt - now) / 1000))`.
-
-With two confirmed findings it answered `fail`, so its on-fail ran: `4.fix-review` added both tests, in a commit of type `test` since it changes only tests, wrote them in `notes.md`, re-ran `npm test` (12 tests, 12 pass) and answered `pass`. `4.triage` then ran again, as round 2: it read the fix commit, found findings 0 and 1 resolved, and answered `pass`.
-
-## Open the PR and drive CI
-
-`5.open-pr` pushed the branch once and opened PR #12, titled `feat: add per-ip rate limiting`, and answered `pass` with its number and URL. `6.ci` read that report, waited for the checks of PR #12, and answered `pass`: CI was green on the first round, so `6.fix-ci` never ran. With a single change, there is no merge question: the run stops with the PR ready for your validation.
-
-## The report
+## Report
 
 ```text
 Workflow: agents (/home/you/.theway/workflows/agents.yaml)
@@ -57,3 +50,7 @@ Workflow: agents (/home/you/.theway/workflows/agents.yaml)
 6.ci: pass
 PR #12 https://github.com/example/my-api/pull/12: every check passed on 3f2c1a9.
 ```
+
+## See also
+
+[Workflows](../concepts/workflows.mdx), [`/theway:workflow`](../commands/workflow.mdx), [A series](./series.mdx).

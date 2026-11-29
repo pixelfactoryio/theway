@@ -1,37 +1,19 @@
 ---
 title: A light fix
-description: "A small bug with a known cause: a light spec, two tasks, and the regression test proved before the fix."
+description: "A bug with a known cause on `my-api`: light spec, two tasks, regression test run before the fix."
 ---
 
-This is an illustrative run on the sample project `my-api`, after the [full change](./full-change.mdx) added its rate limit.
+`my-api`, after the [full change](./full-change.mdx). A probe with a query string gets throttled.
 
-## The request
-
-A health probe that adds a query string gets throttled. The cause is known and the fix is local, so the light path fits:
+## Request
 
 ```text
 /theway:engineering --light fix-health-query-limited: GET /health?probe=1 counts against the rate limit
 ```
 
-## The investigation
+## Spec
 
-The command reproduced the bug before writing anything, with the server started from `createApp`'s defaults (60 requests per minute):
-
-```bash
-node -e 'import("./src/app.js").then((m) => m.createApp().listen(3000))' &
-for i in $(seq 1 61); do curl -s -o /dev/null -w "%{http_code}\n" "http://localhost:3000/health?probe=1"; done | sort | uniq -c
-```
-
-```text
-  60 404
-   1 429
-```
-
-The bypass and the route both compare `req.url` to `"/health"` exactly, so the query string makes the request a normal one: it is counted, answered `404`, and limited on the 61st. Nothing in it is a decision: the README already calls `/health` exempt, and no contract changes.
-
-## The spec
-
-`<home>/projects/-home-you-code-my-api/changes/fix-health-query-limited/spec.md`:
+`~/.theway/projects/-home-you-code-my-api/changes/fix-health-query-limited/spec.md`. The reproduction ran before any file was written; known cause, local change, no contract change, so no escalation:
 
 ````md
 # Spec Analysis: Exempt /health with a query string from the rate limit
@@ -74,7 +56,7 @@ Nothing else changes.
 - [ ] `npm test` passes
 ````
 
-And `change.yaml`, with two tasks, the regression test first:
+`change.yaml`, regression test first:
 
 ```yaml
 version: theway.change/v1beta1
@@ -88,7 +70,7 @@ tasks:
       and route; run `npm test`
 ```
 
-The run's report ends with the report of `spec-triage`, which judged the grounding critic's one finding:
+Engineering report, ending with the `spec-triage` report:
 
 ```text
 Workflow: engineering-light (/home/you/.theway/workflows/engineering-light.yaml)
@@ -100,13 +82,13 @@ Workflow: engineering-light (/home/you/.theway/workflows/engineering-light.yaml)
 0 out_of_scope: /users?x=1 is also unmatched by the route; the request and the Problem are about /health only.
 ```
 
-## The develop run
+## Develop run
 
 ```text
 /theway:workflow fix-health-query-limited
 ```
 
-For a light spec, the regression test runs before the fix is written. Task 1 added it and ran it:
+Task 1 adds the regression test and runs it before the fix:
 
 ```text
 $ node --test --test-name-pattern="query string" test/
@@ -120,29 +102,27 @@ $ node --test --test-name-pattern="query string" test/
 ℹ fail 1
 ```
 
-It fails for the cause Problem states: the probes reach the limiter and miss the route. Task 2 wrote the fix, and the same command passed (`ℹ pass 1`). Both runs went into `notes.md`:
+Task 2 writes the fix; the same command passes. Both runs go to `notes.md`:
 
 ```md
 - Regression test before the fix: `node --test --test-name-pattern="query string" test/` failed with actual `[404, 404, 429]`, expected `[200, 200, 200]`.
 - After the fix: the same command passes (1 pass, 0 fail).
 ```
 
-Then it re-ran the reproduction:
+Report. The change stays uncommitted in the working tree:
 
 ```text
-  61 200
-```
+Workflow: develop (/home/you/.theway/workflows/develop.yaml)
+- 1.implement: pass (inline)
 
-The report:
-
-```text
-Tasks done: 2/2.
+1.implement: pass
+npm test: 11 tests, 11 pass, 0 fail.
 Success Criteria:
-- Regression test fails before the fix and passes with it: yes, both runs recorded in `notes.md`.
+- Regression test fails before the fix and passes with it: both runs recorded in notes.md.
 - The reproduction no longer reproduces: the curl loop prints 61 200.
-- npm test passes: 11 tests, 11 pass.
-Deviations: none.
-Standards followed: none.
-Open: nothing.
-Uncommitted: the change is in the working tree, nothing committed.
+- npm test passes: yes.
 ```
+
+## See also
+
+[An escalation](./escalation.mdx), [`/theway:engineering`](../commands/engineering.mdx).

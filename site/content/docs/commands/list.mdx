@@ -3,19 +3,17 @@ title: /theway:list
 description: List the active and archived changes of the current project
 ---
 
-## Usage
+## Synopsis
 
 ```text
 /theway:list
 ```
 
-## Example
+## Description
 
-In `my-api`, after the [series](../examples/series.mdx) and the archive of `add-rate-limiting`:
+Runs [`theway list`](../cli.mdx#list) and shows its output as is. The [project key](../concepts/changes.mdx#project-key) comes from the current directory.
 
-```text
-/theway:list
-```
+For each change shown as `invalid: …`, runs [`theway change <change-id>`](../cli.mdx#change) and shows its error lines. Edits nothing unless asked.
 
 ```text
 theway changes — -home-you-code-my-api
@@ -33,21 +31,17 @@ Archived changes (1)
 Summary: 3 active change(s), 1 archived.
 ```
 
-## Steps
+- Active change: its file count (regular, non-hidden files) and tasks done, or `invalid: <error>` when `change.yaml` is missing or invalid.
+- Archived change: its folder name.
 
-It runs the CLI, which derives the [project key](../concepts/changes.mdx#project-key) from the current directory, and shows the output as it is:
+## Options
 
-```bash
-theway list
-```
+None.
 
-For each change shown as `invalid: …`, it runs [`theway change <change-id>`](../cli.mdx#change) and shows the error lines it prints; it does not edit the change's `change.yaml` unless you ask.
+## Files
 
-## Output
+Reads `<home>/projects/<key>/changes/`.
 
-Each line of `theway list`, as in the example above:
+## See also
 
-- An active change shows its number of files (every regular, non-hidden file in its folder) and its tasks done out of all the tasks of its `change.yaml`, or `invalid: <error>` when that file is missing or invalid.
-- Archived changes are listed by folder name.
-
-See [`theway list`](../cli.mdx#list).
+[`/theway:archive`](./archive.mdx), [Changes](../concepts/changes.mdx).

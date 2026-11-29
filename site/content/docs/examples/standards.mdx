@@ -1,59 +1,57 @@
 ---
 title: Standards and project config
-description: "A global standard, a project standard and a project override, and the files each phase gets."
+description: "A global standard, a project standard and a project override on `my-api`, and what each phase lists."
 ---
 
-This is an illustrative run on the sample project `my-api`. It shows how global and project [standards](../concepts/standards.mdx) and the two `config.yaml` files decide what each command reads.
+`my-api`: how [standards](../concepts/standards.mdx) and the two `config.yaml` files decide what each command reads. `<home>` is the folder `theway path` prints.
 
-## The files
+## Files
 
-`<home>` is the folder `theway path` prints. Four files are added to the shipped content:
+Global standard, develop phase only, `<home>/standards/test-first.md`:
 
-- `<home>/standards/test-first.md`, a global standard for the develop phase only:
+```md
+---
+applies_to: [develop]
+---
+# Test First
 
-  ```md
-  ---
-  applies_to: [develop]
-  ---
-  # Test First
+Write the failing test before the code it covers.
+```
 
-  Write the failing test before the code it covers.
-  ```
+Project standard, no frontmatter, `<home>/projects/-home-you-code-my-api/standards/api-style.md`:
 
-- `<home>/projects/-home-you-code-my-api/standards/api-style.md`, a project standard with no frontmatter:
+```md
+# API Style
 
-  ```md
-  # API Style
+Every error response is JSON: {"error": "<message>"}.
+```
 
-  Every error response is JSON: {"error": "<message>"}.
-  ```
+The shipped `<home>/config.yaml` with one value changed, enabling the opt-in `quality` standard; the project `config.yaml` turns it off for `my-api`:
 
-- `<home>/config.yaml`, the shipped file with one value changed, which enables the opt-in `quality` standard for every project:
+```yaml
+# <home>/config.yaml
+standards:
+  quality:
+    enabled: true
+```
 
-  ```yaml
-  standards:
-    quality:
-      enabled: true
-  ```
+```yaml
+# <home>/projects/-home-you-code-my-api/config.yaml
+standards:
+  quality:
+    enabled: false
+```
 
-- `<home>/projects/-home-you-code-my-api/config.yaml`, which turns it off again for `my-api`:
+## Per phase
 
-  ```yaml
-  standards:
-    quality:
-      enabled: false
-  ```
-
-## What each phase gets
-
-`/theway:engineering`, with or without `--light`, loads the engineering phase:
+`/theway:engineering` (with or without `--light`):
 
 ```text
 $ theway standards engineering
 <home>/projects/-home-you-code-my-api/standards/api-style.md
 ```
 
-`/theway:workflow` loads the develop phase:
+`/theway:workflow`:
 
 ```text
 $ theway standards develop
@@ -61,17 +59,15 @@ $ theway standards develop
 <home>/projects/-home-you-code-my-api/standards/api-style.md
 ```
 
-Why each file is or is not listed:
+- `api-style.md`: no `applies_to`, so every phase. Your own standards default to enabled (`api_style: true`).
+- `test-first.md`: develop only. Global files list before the project's.
+- `quality.md`: neither; the project key overrides the global one.
+- `core-principles.md`, `sre.md`, `web-development.md`: shipped opt-in, not enabled.
+- Never listed: `develop.md`, `interaction.md`, `authority.md`, `commits.md`, `git-host.md`. The commands and prompts read them by path. Exception: a global `authority.md` that `.shipped.json` does not list is your own standard and is listed.
 
-- `api-style.md` has no `applies_to`, so it applies to every phase. A user standard is enabled by default (`api_style: true`).
-- `test-first.md` is listed for develop only: its `applies_to` names only that phase. Global files come before the project's.
-- `quality.md` is listed in neither: the global config enables it, but the project config overrides the key with `false`.
-- `core-principles.md`, `sre.md` and `web-development.md` are shipped opt-in standards that nothing enables.
-- `develop.md`, `interaction.md` and `authority.md` are never listed: the commands read them by path, `authority.md` through `theway authority`. A global `authority.md` that `.shipped.json` does not list is your own standard, and is listed. Neither are `commits.md` and `git-host.md`, the convention standards the prompts read by path (`prompts/change.md`).
+## Context
 
-## The context a command loads
-
-A command's first step runs `theway context`, which prints the same `standards` list next to the config it uses:
+`theway context` prints the same list with the effective config:
 
 ```text
 $ theway context develop add-x
@@ -98,6 +94,8 @@ config:
       enabled: true
 ```
 
-`change_dir` is printed even though `add-x` has no folder yet. Every agent of `/theway:workflow` gets the two paths of `standards`, and its reports name them: `test-first.md, api-style.md`.
+`change_dir` is printed even when the folder does not exist yet.
 
-See [Configuration](../configuration.mdx#standards) for every key.
+## See also
+
+[Configuration](../configuration.mdx#standards), [Standards](../concepts/standards.mdx).

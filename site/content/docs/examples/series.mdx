@@ -1,19 +1,19 @@
 ---
 title: A series
-description: "One request split into three changes: member IDs from `theway next-id`, one review across them, and one PR per member, merged in order."
+description: "User authentication on `my-api` as a series of three changes: member IDs, one review, one PR per member."
 ---
 
-This is an illustrative run on the sample project `my-api`. It adds user authentication as a [series](../concepts/changes.mdx#series) of three changes, each built on the one before.
+`my-api`: user authentication as a [series](../concepts/changes.mdx#series) of three changes, each built on the one before.
 
-## The request
+## Request
 
 ```text
 /theway:engineering add-user-auth as a series: password storage, the login endpoint, docs
 ```
 
-## The member IDs
+## Member IDs
 
-The request asks for a series, so `add-user-auth` is the series ID. The command asked the CLI for three member IDs, on a home with no `add-user-auth` folder yet:
+`add-user-auth` is the series ID. No member exists yet:
 
 ```text
 $ theway next-id add-user-auth --count 3
@@ -22,7 +22,7 @@ add-user-auth-02
 add-user-auth-03
 ```
 
-It assigned them in dependency order:
+Assigned in dependency order, one change folder each:
 
 | Member | Change |
 |---|---|
@@ -30,11 +30,9 @@ It assigned them in dependency order:
 | `add-user-auth-02` | `POST /login`, checking the password against the stored hash |
 | `add-user-auth-03` | README: how to create a user and log in |
 
-Each member is its own change folder, with its `spec.md` and its `change.yaml` (see [Series](../concepts/changes.mdx#series)).
+## Review
 
-## The review
-
-The `spec-review` step's two critics covered the three members together. The triage confirmed three findings, `fix-spec` fixed them and the triage's second round checked each fix. The run's report, with the full reports of the failed triage round and of the last step:
+Both critics review the three members together. Report, with the failed triage round and the last step in full:
 
 ```text
 Workflow: engineering (/home/you/.theway/workflows/engineering.yaml)
@@ -56,24 +54,24 @@ Workflow: engineering (/home/you/.theway/workflows/engineering.yaml)
 2 resolved: the -03 task to review the README wording is removed.
 ```
 
-## The agents run
+## Agents run
+
+A series needs a workflow that opens a PR; `develop` opens none.
 
 ```text
 /theway:workflow --workflow agents add-user-auth-01 add-user-auth-02 add-user-auth-03
 ```
 
-The default `develop` workflow opens no PR, so a series runs with a workflow that does, here the shipped `agents`; with one that opens none, the series stops after its first change. The members run in order, each from the synced `main`. After each run succeeds, the command asks before merging the PR it opened:
+Members run in order. After each run succeeds:
 
 ```text
-add-user-auth-01: PR #13 https://github.com/example/my-api/pull/13, CI green (1 of 2 attempts), 2 files changed, +55 -0
+add-user-auth-01: PR #13 https://github.com/example/my-api/pull/13
 Merge PR #13? (yes / no)
 ```
 
-On `yes`, it squash-merged PR #13, synced `main`, and created `add-user-auth-02`'s branch from it. PR #14 and PR #15 went the same way. Any other answer would have stopped the run, with the later members not started.
+`yes`: squash-merges PR #13, syncs `main`, starts `add-user-auth-02` from it. Any other answer stops the series. PR #14 and PR #15 go the same way.
 
-## The list
-
-Each implementer ticked its tasks with `theway task done`, so each member's `change.yaml` has its three tasks done:
+## List
 
 ```text
 $ theway list
@@ -92,4 +90,6 @@ Archived changes (0)
 Summary: 3 active change(s), 0 archived.
 ```
 
-Each one can now be archived with [`/theway:archive`](../commands/archive.mdx).
+## See also
+
+[Series](../concepts/changes.mdx#series), [Run through a workflow](./workflow.mdx), [`/theway:archive`](../commands/archive.mdx).

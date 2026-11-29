@@ -3,217 +3,87 @@ title: /theway:engineering
 description: "Write the spec and ordered tasks for a change, without code; with --light, a short spec and 1 to 3 tasks for a small change with nothing to decide"
 ---
 
-The spec is written so that someone else can implement it without guessing: the problem, what was found out, and the decisions and why. The code comes later, from [`/theway:workflow`](./workflow.mdx).
-
-For a small change with nothing to decide, use [`--light`](#light).
-
-`/theway:engineering` is an alias: `/theway:engineering <request>` runs [`/theway:workflow --workflow engineering <request>`](./workflow.mdx), and `/theway:engineering --light <request>` runs `/theway:workflow --workflow engineering-light <request>`. Both are shipped [workflows](../concepts/workflows.mdx) with one required input, `request`, built from prompts like any other, so you can change them (see [Customize](#customize)).
-
-## Usage
+## Synopsis
 
 ```text
 /theway:engineering [--light] <request>
+/theway:engineering [--light] <change-id>: <request>
 ```
 
-For a [series](../concepts/changes.mdx#series), ask for a series or for several sequential changes, or pass an argument that ends in `-NN`: [`theway next-id`](../cli.mdx#next-id) removes that ordinal.
+## Description
 
-## Example
+Writes a spec a cold-start implementer can follow without guessing (the problem, the findings, the decisions and why) and its ordered tasks. No code: [`/theway:workflow`](./workflow.mdx) writes it later.
 
-On `my-api`, a series request (see [A series](../examples/series.mdx) for the whole run):
+Alias of `/theway:workflow --workflow engineering <request>`, or `--workflow engineering-light` with `--light`. Both are shipped [workflows](../concepts/workflows.mdx).
 
-```text
-/theway:engineering add-user-auth as a series: password storage, the login endpoint, docs
-```
-
-```text
-$ theway next-id add-user-auth --count 3
-add-user-auth-01
-add-user-auth-02
-add-user-auth-03
-```
-
-Each member is its own change folder (see [Series](../concepts/changes.mdx#series)). The report ends with the triage's two reports, trimmed here to one finding:
-
-```text
-3.spec-triage: fail
-1 confirmed, settled: add-user-auth-02 does not say what POST /login returns on success. -02 returns 200 with a JSON body: every my-api route answers through send(status, body) with JSON, and -02's Out of Scope excludes sessions and tokens. fixable.
-
-3.spec-triage (round 2): pass
-1 resolved: -02's spec.md says POST /login returns 200 with a JSON body.
-```
-
-## Steps
-
-The shipped `engineering` workflow:
-
-```yaml
-# workflows/engineering.yaml
-version: theway.workflow/v1beta1
-description: Investigate a request and write its spec and tasks, then review them
-inputs:
-  request:
-    description: What the change should do
-    required: true
-runs-on: agents
-steps:
-  - uses: prompts/scaffold.md
-    runs-on: session
-    with:
-      request: ${{ inputs.request }}
-  - uses: prompts/spec-review.md
-    matrix:
-      lens: [prompts/grounding.md, prompts/implementability.md]
-    with:
-      lens: ${{ matrix.lens }}
-  - uses: prompts/spec-triage.md
-    on-fail: prompts/fix-spec.md
-    tries: 1
-```
-
-1. **Load:** [`/theway:workflow`](./workflow.mdx) resolves the workflow with the request as its `request` input and runs [`theway authority`](../cli.mdx#authority). There is no branch and no commit: the run writes only the change folders it creates, and throwaway probes in `mktemp -d` directories.
-2. **`scaffold`, in your session:** the `scaffold` prompt, which reads `scaffold-rules`, `tamm-framework` and `spec-investigation` first.
-   - **Change folder:** it picks a [change ID](../concepts/changes.mdx#change-ids) and validates it with `theway validate-id <change-id>`. It must exit 0 before any folder is written. For a series, [`theway next-id <series-id> --count <N>`](../cli.mdx#next-id) validates the series ID and prints the member IDs.
-   - **Investigate:** read the code involved, check how it behaves today and settle the unknowns, for example by cloning a repository, running a small throwaway script or calling a service. Each investigation answers one question. What it learns goes into the spec as findings (question, method, result), not as code or diffs.
-
-     For a `fix-` change, it reproduces the bug first, with a throwaway probe in a `mktemp -d` directory or the project's existing commands and tests, without changing the repository. The command and its output go into the spec, quoted: reasoning about the code is not a reproduction. Three outcomes stop the scaffold before any change file is written:
-     - **Not reproduced:** it asks you, listing each attempt with its command and output, and what would help (an environment, a log, exact steps).
-     - **Possibly already covered:** an active change ID from `theway list` plausibly names the same bug; it asks you whether that change covers it. The members of the series being continued do not count, nor does the change ID this run picked, whose folder it writes over. It judges from the IDs only and never opens other change folders.
-     - **Works as intended:** it reports the code and docs that show the behavior is intended.
-
-     After a stop, run `/theway:engineering` again with the new information: it keeps no state between runs.
-   - **Documents:** the `spec-template` prompt produces `spec.md` (the `fix-spec-template` prompt for a `fix-` change), the `change-template` prompt produces `change.yaml`, following each template's frontmatter instructions, and the scaffold runs `theway change <change-id>` until it exits 0; in a `fix-` change, task 1 writes the regression test. `design.md` is optional, for API contracts and data models, architecture decisions, and diagrams.
-   - **Answer:** `pass` with each change folder and the findings that shaped the spec; `blocked` with each open question (one it cannot settle, or an open point recorded in the spec), or with a `fix-` stop report. A `blocked` scaffold stops the run: the review does not run.
-3. **`spec-review`, through agents:** one critic per lens, at the same time, each reading the `spec-review` prompt and its lens prompt, covering every member of a series together:
-   - the **grounding** critic checks the spec's claims about the code, tools, providers and libraries against the code and official docs; for a `fix-` change, it also re-runs the recorded reproduction and reports it when the output differs;
-   - the **implementability** critic checks whether a cold-start implementer could carry out the change without guessing: choices left open, Success Criteria that cannot be checked or have no task, tasks outside the Scope, tasks that cannot be done as written, contradictions, and a spec or task that contradicts a standard.
-
-   Critics never edit anything, always answer `pass`, and their probes answer one question each and write only to a temporary directory.
-4. **`spec-triage`, through agents:** verifies each finding and gives it a verdict (`confirmed`, `false_positive`, `duplicate`, `nit` or `out_of_scope`) and, when confirmed, a final kind: `fixable` or `decision`. It answers `fail` when a finding is confirmed. Then `fix-spec` edits the change files for every confirmed `fixable` finding, and answers `blocked` with `open question:` and each question when a confirmed finding is a `decision`; otherwise the triage runs again and checks each fix (`tries: 1`).
-
-Every agent's prompt starts with the output of `theway authority`, and a line of a report starting `Authority report:` is quoted in the run's report.
-
-Action words in the request, such as "rename X" or "try the fix", describe what the spec should plan, not something to do now. It does not suggest plan mode, whose approval step starts implementation.
-
-Writing under `~/.theway` asks for your approval: install grants no edit permission on the theway home, so each write of the change files, the scaffold's or an agent's, pauses the run on its permission prompt. To avoid the prompts, allow edits under the home with `/permissions`, or use auto mode.
-
-## Output
-
-Everything is written under `<home>/projects/<key>/changes/<change-id>/`:
-
-- `spec.md`: problem and solution, technical decisions, scope, the [TAMM hardpoints table](../concepts/tamm.mdx#the-hardpoints-table), phases and Success Criteria.
-  - For a `fix-` change, the fix spec instead: the problem, the symptom, the reproduction (command and observed output), the root cause with file and line evidence, the fix, the regression test, scope, hardpoints (often "None at Medium or High.") and Success Criteria. Its first two criteria are always the same: the regression test fails on the base commit for the reason in Root Cause and passes with the fix, and the reproduction no longer reproduces.
-- `change.yaml`: the change's one-line description and its tasks, in the order they are done (see [`theway change`](../cli.mdx#change)).
-- `design.md`, when needed.
-
-The run's report gives each step's result and the full report of the last step: on success, the triage's verdicts; when the run stops, the open question, the stop report or the confirmed decisions, verbatim.
-
-When a `fix-` change stopped in the scaffold, no folder is written and no review runs: the report gives the outcome, the attempts or the evidence, and the question for you.
-
-A `decision` the triage settled from the code, the docs or the spec's own decisions reads `confirmed, settled`, with the choice made in its reason, so you can overturn it.
-
-## Light
-
-With `--light`, for a small change with nothing to decide: a known cause, a local change, no contract that others rely on. It writes a short spec and 1 to 3 tasks, and one critic reviews them. The code comes later, from [`/theway:workflow`](./workflow.mdx), as for any change.
-
-### Usage
-
-```text
-/theway:engineering --light <request>
-```
-
-Use it when you already know what changes and why. When the change needs a decision, a contract change or a risk analysis, run `/theway:engineering` without `--light`: `--light` stops and tells you to.
-
-### Example
-
-On `my-api`, a bug with a known cause (see [A light fix](../examples/light-fix.mdx)):
-
-```text
-/theway:engineering --light fix-health-query-limited: GET /health?probe=1 counts against the rate limit
-```
-
-```text
-Workflow: engineering-light (/home/you/.theway/workflows/engineering-light.yaml)
-- 1.scaffold-light: pass (inline)
-- 2.spec-review: pass
-- 3.spec-triage: pass
-
-3.spec-triage: pass
-0 out_of_scope: /users?x=1 is also unmatched by the route; the request and the Problem are about /health only.
-```
-
-A request that needs a decision writes nothing and sends you to `/theway:engineering` without `--light`: see [An escalation](../examples/escalation.mdx).
+Action words in the request ("rename X", "try the fix") describe what to plan. Keeps no state between runs: after a stop, run it again with the new information.
 
 ### Steps
 
-The shipped `engineering-light` workflow:
+1. **`scaffold`**, in your session.
+   - Picks the [change ID](../concepts/changes.mdx#change-ids); `theway validate-id` must exit 0 before any folder is written.
+   - Investigates: reads the code, checks today's behavior, settles unknowns with probes (clone, throwaway script, service call). One question per probe. Findings go into the spec as question, method, result.
+   - Writes `spec.md`, `change.yaml` (checked with `theway change` until it exits 0) and, if needed, `design.md`.
+   - `blocked` on any open question: one it cannot settle, a decision, an open point in the spec, a request that contradicts a standard. The review does not run.
+2. **`spec-review`**, one critic agent per lens, in parallel. Critics edit nothing.
+   - `grounding`: the spec's claims about code, tools, providers and libraries, against the code and official docs. `fix-` change: re-runs the reproduction.
+   - `implementability`: open choices, Success Criteria that cannot be checked or have no task, tasks outside Scope or not doable as written, contradictions, gaps and overlaps between series members.
+   - Both: a spec or task that contradicts a standard.
+3. **`spec-triage`**: a verdict per finding (`confirmed`, `false_positive`, `duplicate`, `nit`, `out_of_scope`); a confirmed finding is `fixable` or `decision`.
+   - Confirmed `fixable`: `fix-spec` edits the change files, then the triage checks each fix. One round (`tries: 1`).
+   - Confirmed `decision`: the run stops, `blocked`, with `open question:` and each question.
+   - A decision the triage settles from the code, the docs or the spec reads `confirmed, settled`, with the choice in its reason.
 
-```yaml
-# workflows/engineering-light.yaml
-version: theway.workflow/v1beta1
-description: A short spec and 1 to 3 tasks, reviewed by one grounding critic
-inputs:
-  request:
-    description: What the change should do
-    required: true
-runs-on: agents
-steps:
-  - uses: prompts/scaffold-light.md
-    runs-on: session
-    with:
-      request: ${{ inputs.request }}
-  - uses: prompts/spec-review.md
-    with:
-      lens: prompts/grounding.md
-  - uses: prompts/spec-triage.md
-    on-fail:
-      uses: prompts/fix-spec.md
-      with:
-        on_decision: "escalated: run /theway:engineering without --light for this request"
-    tries: 1
-```
+### fix- changes
 
-1. **Load:** the same as without `--light`.
-2. **`scaffold-light`, in your session:** the `scaffold-light` prompt, which reads `scaffold-rules`, `tamm-framework` and `spec-investigation` first.
-   - **Series:** a light change is never a series member: a series request answers `blocked` before anything else, writes nothing, and tells you to run `/theway:engineering` without `--light`.
-   - **Change folder:** it validates the [change ID](../concepts/changes.mdx#change-ids) with `theway validate-id <change-id>`. It must exit 0 before any folder is written.
-   - **Investigate:** as without `--light`; what it learns goes into the spec's Evidence. For a `fix-` change, it reproduces the bug first and has the same three stop outcomes; after a stop, run `/theway:engineering --light` again with the new information. A question the investigation cannot settle is a decision, and escalates.
-   - **Escalation check:** it escalates when the investigation finds a decision to make, a public contract change, a TAMM risk at Medium or High, or a request for a series, and when the request contradicts a standard. It writes no change file and answers `blocked` with `escalated: <what was found>; run /theway:engineering <request> without --light`.
-   - **Documents:** the `light-spec-template` prompt produces `spec.md`, with `**Mode:** light` under its title; the `change-template` prompt produces `change.yaml`, with 1 to 3 tasks, checked with `theway change <change-id>`. In a `fix-` change, task 1 writes the regression test. A light change has no `design.md`.
-3. **`spec-review`:** one grounding critic, which also reports a spec or task that contradicts a standard.
-4. **`spec-triage`:** as without `--light`, except that a confirmed `decision` escalates: the light files stay, and `fix-spec` answers `blocked` with `escalated: run /theway:engineering without --light for this request`, followed by each question; that command writes over them.
+Reproduces the bug first, with a `mktemp -d` probe or the project's commands and tests, without changing the repository. The command and its output go into the spec, quoted. Stops, writing nothing, when:
 
-### Output
+- **Not reproduced**: asks, listing each attempt and what would help (an environment, a log, exact steps).
+- **Possibly already covered**: an active change ID in `theway list` plausibly names the same bug. Judged from IDs only.
+- **Works as intended**: reports the code and docs that show it.
 
-Everything is written under `<home>/projects/<key>/changes/<change-id>/`:
+Task 1 writes the regression test.
 
-- `spec.md`: `**Mode:** light`, then Problem, Evidence, Change and Success Criteria.
-  - Problem says what is wrong or missing; for a `fix-` change, also the cause, with file and line evidence.
-  - Evidence holds the findings; for a `fix-` change, the reproduction (command, observed output, expected result).
-  - Change lists each file and what changes in it, and ends with "Nothing else changes.": it is the change's scope.
-  - For a `fix-` change, the first two Success Criteria are always the same: the regression test fails before the fix and passes with it, and the reproduction no longer reproduces.
-- `change.yaml`: the description and 1 to 3 tasks.
+### Series
 
-The run's report is the same as without `--light`. An escalation reports what was found and the command to run.
+Triggered by asking for a series, several sequential changes or a split into N changes, or by an argument ending in `-NN`. [`theway next-id <series-id> --count <N>`](../cli.mdx#next-id) prints the member IDs; one folder per member; the critics review all members together. See [Series](../concepts/changes.mdx#series).
 
-### Downstream
+## Light
 
-The change's prompts read `**Mode:** light`: the run of [`/theway:workflow`](./workflow.mdx) proves a light `fix-` change's regression test without the base-commit worktree ([fix checks](./workflow.mdx#fix-checks)), the test running before the fix and failing, then after it and passing; it reviews it as any change, and the `conformance` lens prompt checks the diff against the Change section.
+`--light`: for a small change with nothing to decide (known cause, local change, no contract others rely on). Short spec, 1 to 3 tasks, one `grounding` critic. No `design.md`. Never a series.
 
-## Customize
+Escalates, writing nothing, on a decision, a public contract change (adding a flag, field, option, config key or file key counts), a TAMM risk at Medium or High, a series request, or a request that contradicts a standard. Answers `escalated: <what was found>; run /theway:engineering <request> without --light`.
 
-The engineering workflows are files under the theway home like any other, so a project changes them with its own copies under `<home>/projects/<key>/` (see [Workflows](../concepts/workflows.mdx)):
+A confirmed `decision` in the triage also escalates. The light files stay; the full command writes over them.
 
-- **Add a critic:** write its lens as a prompt, for example `<home>/projects/<key>/prompts/security.md`, and add it to the matrix in a project copy of `engineering.yaml`:
+A light spec carries `**Mode:** light`. Downstream, [`/theway:workflow`](./workflow.mdx) proves a light `fix-` change's regression test before and after the fix, without a base worktree ([fix checks](./workflow.mdx#fix-checks)), and the `conformance` reviewer checks the diff against the Change section.
 
-  ```yaml
-  # <home>/projects/<key>/workflows/engineering.yaml, the shipped file with one more lens
-    - uses: prompts/spec-review.md
-      matrix:
-        lens: [prompts/grounding.md, prompts/implementability.md, prompts/security.md]
-      with:
-        lens: ${{ matrix.lens }}
-  ```
+## Options
 
-- **Override a template:** a project `prompts/spec-template.md` replaces the shipped one for that project; the scaffold reads it by path.
-- **Another model, more fix rounds:** set `model` on the step, or in a project copy of its prompt's header; raise `tries` on `spec-triage` for more fix rounds. To skip the review, use a project copy of the workflow without `spec-review` and `spec-triage`.
-- **Run the scaffold through an agent:** remove `runs-on: session` from the `scaffold` step; its prompt's header sets `model: opus`.
+| Argument | Meaning |
+|---|---|
+| `--light` | Light spec. Anywhere in the arguments, counted once. |
+| `<request>` | What the change should do. |
+| `<change-id>: <request>` | Uses that change ID; the run writes over its existing files. |
+
+## Files
+
+Writes `<home>/projects/<key>/changes/<change-id>/`:
+
+| File | Full | Light |
+|---|---|---|
+| `spec.md` | Solution, Technical Approach, Scope, [Hardpoints](../concepts/tamm.mdx#the-hardpoints-table), Implementation (phases, Success Criteria). `fix-`: adds Symptom, Reproduction, Root Cause, Fix, Regression Test. | `**Mode:** light`, Problem, Evidence, Change (ends "Nothing else changes."), Success Criteria. |
+| `change.yaml` | Description and ordered tasks. See [`theway change`](../cli.mdx#change). | 1 to 3 tasks. |
+| `design.md` | Optional: API contracts, data models, architecture decisions, diagrams. | None. |
+
+`fix-` change: the first two Success Criteria are fixed. The regression test fails before the fix (on the base commit, for the Root Cause, in a full spec) and passes with it; the reproduction no longer reproduces.
+
+Probes write only to `mktemp -d` directories. No branch, no commit.
+
+Writes under the home ask for approval: install grants only read access to it. Allow edits with `/permissions`, or use auto mode.
+
+To change a workflow for one project (another lens, a model, more `tries`), copy `<home>/workflows/engineering.yaml` or `engineering-light.yaml` to `<home>/projects/<key>/workflows/`. See [Files and layering](../concepts/workflows.mdx#files-and-layering).
+
+## See also
+
+[`/theway:workflow`](./workflow.mdx), [Changes](../concepts/changes.mdx), [TAMM](../concepts/tamm.mdx), examples: [full change](../examples/full-change.mdx), [light fix](../examples/light-fix.mdx), [escalation](../examples/escalation.mdx), [series](../examples/series.mdx).

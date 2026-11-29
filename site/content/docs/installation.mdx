@@ -1,18 +1,22 @@
 ---
 title: Installation
-description: Install, update, pin and uninstall theway.
+description: Install, update, pin and uninstall theway, and the files install writes.
 ---
+
+```text
+npx --yes @pixelfactoryio/theway@latest install [--home <path>] [--standards <keys>|none]
+npx --yes @pixelfactoryio/theway@X.Y.Z install
+npx --yes @pixelfactoryio/theway@latest uninstall
+```
 
 ## Requirements
 
-- `~/.local/bin` on your `PATH`, or another install folder that is (see [Other locations](#other-locations)). The commands call the CLI as plain `theway`, so they fail with `theway: command not found` when its folder is not on `PATH`. On macOS it is not there by default: add `export PATH="$HOME/.local/bin:$PATH"` to your shell profile, then start Claude Code from a new shell.
 - Node.js 22.13 or later.
-- macOS, Linux or Windows.
 - Claude Code.
+- macOS, Linux or Windows.
+- `~/.local/bin` (or `THEWAY_INSTALL_DIR`) on `PATH`. The commands call plain `theway`; otherwise they fail with `theway: command not found`. macOS does not have it by default: add `export PATH="$HOME/.local/bin:$PATH"` to the shell profile, then start Claude Code from a new shell.
 
-### Windows
-
-Install writes `theway` and `theway.cmd` to `%USERPROFILE%\.local\bin`: cmd and PowerShell run `theway.cmd`, Git Bash runs `theway`. When that folder is not on `PATH`, install prints a PowerShell `$env:Path = …` line to add it. `--home` and the home question accept `~\` as well as `~/`. A custom home's `Read` rule uses Claude Code's Windows form, such as `Read(//c/tw/**)` for `C:\tw`. A home not on a drive letter, such as `\\server\share\…`, is refused.
+Windows: install writes `theway` (Git Bash) and `theway.cmd` (cmd, PowerShell) to `%USERPROFILE%\.local\bin`. Paths accept `~\` as well as `~/`. A home not on a drive letter (`\\server\share\…`) is refused.
 
 ## Install and update
 
@@ -20,47 +24,39 @@ Install writes `theway` and `theway.cmd` to `%USERPROFILE%\.local\bin`: cmd and 
 npx --yes @pixelfactoryio/theway@latest install
 ```
 
-Every run fetches the latest release from npm, so running the command again updates theway. When it finishes, start a new Claude Code session or run `/reload-plugins`.
+Also updates. Then start a new Claude Code session or run `/reload-plugins`.
 
-On a first install from a terminal, install asks two questions before it writes anything:
+First install from a terminal asks, before writing anything:
 
-1. **Where should theway keep its data?** Asked only when theway was never installed (no `THEWAY_HOME`, no pointer file and no `~/.theway/config.yaml`). Press Enter for `~/.theway`, or type an absolute path or one starting with `~/` (or `~\` on Windows). A path install would refuse (see [Other locations](#other-locations)) is rejected and asked again.
-2. **Enable opt-in standards.** Asked only when the chosen data home has no `config.yaml`. Pick any of `core_principles`, `sre`, `web_development` and `quality` with Space, or none, then press Enter.
+| Question | Asked when | Answer |
+|---|---|---|
+| Where should theway keep its data? | No `THEWAY_HOME`, no pointer file, no `~/.theway/config.yaml` | Enter for `~/.theway`, or an absolute or `~/` path |
+| Enable opt-in standards | The data home has no `config.yaml` | Any of `core_principles`, `sre`, `web_development`, `quality` (Space), then Enter |
 
-Ctrl-C at either question exits 1 with `theway: install cancelled; nothing was changed`.
+Ctrl-C exits 1: `theway: install cancelled; nothing was changed`.
 
-Two options give the same choices without a question, and win over the terminal:
+Options (they replace the questions):
 
-- `--home <path>`: the data home, an absolute path or one starting with `~/` (or `~\` on Windows). It takes precedence over the pointer file. When `THEWAY_HOME` is set to another path, install exits 1 and changes nothing.
-- `--standards <keys>`: a comma-separated list of opt-in keys, such as `sre,quality`, or `none`. It applies only to a first install: when the data home already has a `config.yaml`, install exits 1 and changes nothing, so set `standards.<key>.enabled` there instead. An unknown key, or `none` combined with a key, also exits 1.
+- `--home <path>` : the data home, absolute or `~/`. Wins over the pointer file. Exits 1 if `THEWAY_HOME` names another path.
+- `--standards <keys>` : comma-separated opt-in keys (`sre,quality`) or `none`. First install only: exits 1 when `config.yaml` exists (set `standards.<key>.enabled` there). Exits 1 on an unknown key or `none` with a key.
 
-```bash
-npx --yes @pixelfactoryio/theway@latest install --home ~/work/theway --standards sre,quality
-```
-
-Without a terminal, as in Claude Code's `!` prefix, install asks nothing: pass the options instead. In a Claude Code session:
+Without a terminal (Claude Code's `!` prefix), install asks nothing:
 
 ```text
 ! npx --yes @pixelfactoryio/theway@latest install --home <path> --standards <keys>
 ```
 
-A first install with no terminal and no `--standards` leaves the four opt-in standards off and prints `Opt-in standards are off (core_principles, sre, web_development, quality): set standards.<key>.enabled: true in <home>/config.yaml to enable one`.
+No terminal and no `--standards` on a first install: the opt-in standards stay off.
 
-When the install folder is not on your `PATH`, install still finishes and exits 0, and prints the line to add:
-
-```text
-Add /home/you/.local/bin to your PATH, e.g.: export PATH="/home/you/.local/bin:$PATH"
-```
+Install folder not on `PATH`: exits 0 and prints the line to add.
 
 ## Pin to a release
-
-To install a specific release, add its version:
 
 ```bash
 npx --yes @pixelfactoryio/theway@X.Y.Z install
 ```
 
-The versions are listed on [npm](https://www.npmjs.com/package/@pixelfactoryio/theway?activeTab=versions).
+Versions: [npm](https://www.npmjs.com/package/@pixelfactoryio/theway?activeTab=versions).
 
 ## Uninstall
 
@@ -68,81 +64,96 @@ The versions are listed on [npm](https://www.npmjs.com/package/@pixelfactoryio/t
 npx --yes @pixelfactoryio/theway@latest uninstall
 ```
 
-On Windows, use this `npx` command. Running the installed `theway uninstall` from cmd or PowerShell removes the `theway.cmd` it runs through: the uninstall completes, then cmd prints `The batch file cannot be found.` and the command exits 1.
+- Removes: `~/.claude/skills/theway`, the `theway` binary (and `theway.cmd`) when install wrote it, the pointer file, and theway's permission rules for `THEWAY_HOME`, the pointer's home and `~/.theway` (0.2.0 rules included).
+- Keeps: the data home, with its changes and config.
+- Stops and changes nothing when `settings.json` is unreadable or invalid, or a folder it removes from is not writable.
+- Windows: use `npx`. The installed `theway.cmd` removes itself during the run; cmd then prints `The batch file cannot be found.` and exits 1.
 
-Uninstall removes `~/.claude/skills/theway`, the `theway` binary when it is the one install wrote, the pointer file and the permission rules: those of `THEWAY_HOME`, of the home the pointer names and of `~/.theway`, and the rules of 0.2.0. The data home (`~/.theway`, or your custom home) is kept, with your changes and your config.
-
-Uninstall first checks `~/.claude/settings.json` and that it can write the folders it removes from: when the settings file cannot be read or is not valid settings JSON, or one of those folders is not writable, it stops and changes nothing. A failure while it removes stops it without restoring anything, with one line that names what it already removed (`theway: uninstall stopped: <reason>; already removed: …`); see [uninstall](./cli.mdx#uninstall).
+See [`theway uninstall`](./cli.mdx#uninstall).
 
 ## What install writes
 
-- **`~/.claude/skills/theway`:** the plugin, with its commands and the `run-pipeline` workflow that `/theway:workflow` calls. Claude Code loads it as `theway@skills-dir`. Each install replaces this folder.
-- **`~/.local/bin/theway`:** the [CLI](./cli.mdx) the commands call, a single executable file run by the `node` on your `PATH`. Install replaces a theway binary there, but not another program called `theway`: it then stops, changes nothing, and asks you to remove it or set `THEWAY_INSTALL_DIR`.
-- **The data home, `~/.theway`** by default:
-  - `config.yaml`: the [configuration](./configuration.mdx). A new one is the shipped configuration with `enabled: true` under each opt-in standard you picked at the prompt or with `--standards`, and every other line as shipped. An existing `config.yaml` is kept.
-  - `config.default.yaml`: the shipped configuration, written on every install.
-  - `standards/`, `templates/`, `workflows/` and `prompts/`: the standards, templates, [workflows and prompts](./concepts/workflows.mdx) the commands read. Install updates the files you have not edited. A file you edited is kept, and the new shipped version is written next to it as `<name>.default.md` or `<name>.default.yaml`. `.shipped.json` records what install last shipped.
-    - `workflows/` and `prompts/` also hold your own workflows and prompts, and follow the rules of `standards/` below: your file with a newly shipped name is kept, and a file theway stops shipping is removed when you have not edited it. An edited workflow whose `version` is not `theway.workflow/v1beta1` is kept, with the new one next to it as `<name>.default.yaml`, and install says so (`workflows/<name>.yaml is not a theway.workflow/v1beta1 file, so theway does not read it: rewrite it from workflows/<name>.default.yaml`); rewrite yours as `theway.workflow/v1beta1` (see [Moving from v1](./concepts/workflows.mdx#moving-from-v1)). An edited prompt with no header, whose shipped version has one, is kept the same way and gets `prompts/<name>.md has no header, so the workflows that use it fail: merge your edits into prompts/<name>.default.md and replace it`: until you do, it hides the shipped prompt of that name.
-    - theway no longer reads `steps/` nor ships `schemas/`. Install removes an unedited shipped step file or schema (`Removed steps/<name>.yaml: theway no longer ships it`), keeps an edited one with a message (`Kept your edited steps/<name>.yaml: theway no longer reads steps/; write its steps in a workflow file`, `Kept your edited schemas/<name>.json: theway no longer ships it`), keeps any other step file of yours (`Kept steps/<name>.yaml: theway no longer reads steps/; write its steps in a workflow file`), removes their `.default` copies, and removes each folder once it is empty. A project's `projects/<key>/steps/` is never emptied: each file there gets `Kept projects/<key>/steps/<name>.yaml: theway no longer reads steps/; write its steps in a workflow file`.
-    - A kept `config.yaml` with a `workflow:` key prints `Your config.yaml still has workflow: theway no longer reads workflow.defaults; set a value in the workflow file or in the prompt's header, and remove the key`, and one with `engineering:` prints `Your config.yaml still has engineering: theway ignores it; remove it`. Install never edits it.
-    - The review lenses of earlier versions are prompts now: install removes an unedited shipped lens from the old lenses folder, keeps an edited one or one of yours with a message to move it to `prompts/`, and removes the folder once it is empty.
-    - `standards/` also holds your [global user standards](./concepts/standards.mdx). When theway starts shipping a name you already use there, install keeps your file, writes its version as `<name>.default.md`, leaves the name out of `.shipped.json` so the file stays yours, and prints `Kept your standards/<name>: theway now ships a file with that name (its version: standards/<base>.default.md)` on every install while the clash lasts. When you have no `.shipped.json`, a differing file with a shipped name is treated as an edited shipped file instead.
-    - A standard theway stops shipping is removed when you have not edited it (`Removed standards/<name>: theway no longer ships it`) and kept as one of your standards when you have (`Kept your edited standards/<name>: theway no longer ships it, so it is now one of your standards`). Install also removes a `standards/<name>.default.md` whose `<name>.md` it no longer ships.
-    - The Authority rules are in `standards/authority.md`, which `theway authority` prints. When install keeps an edited `standards/interaction.md` that still has a `## Authority` line, it adds `standards/interaction.md still has an Authority section: theway now reads standards/authority.md; move your edits there`. A `standards/authority.md` of your own, one `.shipped.json` does not list, stays a user standard: install prints `Kept your standards/authority.md: theway now ships a file with that name (its version: standards/authority.default.md)`, and `theway authority` prints the shipped `authority.default.md`. On a home with no `.shipped.json`, an existing `standards/authority.md` is taken as yours this way, not as an edited shipped file: theway shipped it long after it first wrote `.shipped.json`.
-    - When install keeps an edited file of `standards/` or `prompts/` whose text still names `tasks.md`, it adds `<rel> still names tasks.md: theway now keeps tasks in change.yaml; compare it with <dir>/<name>.default.md`.
-    - A template theway no longer ships is left in `templates/` untouched. A differing template that `.shipped.json` does not list is backed up to `<name>.md.bak` and replaced.
-    - The engineering standards and spec templates of earlier versions are prompts now (`prompts/tamm-framework.md`, `prompts/spec-investigation.md`, the split of the spec review into `prompts/spec-review.md`, `grounding.md`, `implementability.md`, `spec-triage.md` and `fix-spec.md`, and `prompts/spec-template.md`, `fix-spec-template.md`, `light-spec-template.md`, and `prompts/change-template.md` for the old `templates/tasks-template.md`). Install removes an unedited old copy (`Removed <rel>: theway no longer ships it`), renames an edited one to `<rel>.bak` (`Moved your edited <rel> to <backup>: theway now reads prompts/<name>.md`), so that it never becomes a standard every agent gets, and removes their `.default.md` copies. `templates/` keeps the three `/theway:document` templates.
-  - `projects/<key>/`: each project's `changes/` folders, written by the commands, its own `config.yaml`, `standards/`, `workflows/` and `prompts/`, and its `root` file, the path of the repository that claimed the folder. `<key>` is the [project key](./concepts/changes.mdx#project-key) that `theway project` prints in the repository. Earlier versions kept a project in `<home>/<name>/`, named after its directory; those folders are no longer read: move each one to the folder `theway project` prints.
-- **`~/.config/theway/home`**, only for a custom home (from `--home`, the home prompt or `THEWAY_HOME`): the pointer file that holds the absolute data home, so the CLI finds it when `THEWAY_HOME` is not set. With the default home (`--home ~/.theway`, `THEWAY_HOME` set to `~/.theway`, or neither `THEWAY_HOME` nor a pointer), install writes no pointer and removes an existing one.
-- **Two permission rules**, added to `permissions.allow` in `~/.claude/settings.json` when they are missing:
-  - `Bash(theway:*)`: runs the CLI without a prompt.
-  - `Read(~/.theway/**)`: reads the data home.
+| Path | Content |
+|---|---|
+| `~/.claude/skills/theway/` | The plugin (`theway@skills-dir`). Replaced on each install. |
+| `~/.local/bin/theway` | The [CLI](./cli.mdx), run by `node` on `PATH`. Another program named `theway` there: install stops and changes nothing. |
+| `<home>/config.yaml` | The [configuration](./configuration.mdx). Written on first install, with the chosen opt-in standards on; kept after. |
+| `<home>/config.default.yaml` | The shipped configuration. Written on every install. |
+| `<home>/standards/`, `templates/`, `workflows/`, `prompts/` | Shipped [standards](./concepts/standards.mdx), templates, [workflows and prompts](./concepts/workflows.mdx), beside your own. |
+| `<home>/.shipped.json` | Hash of each file install last shipped. |
+| `<home>/projects/<key>/` | Per project, written by the commands: `changes/`, `root`, and your `config.yaml`, `standards/`, `workflows/`, `prompts/`. |
+| `~/.config/theway/home` | Pointer file, custom home only. Removed for the default home. |
+| `~/.claude/settings.json` | `permissions.allow` gets `Bash(theway:*)` and `Read(~/.theway/**)` when missing. |
 
-  For a custom home, the `Read` rule names its absolute path, such as `Read(//data/tw/**)`. On Windows it is the drive path in that form, such as `Read(//c/tw/**)` for `C:\tw`.
+`<home>` is `~/.theway` by default. `<key>`: see [project key](./concepts/changes.mdx#project-key).
 
-  Writing change files (`spec.md`, `change.yaml`, `notes.md`) goes through Claude Code's normal permission prompt; ticking a task with `theway task done` runs under `Bash(theway:*)`. Earlier versions also added `Edit(~/.theway/*/changes/**)`; install and uninstall remove it.
+Shipped files on update:
 
-If `~/.claude/settings.json` cannot be read or is not valid settings JSON, install stops and changes nothing. Install also checks, before its first write, that it can write the folders and files it writes into directly, and stops and changes nothing when one is not writable. Writes deeper inside the data home are not checked. A failure while it writes stops it without undoing anything, with one line that names what it already wrote (`theway: install stopped: <reason>; already written: …`); see [install](./cli.mdx#install).
+- Unedited: updated.
+- Edited: kept; the shipped version goes next to it as `<name>.default.md` or `<name>.default.yaml`. A `*.default.*` file is never read.
+- Your own file with a name theway starts shipping: kept and stays yours; the shipped one is written as `<name>.default.md`.
+- No longer shipped: removed if unedited; an edited standard, workflow or prompt is kept as your own.
+- A differing template `.shipped.json` does not list: backed up to `<name>.md.bak`, then replaced.
 
-`Bash(theway:*)` approves whichever `theway` comes first on your `PATH`, not only the copy install wrote. Install lists every `theway` on `PATH` and warns, naming it, when the first one is not its copy:
+Permission rules:
+
+- Custom home: the `Read` rule names its absolute path, `Read(//data/tw/**)` for `/data/tw`, `Read(//c/tw/**)` for `C:\tw`.
+- Change files (`spec.md`, `change.yaml`, `notes.md`) are written through Claude Code's normal permission prompt. `theway task done` runs under `Bash(theway:*)`.
+- `Bash(theway:*)` approves the first `theway` on `PATH`. Install warns when that is not its copy:
 
 ```text
 theway: warning: /usr/local/bin/theway comes before /home/you/.local/bin/theway on PATH, so the commands run it; theway copies on PATH: …
 ```
 
-### From the old layout
+Install stops and changes nothing when `settings.json` is unreadable or invalid, or a folder it writes into directly is not writable. A failure during the writes is not rolled back: the error names what was already written. See [`theway install`](./cli.mdx#install).
 
-Earlier versions installed the standards in `data/standards/`. On its first run over such a home, install moves each standard `.shipped.json` lists from `data/standards/` to `standards/` as it is, edited or not, with its `.default.md` copy, and renames its `.shipped.json` key with the same hash. It leaves a file in place, with a line, when `standards/` already holds that name (`Left data/standards/<name>: standards/<name> already exists`) or theway no longer ships it (`Left data/standards/<name>: theway no longer ships it`); files `.shipped.json` does not list are never moved. It then removes `data/standards/` and `data/` when they are empty, and otherwise prints `Left data/: it still holds files theway does not ship`. An interrupted migration finishes on the next install.
+## Other locations
 
-### Other locations
+| Variable or option | Replaces | Note |
+|---|---|---|
+| `CLAUDE_CONFIG_DIR` | `~/.claude` | |
+| `THEWAY_INSTALL_DIR` | `~/.local/bin` | Pick a folder on `PATH`. Set it again for uninstall. |
+| `--home <path>`, `THEWAY_HOME` | `~/.theway` | Recorded in the pointer file; nothing written to `~/.theway`. |
+| `XDG_CONFIG_HOME` | `~/.config` | Pointer file location. |
 
-- `CLAUDE_CONFIG_DIR` replaces `~/.claude` when it is set.
-- `THEWAY_INSTALL_DIR` replaces `~/.local/bin` when it is set. Pick a folder already on your `PATH`, such as `/opt/homebrew/bin`. Set it again when you uninstall.
-- `--home <path>`, or `THEWAY_HOME`, replaces `~/.theway` as the data home when it is given at install. Install records it in the pointer file, so nothing is written to `~/.theway` and the commands find the home without `THEWAY_HOME` in Claude Code's environment. `XDG_CONFIG_HOME` replaces `~/.config` for the pointer file.
+- Home lookup: `THEWAY_HOME`, then the pointer file, then `~/.theway`. Install uses `--home` first. A reinstall without `--home` or `THEWAY_HOME` keeps the pointer's home.
+- Change the home: install again with the new `--home` or `THEWAY_HOME`. Rewrites the pointer, adds the new home's rules, drops the old home's `Read` rule. Data is not moved. Back to the default: `--home ~/.theway`.
+- Refused homes (exit 1, nothing changed): your home folder or a parent of it; a custom home with a glob character (`*?[]{}`) or a line break; on Windows, a home not on a drive letter.
 
-The CLI looks for the data home in this order: `THEWAY_HOME` when it is set in its environment, then the pointer file, then `~/.theway`. To change the home, run install again with the new value in `--home` or `THEWAY_HOME`: it rewrites the pointer, adds the rules of the new home and drops the `Read` and `Edit` rules of the previous one. Your existing data is not moved. Until then, `theway path` warns that `THEWAY_HOME` and the pointer differ.
+## Upgrading from earlier versions
 
-Install refuses a data home that is your home folder or one of its parents, or a custom home that contains a glob character (`*?[]{}`) or a line break, or, on Windows, a home not on a drive letter, whether it comes from `--home` or `THEWAY_HOME`: the permission rules it writes would cover far more than theway's files. It exits 1 and changes nothing.
+Install prints a line for each file it keeps, moves or removes. It never edits a kept `config.yaml`.
 
-Install finds the data home the same way, with `--home` first. Without `--home` or `THEWAY_HOME`, it updates the home the pointer names, so a reinstall from a shell that does not export `THEWAY_HOME` keeps a custom home. To go back to `~/.theway`, run install with `--home ~/.theway` or `THEWAY_HOME=~/.theway`.
-
-## Upgrading from 0.2.0
-
-theway 0.2.0 installed the CLI in the data home, as `bin/theway` and `bin/theway.js`, with the rule `Bash(~/.theway/bin/theway:*)` (or the absolute path for a custom home). Installing this version over it removes those two files when they are the ones 0.2.0 wrote, the `bin/` folder when nothing else is in it, and the old rule. Your config and change folders stay where they are.
+| Old | Install does | You do |
+|---|---|---|
+| 0.2.0 `<home>/bin/theway`, `bin/theway.js`, rule `Bash(~/.theway/bin/theway:*)` | Removes them | Nothing |
+| Rule `Edit(~/.theway/*/changes/**)` | Removes it | Nothing |
+| `data/standards/` | Moves listed standards to `standards/` | Nothing |
+| `steps/`, `schemas/`, the old lenses folder | Removes unedited files, keeps edited ones | Move steps into a workflow file, lenses to `prompts/` |
+| Old engineering standards and spec templates | Removes unedited files, renames edited ones to `.bak` | Merge edits into `prompts/` |
+| Edited workflow not `theway.workflow/v1beta1` | Keeps it; theway does not read it | Rewrite it ([Moving from v1](./concepts/workflows.mdx#moving-from-v1)) |
+| Edited prompt with no header | Keeps it; workflows using it fail | Merge into `prompts/<name>.default.md` |
+| `## Authority` in an edited `standards/interaction.md` | Keeps it | Move it to `standards/authority.md` |
+| `workflow:`, `engineering:` in `config.yaml` | Prints a line | Remove them |
+| `<home>/<name>/` project folders | Ignores them | Move each to the folder `theway project` prints |
 
 ## Changes written before change.yaml
 
-Earlier versions kept a change's tasks in `tasks.md`. A change folder with a `tasks.md` and no `change.yaml` reads as invalid (`invalid: not found` in `theway list`), and `theway archive` refuses it. After it installs, install counts those active changes across every project and prints one line when there are any:
+A change folder with `tasks.md` and no `change.yaml` reads as `invalid: not found` in `theway list`; `theway archive` refuses it. Install counts them:
 
 ```text
 2 changes still use tasks.md: they read as invalid until each has a change.yaml; see https://pixelfactoryio.github.io/theway/docs/installation/#changes-written-before-changeyaml
 ```
 
-theway ships no converter. To convert one change by hand, in its folder:
+No converter. By hand, in the change folder:
 
-1. Write a `change.yaml` with `version: theway.change/v1beta1`, a `description` of one line on what the change does, and `tasks` with one item per `- [ ] N.` or `- [x] N.` line of `tasks.md`, in order: its `text` without the number, and `done: true` for a `[x]` line.
+1. Write `change.yaml`: `version: theway.change/v1beta1`, a one-line `description`, and `tasks` with one item per `- [ ] N.` or `- [x] N.` line, in order (`text` without the number, `done: true` for `[x]`).
 2. Move the `## Notes` part of `tasks.md` to `notes.md`.
 3. Remove the `**Series:**` line from `spec.md`.
 4. Delete `tasks.md`.
 
-`theway change <change-id>` exits 0 when the file is right, and prints each error otherwise. To archive an old change as it is instead, run `theway archive <change-id> --force`.
+`theway change <change-id>` exits 0 when the file is valid, else prints each error. Or archive as is: `theway archive <change-id> --force`.
+
+## See also
+
+[CLI](./cli.mdx), [Configuration](./configuration.mdx), [Standards](./concepts/standards.mdx).
