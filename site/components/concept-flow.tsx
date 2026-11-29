@@ -2,9 +2,8 @@ import { ArrowDown, ArrowRight, RotateCcw } from 'lucide-react';
 import type { ReactNode } from 'react';
 
 /*
- * The docs introduction's diagram: a request becomes a change through /theway:engineering, and a change goes through a
- * workflow's steps through /theway:workflow; each box names the command that produces it. Stacked below 640px, one row
- * from 640px.
+ * The docs introduction's diagram: the workflow loop. A workflow lists steps, a step runs a prompt, and its result
+ * decides what runs next. Stacked below 640px, one row from 640px.
  */
 
 function Box({ title, via, children }: { title: string; via?: string; children: ReactNode }) {
@@ -34,32 +33,46 @@ function StepChip({ children }: { children: ReactNode }) {
   );
 }
 
+function Outcome({ result, children }: { result: string; children: ReactNode }) {
+  return (
+    <span className="flex items-baseline gap-2">
+      <span className="w-12 shrink-0 font-mono text-xs text-fd-foreground">{result}</span>
+      <span>{children}</span>
+    </span>
+  );
+}
+
 export function ConceptFlow() {
   return (
     <figure
-      className="not-prose my-8 grid grid-cols-1 sm:grid-cols-[minmax(0,0.8fr)_auto_minmax(0,1fr)_auto_minmax(0,1.4fr)] sm:items-stretch"
-      aria-label="A request becomes a change through /theway:engineering; the change goes through a workflow's steps through /theway:workflow."
+      className="not-prose my-8 grid grid-cols-1 sm:grid-cols-[minmax(0,1.1fr)_auto_minmax(0,0.9fr)_auto_minmax(0,1.2fr)] sm:items-stretch"
+      aria-label="A workflow lists steps; each step runs a prompt; pass runs the next step, fail runs the step's fix then the step again, blocked stops the run."
     >
-      <Box title="Request">What to build or fix, in plain words.</Box>
-      <Hop />
-      <Box title="Change" via="/theway:engineering">
-        Spec: decisions, reasons, risks (TAMM).
-        <br />
-        Tasks, in order.
-      </Box>
-      <Hop />
-      <Box title="Workflow" via="/theway:workflow">
+      <Box title="Workflow" via="a YAML file">
         <span className="flex flex-wrap items-center gap-1">
           <StepChip>implement</StepChip>
           <ArrowRight aria-hidden className="size-3" />
-          <StepChip>review ×2</StepChip>
+          <StepChip>review</StepChip>
           <ArrowRight aria-hidden className="size-3" />
-          <StepChip>triage</StepChip>
+          <StepChip>open-pr</StepChip>
         </span>
-        <span className="mt-1.5 block">
-          Each step runs a prompt. <span className="font-mono text-xs">pass</span>: next step.{' '}
-          <span className="font-mono text-xs">fail</span>: fix, then run again{' '}
-          <RotateCcw aria-hidden className="inline size-3 align-[-2px]" />
+        <span className="mt-1.5 block">Steps, in order. Yours or a shipped one.</span>
+      </Box>
+      <Hop />
+      <Box title="Step" via="a Markdown prompt">
+        Runs in your session or through agents, on the model it names.
+      </Box>
+      <Hop />
+      <Box title="Result">
+        <span className="flex flex-col gap-0.5">
+          <Outcome result="pass">the next step</Outcome>
+          <Outcome result="fail">
+            its fix, then the step{' '}
+            <span className="whitespace-nowrap">
+              again <RotateCcw aria-hidden className="inline size-3 align-[-2px]" />
+            </span>
+          </Outcome>
+          <Outcome result="blocked">the run stops and reports</Outcome>
         </span>
       </Box>
     </figure>

@@ -8,18 +8,13 @@ import { FileText, Gauge, ScrollText, Workflow, ListOrdered, MessageSquareText }
 
 <ConceptFlow />
 
-## Concepts
+## The engine
 
 <Cards className="concept-cards">
-  <Card icon={<FileText />} title="Change" href="/docs/concepts/changes/" description="One unit of work, such as add-rate-limiting: a spec and an ordered task list." />
-  <Card icon={<Gauge />} title="TAMM" href="/docs/concepts/tamm/" description="The spec's risk framework: Time, Autonomy, Mastery, Machine. Medium and High risks get countermeasures." />
-  <Card icon={<ScrollText />} title="Standards" href="/docs/concepts/standards/" description="The rules the prompts follow, such as how to develop, commit and open a PR." />
-  <Card icon={<Workflow />} title="Workflow" href="/docs/concepts/workflows/" description="An ordered list of steps that /theway:workflow runs to implement a change." />
-  <Card icon={<ListOrdered />} title="Step" href="/docs/concepts/workflows/#steps" description="Runs one prompt with its inputs, in your session or through agents." />
-  <Card icon={<MessageSquareText />} title="Prompt" href="/docs/concepts/workflows/#pass-fail-blocked" description="The instructions a step gives Claude. Answers pass, fail or blocked." />
+  <Card icon={<Workflow />} title="Workflow" href="/docs/concepts/workflows/" description="An ordered list of steps in a YAML file. Write your own, or edit a shipped one." />
+  <Card icon={<ListOrdered />} title="Step" href="/docs/concepts/workflows/#steps" description="Runs one prompt with its inputs, in your session or through agents. On fail, runs its fix and tries again." />
+  <Card icon={<MessageSquareText />} title="Prompt" href="/docs/concepts/workflows/#pass-fail-blocked" description="A step's instructions, in Markdown. Answers pass, fail or blocked." />
 </Cards>
-
-## A workflow's steps
 
 ```yaml
 - uses: prompts/review.md
@@ -31,6 +26,16 @@ import { FileText, Gauge, ScrollText, Workflow, ListOrdered, MessageSquareText }
 ```
 
 Edit a shipped workflow or prompt, or write your own, for every project or for one.
+
+## Shipped workflows
+
+The shipped workflows are spec-first: `engineering` writes a change, then `develop` or `agents` implements it.
+
+<Cards className="concept-cards">
+  <Card icon={<FileText />} title="Change" href="/docs/concepts/changes/" description="One unit of work, such as add-rate-limiting: a spec and an ordered task list." />
+  <Card icon={<Gauge />} title="TAMM" href="/docs/concepts/tamm/" description="The spec's risk framework: Time, Autonomy, Mastery, Machine. Medium and High risks get countermeasures." />
+  <Card icon={<ScrollText />} title="Standards" href="/docs/concepts/standards/" description="The rules the shipped prompts follow, such as how to develop, commit and open a PR." />
+</Cards>
 
 ## See also
 

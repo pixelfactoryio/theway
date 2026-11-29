@@ -1,7 +1,7 @@
 {
   "name": "@pixelfactoryio/theway",
   "version": "0.26.0",
-  "description": "A spec-first workflow for Claude Code",
+  "description": "Workflows you write, run by Claude Code",
   "license": "MIT",
   "repository": {
     "type": "git",
