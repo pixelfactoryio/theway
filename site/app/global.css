@@ -422,7 +422,7 @@ a.sr-only[href='#nd-page']:focus-visible {
   font-weight: 600;
 }
 /*
- * Fumadocs cards (`<Cards>`, the introduction's two groups): their title is an h3 outside the prose scale, at the
+ * Fumadocs cards (`<Cards>`, the introduction's shipped workflows): their title is an h3 outside the prose scale, at the
  * interface's 15/22 and 600, with 4px under it; the concepts grid takes three columns from 1024px.
  */
 #nd-page .prose [data-card] h3 {

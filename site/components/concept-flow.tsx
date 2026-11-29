@@ -1,15 +1,18 @@
 import { ArrowDown, ArrowRight, RotateCcw } from 'lucide-react';
+import Link from 'next/link';
 import type { ReactNode } from 'react';
 
 /*
  * The docs introduction's diagram: the workflow loop. A workflow lists steps, a step runs a prompt, and its result
- * decides what runs next. Stacked below 640px, one row from 640px.
+ * decides what runs next. Each box's title links to its concept. Stacked below 640px, one row from 640px.
  */
 
-function Box({ title, via, children }: { title: string; via?: string; children: ReactNode }) {
+function Box({ title, href, via, children }: { title: string; href: string; via?: string; children: ReactNode }) {
   return (
     <div className="rounded-lg border border-fd-border bg-fd-card p-3 sm:h-full">
-      <div className="text-sm font-semibold text-fd-foreground">{title}</div>
+      <Link href={href} className="text-sm font-semibold text-fd-primary underline underline-offset-4">
+        {title}
+      </Link>
       {via ? <div className="mt-0.5 font-mono text-xs text-fd-muted-foreground">{via}</div> : null}
       <div className="mt-1.5 text-[0.8125rem] leading-5 text-fd-muted-foreground">{children}</div>
     </div>
@@ -48,7 +51,7 @@ export function ConceptFlow() {
       className="not-prose my-8 grid grid-cols-1 sm:grid-cols-[minmax(0,1.1fr)_auto_minmax(0,0.9fr)_auto_minmax(0,1.2fr)] sm:items-stretch"
       aria-label="A workflow lists steps; each step runs a prompt; pass runs the next step, fail runs the step's fix then the step again, blocked stops the run."
     >
-      <Box title="Workflow" via="a YAML file">
+      <Box title="Workflow" href="/docs/concepts/workflows/" via="a YAML file">
         <span className="flex flex-wrap items-center gap-1">
           <StepChip>implement</StepChip>
           <ArrowRight aria-hidden className="size-3" />
@@ -56,14 +59,14 @@ export function ConceptFlow() {
           <ArrowRight aria-hidden className="size-3" />
           <StepChip>open-pr</StepChip>
         </span>
-        <span className="mt-1.5 block">Steps, in order. Yours or a shipped one.</span>
+        <span className="mt-1.5 block">Steps, in order.</span>
       </Box>
       <Hop />
-      <Box title="Step" via="a Markdown prompt">
+      <Box title="Step" href="/docs/concepts/workflows/#steps" via="a Markdown prompt">
         Runs in your session or through agents, on the model it names.
       </Box>
       <Hop />
-      <Box title="Result">
+      <Box title="Result" href="/docs/concepts/workflows/#pass-fail-blocked">
         <span className="flex flex-col gap-0.5">
           <Outcome result="pass">the next step</Outcome>
           <Outcome result="fail">
