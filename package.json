@@ -1,7 +1,7 @@
 {
   "name": "@pixelfactoryio/theway",
   "version": "0.26.0",
-  "description": "A workflow runner for Claude Code",
+  "description": "A Claude Code plugin for workflows of prompts",
   "license": "MIT",
   "repository": {
     "type": "git",

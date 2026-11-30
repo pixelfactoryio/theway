@@ -1,6 +1,6 @@
 # theway
 
-theway runs workflows in Claude Code: YAML lists of steps, each a Markdown prompt that answers pass or fail; a failed step runs its fix prompt, then runs again. The shipped workflows write a spec, then implement it.
+theway is a Claude Code plugin for workflows: YAML lists of steps, each a Markdown prompt that answers pass or fail; a failed step runs its fix prompt, then runs again. The shipped workflows write a spec, then implement it.
 
 Each step runs in your session or through agents, on the model it names, and its report goes to the steps after it. Workflows and prompts can be edited or added for every project or for one. See [Workflows](https://pixelfactoryio.github.io/theway/docs/concepts/workflows/).
 

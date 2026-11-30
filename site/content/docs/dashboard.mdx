@@ -1,0 +1,58 @@
+---
+title: Dashboard
+description: A local web page that shows every project's changes and the home's workflows and prompts, and edits them.
+---
+
+import { DashboardShot } from '@/components/dashboard-shot';
+
+## Synopsis
+
+```text
+theway dashboard [--port <n>]
+```
+
+Serves the page at `http://127.0.0.1:4870/`, reachable from this machine only, until stopped. Options, errors and files: [`theway dashboard`](./cli.mdx#dashboard).
+
+<DashboardShot shot="now" alt="Now: the open changes of two projects, grouped In progress, Not started and Ready to archive, with their progress." className="my-6 rounded-xl border border-fd-border" />
+
+## Pages
+
+| Route | Page |
+|---|---|
+| `#/` | Now: open changes of every project, grouped Invalid, In progress, Not started, then Ready to archive per project |
+| `#/projects` | All projects and groups |
+| `#/<key>`, `#/group/<id>` | A project's or group's changes, then the archive by month |
+| `#/<key>/changes/<id>` | A change: its files as tabs, tasks and details in the side panel |
+| `#/workflows`, `#/prompts` | The home's and each project's workflows or prompts, with their errors |
+
+- Series members (`<id>-01`, `<id>-02`, …) show as one expandable row.
+- Lists share a search and **is** / **is not** filters, kept in the address (`?status=error#/prompts`).
+- A workflow has Editor (step cards), YAML and History views; a prompt has Prompt and History.
+
+<DashboardShot shot="change" alt="A change: its spec rendered, its five tasks with two done, and its details." className="my-6 rounded-xl border border-fd-border" />
+
+## Editing
+
+- Files edited: workflows, prompts, and an active change's `change.yaml` and Markdown files. Archived changes are read-only.
+- A draft is checked 400 ms after the last keystroke, as `theway workflow` reads it. Save with errors asks first ("Save anyway").
+- Saving is explicit (Save or Cmd/Ctrl+S). Refused when the file changed on disk since loaded (for example after `theway task done`): Reload drops the draft.
+- Writes are atomic (temporary file, then rename).
+- Do not add, move or remove tasks while a workflow runs on the change: agents address tasks by number.
+
+<DashboardShot shot="workflow" alt="The agents workflow in the editor: its steps as cards, triage's on-fail fix beside it, the workflow's settings in the panel." className="my-6 rounded-xl border border-fd-border" />
+
+## Keyboard
+
+| Keys | Action |
+|---|---|
+| Cmd/Ctrl+K, Cmd/Ctrl+P | Search: any change, project, workflow, prompt or action |
+| Cmd/Ctrl+S | Save the page's unsaved files |
+| Cmd/Ctrl+B | Show or hide the sidebar |
+| G then N, A, W, P | Now, All projects, Workflows, Prompts |
+| C | Copy the page's ID or name |
+| ↑ ↓ (J K), Enter | Move in a list, open |
+| `?` | Show the shortcuts |
+
+## See also
+
+[CLI](./cli.mdx#dashboard), [Workflows](./concepts/workflows.mdx), [Changes](./concepts/changes.mdx).
