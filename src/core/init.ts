@@ -33,7 +33,7 @@ const MOVED: Record<string, string> = {
   "standards/tamm-framework.md": "prompts/tamm-framework.md",
   "standards/spec-investigation.md": "prompts/spec-investigation.md",
   "standards/spec-review.md":
-    "prompts/spec-reviewer.md, grounding.md, implementability.md, verdicts.md, spec-triage.md and spec-fix.md",
+    "prompts/spec-review.md, grounding.md, implementability.md, spec-triage.md and fix-spec.md",
   "templates/spec-template.md": "prompts/spec-template.md",
   "templates/fix-spec-template.md": "prompts/fix-spec-template.md",
   "templates/light-spec-template.md": "prompts/light-spec-template.md",

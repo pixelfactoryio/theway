@@ -1043,7 +1043,7 @@ test("install renames an edited moved standard or template to .bak, naming the p
   const res = run(env, "install")
   expect(res.status).toBe(0)
   for (const line of [
-    "Moved your edited standards/spec-review.md to standards/spec-review.md.bak: theway now reads prompts/spec-reviewer.md, grounding.md, implementability.md, verdicts.md, spec-triage.md and spec-fix.md\n",
+    "Moved your edited standards/spec-review.md to standards/spec-review.md.bak: theway now reads prompts/spec-review.md, grounding.md, implementability.md, spec-triage.md and fix-spec.md\n",
     "Moved your edited templates/spec-template.md to templates/spec-template.md.bak.1: theway now reads prompts/spec-template.md\n",
     "Moved your edited standards/tamm-framework.md to standards/tamm-framework.md.bak: theway now reads prompts/tamm-framework.md\n",
     "Moved your edited templates/tasks-template.md to templates/tasks-template.md.bak: theway now reads prompts/change-template.md\n",
