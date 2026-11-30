@@ -1,5 +1,19 @@
 # Changelog
 
+## [0.27.0](https://github.com/pixelfactoryio/theway/compare/v0.26.0...v0.27.0) (2026-11-30)
+
+
+### Features
+
+* **site:** redesign the site and docs in the dashboard's look ([#174](https://github.com/pixelfactoryio/theway/issues/174)) ([5b657f7](https://github.com/pixelfactoryio/theway/commit/5b657f79e06bc174bde0f9b5d1aec3dcd3f789ae))
+
+
+### Bug Fixes
+
+* name the current prompts in the install message and raise linked code contrast ([#181](https://github.com/pixelfactoryio/theway/issues/181)) ([9100970](https://github.com/pixelfactoryio/theway/commit/91009706255f7234a7a900c2cbe54de15c4575d1))
+* **site:** align the docs chrome with the design record and correct the docs copy ([#178](https://github.com/pixelfactoryio/theway/issues/178)) ([4a97969](https://github.com/pixelfactoryio/theway/commit/4a979697e039ba9909769cd3ee2aa26d3e66611e))
+* **site:** replace the slogan headline and remove repeated copy ([#179](https://github.com/pixelfactoryio/theway/issues/179)) ([b98f056](https://github.com/pixelfactoryio/theway/commit/b98f05659bc87c8dfb58cc201c3b53f16d94698a))
+
 ## [0.26.0](https://github.com/pixelfactoryio/theway/compare/v0.25.0...v0.26.0) (2026-11-26)
 
 
