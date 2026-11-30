@@ -464,6 +464,10 @@ a.sr-only[href='#nd-page']:focus-visible {
 #nd-page h1 + p code.whole {
   white-space: nowrap;
 }
+/* Linked inline code: the link blue a step toward the ink, so it keeps 4.5:1 on the code tint (the blue alone is 4.45:1). */
+#nd-page .prose a > code {
+  color: color-mix(in oklab, var(--link) 85%, var(--foreground));
+}
 /*
  * Tables: Fumadocs' prose without its box (no fill, corners or column rules); a hairline under the header row, the light
  * rule between rows. Their words never split: a table wider than the column scrolls in its own box.
