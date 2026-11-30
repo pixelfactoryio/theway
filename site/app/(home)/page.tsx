@@ -5,6 +5,7 @@ import { join } from 'node:path';
 import type { ReactNode } from 'react';
 import { ArrowRight, FileCode2, RotateCcw, SquareTerminal } from 'lucide-react';
 import { resolveLinkItems } from 'fumadocs-ui/layouts/shared';
+import { DashboardShot } from '@/components/dashboard-shot';
 import { InstallPill } from '@/components/install-pill';
 import { WorkflowDemo } from '@/components/workflow-demo';
 import { commandDescription } from '@/lib/commands';
@@ -409,9 +410,12 @@ export default function HomePage() {
             </div>
           </div>
         </div>
-        <div className="mt-12 md:mt-14">
+        <figure className="mt-12 md:mt-14">
           <WorkflowDemo />
-        </div>
+          <figcaption className={`mt-3 text-pretty text-[14px] text-dim ${prose}`}>
+            The dashboard&apos;s workflow editor. <code>theway dashboard</code> serves it on this machine.
+          </figcaption>
+        </figure>
       </section>
 
       <section aria-labelledby="workflows" className={`${column} pt-24 md:pt-36`}>
@@ -451,14 +455,37 @@ export default function HomePage() {
         </div>
       </section>
 
+      <section aria-labelledby="dashboard" className={`${column} pt-24 md:pt-36`}>
+        <h2 id="dashboard" className={h2}>
+          Dashboard
+        </h2>
+        <p className={`mt-3 max-w-[40rem] text-pretty text-lead text-dim ${prose}`}>
+          <code>theway dashboard</code> shows every project&apos;s changes, workflows and prompts, and edits them in
+          place: step cards or YAML for a workflow, Markdown for a prompt or a change. Saves are checked as{' '}
+          <code>theway workflow</code> reads them, and each file keeps its 20 previous versions.
+        </p>
+        <DashboardShot
+          shot="change"
+          alt="The dashboard on a change: its spec rendered, its five tasks with two done, and its details."
+          className={`mt-12 md:mt-16 ${window}`}
+        />
+        <Link
+          href="/docs/dashboard/"
+          className="mt-6 inline-flex items-center gap-1.5 text-ui font-medium text-action hover:underline"
+        >
+          The dashboard in the docs
+          <ArrowRight aria-hidden="true" className="size-4" />
+        </Link>
+      </section>
+
       <section aria-labelledby="loop" className={`${column} pt-24 md:pt-36`}>
         <h2 id="loop" className={h2}>
           The feedback loop
         </h2>
         <p className={`mt-3 max-w-[40rem] text-pretty text-lead text-dim ${prose}`}>
-          <code>/theway:engineering</code> settles every decision in the spec, with you, before any code. Then{' '}
-          <code>/theway:workflow --workflow=agents add-rate-limit</code> checks the code against that spec in three steps,
-          and fixes it until the check passes. CI runs the same loop, with <code>ci</code> and <code>fix-ci</code>.
+          The review steps of the shipped <code>agents</code> workflow, run on the change <code className="whitespace-nowrap">add-rate-limit</code>.
+          The triage step names <code>fix-review</code> as its fix prompt; the <code>ci</code> step names{' '}
+          <code>fix-ci</code>.
         </p>
         <ol className="mt-12 md:mt-16">
           {loop.map((step, i) => (

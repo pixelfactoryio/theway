@@ -52,7 +52,7 @@ import { useStored } from "@/shell/storage"
 import { Shortcut } from "@/shell/shortcut"
 import { SettingsMenu } from "@/shell/theme"
 
-const DOCS = "https://pixelfactoryio.github.io/theway/docs/cli/#dashboard"
+const DOCS = "https://pixelfactoryio.github.io/theway/docs/dashboard/"
 
 /**
  * A sidebar row: 28px, the sidebar's ink (a step under the content's), `text-sm` (15px) at 400 whether chosen or not; the chosen
