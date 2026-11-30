@@ -386,11 +386,11 @@ export default function HomePage() {
               id="hero"
               className="text-pretty text-display-sm font-semibold tracking-display md:text-display"
             >
-              A workflow runner for Claude&nbsp;Code
+              A Claude Code plugin for workflows of&nbsp;prompts
             </h1>
             <p className={`mt-5 max-w-[40rem] text-pretty text-lead text-dim ${prose}`}>
-              A workflow is a YAML file of steps, each a Markdown prompt. theway runs the steps in order, in your session
-              or through agents, so every run follows the file; a step that fails runs its fix prompt, then runs again.
+              A workflow is a YAML file of steps, each a Markdown prompt. <code>/theway:workflow</code> has Claude run the steps in
+              order, in your session or through agents; a step that fails runs its fix prompt, then runs again.
               The shipped workflows write a spec, then implement it, review it and open the pull request. Edit them, or
               write your own.
             </p>
