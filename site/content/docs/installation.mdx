@@ -64,7 +64,7 @@ Versions: [npm](https://www.npmjs.com/package/@pixelfactoryio/theway?activeTab=v
 npx --yes @pixelfactoryio/theway@latest uninstall
 ```
 
-- Removes: `~/.claude/skills/theway`, the `theway` binary (and `theway.cmd`) when install wrote it, the pointer file, and theway's permission rules for `THEWAY_HOME`, the pointer's home and `~/.theway` (0.2.0 rules included).
+- Removes: `~/.claude/skills/theway`, the `theway` binary (and `theway.cmd`) when install wrote it, the pointer file, and theway's permission rules for `THEWAY_HOME`, the pointer's home and `~/.theway`.
 - Keeps: the data home, with its changes and config.
 - Stops and changes nothing when `settings.json` is unreadable or invalid, or a folder it removes from is not writable.
 - Windows: use `npx`. The installed `theway.cmd` removes itself during the run; cmd then prints `The batch file cannot be found.` and exits 1.
@@ -122,37 +122,13 @@ Install stops and changes nothing when `settings.json` is unreadable or invalid,
 
 ## Upgrading from earlier versions
 
-Install prints a line for each file it keeps, moves or removes. It never edits a kept `config.yaml`.
+Install prints a line for each file it keeps or removes. It never edits a kept `config.yaml`.
 
 | Old | Install does | You do |
 |---|---|---|
-| 0.2.0 `<home>/bin/theway`, `bin/theway.js`, rule `Bash(~/.theway/bin/theway:*)` | Removes them | Nothing |
-| Rule `Edit(~/.theway/*/changes/**)` | Removes it | Nothing |
-| `data/standards/` | Moves listed standards to `standards/` | Nothing |
-| `steps/`, `schemas/`, the old lenses folder | Removes unedited files, keeps edited ones | Move steps into a workflow file, lenses to `prompts/` |
-| Old engineering standards and spec templates | Removes unedited files, renames edited ones to `.bak` | Merge edits into `prompts/` |
 | Edited workflow not `theway.workflow/v1beta1` | Keeps it; theway does not read it | Rewrite it ([Moving from v1](./concepts/workflows.mdx#moving-from-v1)) |
 | Edited prompt with no header | Keeps it; workflows using it fail | Merge into `prompts/<name>.default.md` |
-| `## Authority` in an edited `standards/interaction.md` | Keeps it | Move it to `standards/authority.md` |
-| `workflow:`, `engineering:` in `config.yaml` | Prints a line | Remove them |
 | `<home>/<name>/` project folders | Ignores them | Move each to the folder `theway project` prints |
-
-## Changes written before change.yaml
-
-A change folder with `tasks.md` and no `change.yaml` reads as `invalid: not found` in `theway list`; `theway archive` refuses it. Install counts them:
-
-```text
-2 changes still use tasks.md: they read as invalid until each has a change.yaml; see https://pixelfactoryio.github.io/theway/docs/installation/#changes-written-before-changeyaml
-```
-
-No converter. By hand, in the change folder:
-
-1. Write `change.yaml`: `version: theway.change/v1beta1`, a one-line `description`, and `tasks` with one item per `- [ ] N.` or `- [x] N.` line, in order (`text` without the number, `done: true` for `[x]`).
-2. Move the `## Notes` part of `tasks.md` to `notes.md`.
-3. Remove the `**Series:**` line from `spec.md`.
-4. Delete `tasks.md`.
-
-`theway change <change-id>` exits 0 when the file is valid, else prints each error. Or archive as is: `theway archive <change-id> --force`.
 
 ## See also
 

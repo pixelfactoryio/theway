@@ -1,19 +1,9 @@
-import {
-  copyFileSync,
-  existsSync,
-  mkdirSync,
-  readdirSync,
-  readFileSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from "node:fs"
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { join } from "node:path"
-import { isDir, isFile, removeIfEmpty, writeAtomic } from "./io"
+import { writeAtomic } from "./io"
 import { parsePromptFile } from "./language"
 import { VERSION } from "./language-schema"
 import { sha256 } from "./store/files"
-import { byText } from "./text"
 import { parseYaml } from "./yaml-text"
 
 /**
@@ -26,26 +16,6 @@ const SHIPPED_DIRS: { dir: string; ext: string; shared?: string }[] = [
   { dir: "workflows", ext: ".yaml", shared: "workflows" },
   { dir: "prompts", ext: ".md", shared: "prompts" },
 ]
-/**
- * The standards and templates theway shipped before they became prompts, with the prompts that now hold them: retired
- * by `retireMoved`.
- */
-const MOVED: Record<string, string> = {
-  "standards/tamm-framework.md": "prompts/tamm-framework.md",
-  "standards/spec-investigation.md": "prompts/spec-investigation.md",
-  "standards/spec-review.md":
-    "prompts/spec-review.md, grounding.md, implementability.md, spec-triage.md and fix-spec.md",
-  "templates/spec-template.md": "prompts/spec-template.md",
-  "templates/fix-spec-template.md": "prompts/fix-spec-template.md",
-  "templates/light-spec-template.md": "prompts/light-spec-template.md",
-  "templates/tasks-template.md": "prompts/change-template.md",
-}
-/** The folder theway shipped review lenses in before they became prompts: retired by `retireLenses`. */
-const LENSES = "lenses"
-/** The folder of v1 step files, which theway no longer ships nor reads: retired by `retireSteps`. */
-const STEPS = "steps"
-/** The folder theway shipped its v1 JSON schemas in, which it no longer ships: retired by `retireSchemas`. */
-const SCHEMAS = "schemas"
 const MANIFEST = ".shipped.json"
 
 type Manifest = Record<string, string>
@@ -74,58 +44,9 @@ function backupPath(home: string, rel: string, current: Buffer): string {
   }
 }
 
-const baseOf = (name: string) => name.slice(0, -".md".length)
-
-const byName = (a: { name: string }, b: { name: string }) => byText(a.name, b.name)
-
-/**
- * Moves the shipped standards of a home installed with the old layout from `data/standards/` to `standards/`,
- * as they are, and renames their manifest keys. Moves only when the previous manifest has `data/standards/` keys;
- * on every install, removes `data/standards/` and then `data/` when they are empty.
- */
-function migrateDataStandards(src: string, home: string, out: string[]): void {
-  const previous = readManifest(home)
-  const prefix = "data/standards/"
-  const keys = Object.keys(previous ?? {}).filter((k) => k.startsWith(prefix))
-  if (previous !== undefined && keys.length > 0) {
-    const manifest: Manifest = {}
-    for (const [key, hash] of Object.entries(previous)) if (!key.startsWith(prefix)) manifest[key] = hash
-    for (const key of keys) {
-      const name = key.slice(prefix.length)
-      const hash = previous[key] as string
-      const oldPath = join(home, "data", "standards", name)
-      const newRel = `standards/${name}`
-      const newPath = join(home, newRel)
-      const oldExists = existsSync(oldPath)
-      const newExists = existsSync(newPath)
-      const oldDefault = join(home, "data", "standards", `${baseOf(name)}.default.md`)
-      const newDefault = join(home, "standards", `${baseOf(name)}.default.md`)
-      if (!oldExists && newExists) {
-        if (existsSync(oldDefault) && !existsSync(newDefault)) renameSync(oldDefault, newDefault)
-        manifest[newRel] = hash
-      } else if (!oldExists) {
-        // The user deleted it: drop the key.
-      } else if (!existsSync(join(src, "standards", name))) {
-        out.push(`Left data/standards/${name}: theway no longer ships it\n`)
-      } else if (newExists) {
-        out.push(`Left data/standards/${name}: standards/${name} already exists\n`)
-      } else {
-        mkdirSync(join(home, "standards"), { recursive: true })
-        renameSync(oldPath, newPath)
-        if (existsSync(oldDefault) && !existsSync(newDefault)) renameSync(oldDefault, newDefault)
-        manifest[newRel] = hash
-      }
-    }
-    writeManifest(home, manifest)
-  }
-  const dataGone = removeIfEmpty(join(home, "data", "standards")) && removeIfEmpty(join(home, "data"))
-  if (keys.length > 0 && !dataGone) out.push("Left data/: it still holds files theway does not ship\n")
-}
-
 /**
  * Retires the files the previous manifest lists under `<dir>/`, except the names `skip` holds: a file that is gone is
- * passed over, an unedited one is removed, an edited one is kept with `Kept your edited <rel>: <why>`. Returns the
- * listed names.
+ * passed over, an unedited one is removed, an edited one is kept with `Kept your edited <rel>: <why>`.
  */
 function retireListed(
   home: string,
@@ -134,13 +55,11 @@ function retireListed(
   why: (name: string) => string,
   out: string[],
   skip: (name: string) => boolean = () => false,
-): Set<string> {
-  const listed = new Set<string>()
+): void {
   for (const [rel, hash] of Object.entries(previous ?? {})) {
     if (!rel.startsWith(`${dir}/`)) continue
     const name = rel.slice(dir.length + 1)
     if (skip(name)) continue
-    listed.add(name)
     const path = join(home, rel)
     if (!existsSync(path)) continue
     if (sha256(readFileSync(path)) === hash) {
@@ -150,110 +69,6 @@ function retireListed(
       out.push(`Kept your edited ${rel}: ${why(name)}\n`)
     }
   }
-  return listed
-}
-
-/**
- * Retires `lenses/`, which theway no longer ships nor reads: a lens the previous manifest lists is removed when
- * unedited and kept with a message when edited, every `.default.md` copy is removed, every other `.md` file (the
- * user's own) is kept with a message, and the folder is removed when it is left empty.
- */
-function retireLenses(home: string, previous: Manifest | undefined, out: string[]): void {
-  const dir = join(home, LENSES)
-  if (!isDir(dir)) return
-  const move = (name: string) => `theway no longer reads ${LENSES}/; move it to prompts/${name}`
-  const listed = retireListed(home, previous, LENSES, move, out)
-  for (const entry of readdirSync(dir, { withFileTypes: true }).sort(byName)) {
-    const name = entry.name
-    if (!entry.isFile() || !name.endsWith(".md") || listed.has(name)) continue
-    if (name.endsWith(".default.md")) {
-      rmSync(join(dir, name), { force: true })
-      continue
-    }
-    out.push(`Kept ${LENSES}/${name}: ${move(name)}\n`)
-  }
-  removeIfEmpty(dir)
-}
-
-/**
- * Retires `steps/`, which theway no longer ships nor reads: in the home, a step file the previous manifest lists is
- * removed when unedited and kept with a message when edited, every `.default.yaml` copy is removed, every other `.yaml`
- * file is kept with the same message; in each `projects/<key>/steps/`, nothing is removed and each `.yaml` file is
- * reported. Each folder is removed when it is left empty.
- */
-function retireSteps(home: string, previous: Manifest | undefined, out: string[]): void {
-  const why = "theway no longer reads steps/; write its steps in a workflow file"
-  const dir = join(home, STEPS)
-  if (isDir(dir)) {
-    const listed = retireListed(home, previous, STEPS, () => why, out)
-    for (const entry of readdirSync(dir, { withFileTypes: true }).sort(byName)) {
-      const name = entry.name
-      if (!entry.isFile() || !name.endsWith(".yaml") || listed.has(name)) continue
-      if (name.endsWith(".default.yaml")) {
-        rmSync(join(dir, name), { force: true })
-        continue
-      }
-      out.push(`Kept ${STEPS}/${name}: ${why}\n`)
-    }
-    removeIfEmpty(dir)
-  }
-  const projects = join(home, "projects")
-  if (!isDir(projects)) return
-  for (const project of readdirSync(projects, { withFileTypes: true }).sort(byName)) {
-    const own = join(projects, project.name, STEPS)
-    if (!project.isDirectory() || !isDir(own)) continue
-    for (const entry of readdirSync(own, { withFileTypes: true }).sort(byName)) {
-      if (entry.isFile() && entry.name.endsWith(".yaml")) {
-        out.push(`Kept projects/${project.name}/${STEPS}/${entry.name}: ${why}\n`)
-      }
-    }
-    removeIfEmpty(own)
-  }
-}
-
-/**
- * Retires `schemas/`, which theway no longer ships: a schema the previous manifest lists is removed when unedited and
- * kept with a message when edited, every `.default.json` copy is removed, every other file is kept silently, and the
- * folder is removed when it is left empty.
- */
-function retireSchemas(home: string, previous: Manifest | undefined, out: string[]): void {
-  const dir = join(home, SCHEMAS)
-  if (!isDir(dir)) return
-  retireListed(home, previous, SCHEMAS, () => "theway no longer ships it", out)
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    if (entry.isFile() && entry.name.endsWith(".default.json")) rmSync(join(dir, entry.name), { force: true })
-  }
-  removeIfEmpty(dir)
-}
-
-/**
- * Retires the standards and templates that moved to `prompts/`, before `copyShipped` reads the manifest: an unedited
- * one is removed, an edited one (or one the manifest does not list) is renamed to its backup path, so that a kept file
- * never becomes a standard every agent gets; their `.default.md` copies are removed and their keys dropped.
- */
-function retireMoved(home: string, out: string[]): void {
-  const previous = readManifest(home)
-  let changed = false
-  for (const [rel, now] of Object.entries(MOVED)) {
-    const path = join(home, rel)
-    if (isFile(path)) {
-      const current = readFileSync(path)
-      if (previous?.[rel] === sha256(current)) {
-        rmSync(path)
-        out.push(`Removed ${rel}: theway no longer ships it\n`)
-      } else {
-        const bak = backupPath(home, rel, current)
-        renameSync(path, join(home, bak))
-        out.push(`Moved your edited ${rel} to ${bak}: theway now reads ${now}\n`)
-      }
-    }
-    rmSync(join(home, `${rel.slice(0, -".md".length)}.default.md`), { force: true })
-    if (previous !== undefined && rel in previous) {
-      delete previous[rel]
-      changed = true
-    }
-  }
-  if (changed && previous !== undefined) writeManifest(home, previous)
 }
 
 /** The `version` of a workflow file's text, or undefined when it does not parse as a map. */
@@ -264,20 +79,9 @@ function versionOf(text: string): unknown {
 
 /**
  * The line that follows "Kept your edited <dir>/<name>" when the kept file will no longer work: a workflow that is not
- * the current version, a prompt with no header whose shipped version has one, or an `interaction.md` that still has the
- * Authority section `standards/authority.md` now holds; else null.
+ * the current version, or a prompt with no header whose shipped version has one; else null.
  */
 function staleKept(dir: string, name: string, current: Buffer, shipped: Buffer): string | null {
-  if (
-    dir === "standards" &&
-    name === "interaction.md" &&
-    current
-      .toString("utf-8")
-      .split("\n")
-      .some((l) => l.replace(/\r$/, "") === "## Authority")
-  ) {
-    return "standards/interaction.md still has an Authority section: theway now reads standards/authority.md; move your edits there"
-  }
   if (dir === "workflows" && versionOf(current.toString("utf-8")) !== VERSION) {
     const stem = name.slice(0, -".yaml".length)
     return `workflows/${name} is not a ${VERSION} file, so theway does not read it: rewrite it from workflows/${stem}.default.yaml`
@@ -301,9 +105,6 @@ function staleKept(dir: string, name: string, current: Buffer, shipped: Buffer):
  */
 function copyShipped(src: string, home: string, out: string[]): void {
   const previous = readManifest(home)
-  retireLenses(home, previous, out)
-  retireSteps(home, previous, out)
-  retireSchemas(home, previous, out)
   const manifest: Manifest = {}
   for (const { dir, ext, shared } of SHIPPED_DIRS) {
     const isShared = shared !== undefined
@@ -386,28 +187,6 @@ function enableStandards(text: string, enabled: readonly string[]): string {
 }
 
 /**
- * Adds to `out` one line per retired key a kept global `config.yaml` still has; edits nothing. A file that does not
- * parse, or is not a map, adds nothing.
- */
-function reportRetiredKeys(file: string, out: string[]): void {
-  let text: string
-  try {
-    text = readFileSync(file, "utf-8")
-  } catch {
-    return
-  }
-  const parsed = parseYaml(text)
-  if ("reason" in parsed || !(parsed.root instanceof Map)) return
-  const doc = parsed.root
-  if (doc.has("engineering")) out.push("Your config.yaml still has engineering: theway ignores it; remove it\n")
-  if (doc.has("workflow")) {
-    out.push(
-      "Your config.yaml still has workflow: theway no longer reads workflow.defaults; set a value in the workflow file or in the prompt's header, and remove the key\n",
-    )
-  }
-}
-
-/**
  * Copies the shipped config, standards, templates, workflows and prompts into `home`; a new `config.yaml` has the
  * `enabled` standards on. Returns the progress lines, each with its newline, and the message of the error that stopped
  * it, after the lines written before it.
@@ -423,7 +202,6 @@ export function init(
     copyFileSync(join(src, "config.yaml"), join(home, "config.default.yaml"))
     if (existsSync(join(home, "config.yaml"))) {
       lines.push("Kept existing config.yaml (shipped defaults: config.default.yaml)\n")
-      reportRetiredKeys(join(home, "config.yaml"), lines)
     } else if (enabled.length === 0) {
       copyFileSync(join(src, "config.yaml"), join(home, "config.yaml"))
     } else {
@@ -432,8 +210,6 @@ export function init(
         enableStandards(readFileSync(join(src, "config.yaml"), "utf-8"), enabled),
       )
     }
-    migrateDataStandards(src, home, lines)
-    retireMoved(home, lines)
     copyShipped(src, home, lines)
   } catch (e) {
     return { lines, error: (e as Error).message }

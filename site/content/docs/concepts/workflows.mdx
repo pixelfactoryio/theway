@@ -206,7 +206,7 @@ theway: workflows/<name>.yaml: theway.workflow/v1 is no longer read: rewrite it 
 
 | v1 | v1beta1 |
 |---|---|
-| Step file `steps/<name>.yaml` (`theway.step/v1`) | One step per agent in the workflow file, each using a prompt with a header. `steps/` is no longer read; install keeps your files. |
+| Step file `steps/<name>.yaml` (`theway.step/v1`) | One step per agent in the workflow file, each using a prompt with a header. `steps/` is no longer read. |
 | `foreach` over lenses | `matrix` |
 | `loop` with `until` and `max` | `on-fail` and `tries` |
 | `when` conditions (`findings`, `green`, `decision`, …) | The prompt's answer: `pass`, `fail`, `blocked` |

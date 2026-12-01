@@ -12,7 +12,6 @@ import {
   readdirSync,
   readFileSync,
   realpathSync,
-  renameSync,
   rmSync,
   statSync,
   symlinkSync,
@@ -110,18 +109,6 @@ function runInstalled(env: Env, ...args: string[]) {
 
 function allow(env: Env): unknown[] {
   return JSON.parse(readFileSync(join(env.claude, "settings.json"), "utf-8")).permissions.allow
-}
-
-/** The 0.2.0 `shQuote`: `'…'` with every `'` written as `'\''`. */
-function shQuote(s: string): string {
-  return `'${s.replaceAll("'", "'\\''")}'`
-}
-
-/** Writes the launcher pair 0.2.0 put in `<home>/bin`. */
-function putLegacyBin(home: string): void {
-  const dir = join(home, "bin")
-  put(join(dir, "theway.js"), "#!/usr/bin/env node\n// 0.2.0 bundle\n")
-  put(join(dir, "theway"), `#!/bin/sh\nexec node ${shQuote(join(dir, "theway.js"))} "$@"\n`)
 }
 
 const mode = (path: string) => statSync(path).mode & 0o777
@@ -302,49 +289,6 @@ test("install keeps an existing config.yaml and writes config.default.yaml", () 
   expect(readFileSync(join(env.theway, "config.default.yaml"), "utf-8")).toBe(readFileSync(SHIPPED_CONFIG, "utf-8"))
 })
 
-const RETIRED_ENGINEERING = "Your config.yaml still has engineering: theway ignores it; remove it"
-const RETIRED_WORKFLOW =
-  "Your config.yaml still has workflow: theway no longer reads workflow.defaults; set a value in the workflow file or in the prompt's header, and remove the key"
-
-test("install over a config.yaml with retired keys names each one and leaves the file unchanged", () => {
-  const env = setup()
-  const text = "engineering:\n  review:\n    rounds: 2\nworkflow:\n  defaults:\n    agent:\n      model: sonnet\n"
-  put(join(env.theway, "config.yaml"), text)
-  const res = run(env, "install")
-  expect(res.status).toBe(0)
-  expect(res.stdout).toContain(`${RETIRED_ENGINEERING}\n`)
-  expect(res.stdout).toContain(`${RETIRED_WORKFLOW}\n`)
-  expect(res.stdout.split("\n").filter((l) => l.includes("workflow"))).toEqual([RETIRED_WORKFLOW])
-  expect(readFileSync(join(env.theway, "config.yaml"), "utf-8")).toBe(text)
-})
-
-test("install over a kept config.yaml with workflow: defaults: {} prints the workflow line only, and with engineering: its line", () => {
-  const env = setup()
-  const text = "standards:\n  sre:\n    enabled: true\n\nworkflow:\n  defaults: {}\n"
-  put(join(env.theway, "config.yaml"), text)
-  const res = run(env, "install")
-  expect(res.status).toBe(0)
-  expect(res.stdout.split("\n").filter((l) => l.startsWith("Your config.yaml still has"))).toEqual([RETIRED_WORKFLOW])
-  expect(res.stdout.split("\n").filter((l) => l.includes("workflow"))).toEqual([RETIRED_WORKFLOW])
-  expect(readFileSync(join(env.theway, "config.yaml"), "utf-8")).toBe(text)
-  put(join(env.theway, "config.yaml"), "engineering: {}\n")
-  const engineering = run(env, "install")
-  expect(engineering.stdout.split("\n").filter((l) => l.startsWith("Your config.yaml still has"))).toEqual([
-    RETIRED_ENGINEERING,
-  ])
-})
-
-test("install over an unparsable config.yaml names no retired key and installs", () => {
-  const env = setup()
-  const text = "engineering: [\nworkflow:\n  defaults:\n    agent: {\n"
-  put(join(env.theway, "config.yaml"), text)
-  const res = run(env, "install")
-  expect(res.status).toBe(0)
-  expect(res.stdout).toContain("Kept existing config.yaml")
-  expect(res.stdout).not.toContain("Your config.yaml still has")
-  expect(readFileSync(join(env.theway, "config.yaml"), "utf-8")).toBe(text)
-})
-
 test("install merges the rules once and keeps existing settings", () => {
   const env = setup({ defaultHome: true })
   put(join(env.claude, "settings.json"), JSON.stringify({ model: "x", permissions: { allow: ["Bash(ls:*)"] } }))
@@ -371,63 +315,9 @@ test("the installed copy refuses install and points to npx", () => {
   expect(res.stderr).toContain("npx --yes @pixelfactoryio/theway@latest install")
 })
 
-test("install over a 0.2.0 default home removes the old launcher and rule and keeps the data", () => {
-  const env = setup({ defaultHome: true })
-  putLegacyBin(env.theway)
-  put(join(env.theway, "config.yaml"), "# sentinel: keep me\n")
-  put(join(env.theway, "projects", "proj", "changes", "add-x", "spec.md"), "# x\n")
-  put(
-    join(env.claude, "settings.json"),
-    JSON.stringify({ permissions: { allow: ["Bash(ls:*)", "Read(~/.theway/**)", "Bash(~/.theway/bin/theway:*)"] } }),
-  )
-  expect(run(env, "install").status).toBe(0)
-  expect(existsSync(join(env.theway, "bin"))).toBe(false)
-  expect(readFileSync(join(env.theway, "config.yaml"), "utf-8")).toBe("# sentinel: keep me\n")
-  expect(existsSync(join(env.theway, "projects", "proj", "changes", "add-x", "spec.md"))).toBe(true)
-  expect(allow(env)).toEqual(["Bash(ls:*)", "Read(~/.theway/**)", "Bash(theway:*)"])
-})
-
-for (const [label, name] of [
-  ["", "theway"],
-  [" whose path contains '", "the'way"],
-]) {
-  test(`install over a 0.2.0 custom home${label} removes only the old launcher files and rule`, () => {
-    const env = setup()
-    env.theway = join(env.root, name)
-    env.thewayHome = env.theway
-    putLegacyBin(env.theway)
-    put(join(env.theway, "bin", "mine.sh"), "# keep\n")
-    put(join(env.theway, "projects", "proj", "changes", "add-x", "spec.md"), "# x\n")
-    put(
-      join(env.claude, "settings.json"),
-      JSON.stringify({
-        permissions: { allow: [`Read(${rulePath(env.theway)}/**)`, `Bash(${env.theway}/bin/theway:*)`] },
-      }),
-    )
-    expect(run(env, "install").status).toBe(0)
-    expect(existsSync(join(env.theway, "bin", "theway"))).toBe(false)
-    expect(existsSync(join(env.theway, "bin", "theway.js"))).toBe(false)
-    expect(existsSync(join(env.theway, "bin", "mine.sh"))).toBe(true)
-    expect(existsSync(join(env.theway, "projects", "proj", "changes", "add-x", "spec.md"))).toBe(true)
-    expect(allow(env)).toEqual([`Read(${rulePath(env.theway)}/**)`, "Bash(theway:*)"])
-  })
-}
-
-test("install keeps a <home>/bin/theway and theway.js that 0.2.0 did not write", () => {
-  const env = setup()
-  put(join(env.theway, "bin", "theway"), "#!/bin/sh\necho mine\n")
-  put(join(env.theway, "bin", "theway.js"), "// mine\n")
-  expect(run(env, "install").status).toBe(0)
-  expect(readFileSync(join(env.theway, "bin", "theway"), "utf-8")).toBe("#!/bin/sh\necho mine\n")
-  expect(readFileSync(join(env.theway, "bin", "theway.js"), "utf-8")).toBe("// mine\n")
-})
-
 test("uninstall removes the plugin, the binary, the pointer and the rules, and keeps the home", () => {
   const env = setup()
-  put(
-    join(env.claude, "settings.json"),
-    JSON.stringify({ permissions: { allow: ["Bash(ls:*)", `Bash(${env.theway}/bin/theway:*)`] } }),
-  )
+  put(join(env.claude, "settings.json"), JSON.stringify({ permissions: { allow: ["Bash(ls:*)"] } }))
   expect(run(env, "install").status).toBe(0)
   // THEWAY_HOME unset: uninstall finds the custom home through the pointer.
   env.thewayHome = undefined
@@ -461,62 +351,6 @@ test("uninstall drops the rules of the pointer's home and ~/.theway as well as T
   const res = run(env, "uninstall")
   expect(res.status).toBe(0)
   expect(existsSync(pointer(env))).toBe(false)
-  expect(allow(env)).toEqual(["Bash(ls:*)"])
-})
-
-test("install over the Edit rule of an earlier version removes it and keeps unrelated rules (default home)", () => {
-  const env = setup({ defaultHome: true })
-  put(
-    join(env.claude, "settings.json"),
-    JSON.stringify({
-      permissions: { allow: ["Bash(ls:*)", "Read(~/.theway/**)", "Edit(~/.theway/*/changes/**)", "Edit(src/**)"] },
-    }),
-  )
-  expect(run(env, "install").status).toBe(0)
-  expect(allow(env)).toEqual(["Bash(ls:*)", "Read(~/.theway/**)", "Edit(src/**)", "Bash(theway:*)"])
-})
-
-test("install over the Edit rule of an earlier version removes it and keeps unrelated rules (custom home)", () => {
-  const env = setup()
-  put(
-    join(env.claude, "settings.json"),
-    JSON.stringify({
-      permissions: {
-        allow: [
-          "Bash(ls:*)",
-          `Read(${rulePath(env.theway)}/**)`,
-          `Edit(${rulePath(env.theway)}/*/changes/**)`,
-          "Edit(src/**)",
-        ],
-      },
-    }),
-  )
-  expect(run(env, "install").status).toBe(0)
-  expect(allow(env)).toEqual(["Bash(ls:*)", `Read(${rulePath(env.theway)}/**)`, "Edit(src/**)", "Bash(theway:*)"])
-})
-
-test("install to a new home removes the Edit rule an earlier version wrote for the previous home", () => {
-  const env = setup()
-  expect(run(env, "install").status).toBe(0)
-  const settings = JSON.parse(readFileSync(join(env.claude, "settings.json"), "utf-8"))
-  settings.permissions.allow.push(`Edit(${rulePath(env.theway)}/*/changes/**)`)
-  put(join(env.claude, "settings.json"), JSON.stringify(settings))
-  env.thewayHome = join(env.root, "other")
-  expect(run(env, "install").status).toBe(0)
-  expect(allow(env)).toEqual(["Bash(theway:*)", `Read(${rulePath(env.thewayHome)}/**)`])
-})
-
-test("uninstall removes the Edit rule of an earlier version", () => {
-  const env = setup()
-  expect(run(env, "install").status).toBe(0)
-  const settings = JSON.parse(readFileSync(join(env.claude, "settings.json"), "utf-8"))
-  settings.permissions.allow.push(
-    `Edit(${rulePath(env.theway)}/*/changes/**)`,
-    "Edit(~/.theway/*/changes/**)",
-    "Bash(ls:*)",
-  )
-  put(join(env.claude, "settings.json"), JSON.stringify(settings))
-  expect(run(env, "uninstall").status).toBe(0)
   expect(allow(env)).toEqual(["Bash(ls:*)"])
 })
 
@@ -759,22 +593,6 @@ test("install removes an unedited prompts/tasks-template.md and keeps an edited 
   )
 })
 
-test("install keeps an edited interaction.md and hints when it still has an Authority section", () => {
-  const env = setup()
-  expect(run(env, "install").status).toBe(0)
-  expect(readFileSync(join(env.theway, "standards", "authority.md"), "utf-8")).toBe(shipped("standards/authority.md"))
-  const hint =
-    "standards/interaction.md still has an Authority section: theway now reads standards/authority.md; move your edits there\n"
-  const file = join(env.theway, "standards", "interaction.md")
-  put(file, "# Mine\n\n## Authority\n\n- mine\n")
-  const res = run(env, "install")
-  expect(res.stdout).toContain(
-    `Kept your edited standards/interaction.md (shipped version: standards/interaction.default.md)\n${hint}`,
-  )
-  put(file, "# Mine\n\n### Authority\n")
-  expect(run(env, "install").stdout).not.toContain(hint)
-})
-
 test("install keeps a user's own authority.md unrecorded, and theway authority prints the shipped one", () => {
   const env = setup()
   expect(run(env, "install").status).toBe(0)
@@ -807,25 +625,6 @@ test("install keeps a user's own authority.md unrecorded, and theway authority p
   expect(readFileSync(file, "utf-8")).toBe(own)
   expect(readFileSync(join(env.theway, "standards", "authority.default.md"), "utf-8")).toBe(text)
   expect(run(env, "authority").stdout).toBe(text)
-})
-
-test("install counts the active changes of every project that still use tasks.md", () => {
-  const env = setup()
-  expect(run(env, "install").status).toBe(0)
-  const projects = join(env.theway, "projects")
-  const line = (n: number) =>
-    n === 1
-      ? "1 change still uses tasks.md: it reads as invalid until it has a change.yaml; see https://pixelfactoryio.github.io/theway/docs/installation/#changes-written-before-changeyaml\n"
-      : `${n} changes still use tasks.md: they read as invalid until each has a change.yaml; see https://pixelfactoryio.github.io/theway/docs/installation/#changes-written-before-changeyaml\n`
-  expect(run(env, "install").stdout).not.toContain("tasks.md")
-  put(join(projects, "a", "changes", "add-x", "tasks.md"), "# Tasks\n")
-  put(join(projects, "b", "changes", "add-y", "tasks.md"), "# Tasks\n")
-  put(join(projects, "b", "changes", "add-z", "tasks.md"), "# Tasks\n")
-  put(join(projects, "b", "changes", "add-z", "change.yaml"), "version: theway.change/v1beta1\n")
-  put(join(projects, "b", "changes", "archive", "2026-01-01-add-w", "tasks.md"), "# Tasks\n")
-  expect(run(env, "install").stdout).toContain(line(2))
-  rmSync(join(projects, "b", "changes", "add-y"), { recursive: true })
-  expect(run(env, "install").stdout).toContain(line(1))
 })
 
 test("install names a kept edited standard or prompt that still names tasks.md", () => {
@@ -925,236 +724,12 @@ test("install keeps a user workflow and prompt with a shipped name, and removes 
   expect(manifest(env)[LENS]).toBeUndefined()
 })
 
-test("install retires lenses/: removes an unedited shipped lens and the .default.md copies, keeps an edited or user lens with a message", () => {
-  const env = setup()
-  expect(run(env, "install").status).toBe(0)
-  const old = "# Conformance\n"
-  put(
-    join(env.theway, ".shipped.json"),
-    JSON.stringify({
-      ...manifest(env),
-      "lenses/conformance.md": sha256(old),
-      "lenses/correctness.md": sha256("# c\n"),
-    }),
-  )
-  put(join(env.theway, "lenses", "conformance.md"), old)
-  put(join(env.theway, "lenses", "correctness.md"), "# my correctness\n")
-  put(join(env.theway, "lenses", "correctness.default.md"), "# c\n")
-  put(join(env.theway, "lenses", "security.md"), "# security\n")
-  put(join(env.theway, "lenses", "security.default.md"), "# x\n")
-  const res = run(env, "install")
-  expect(res.status).toBe(0)
-  for (const line of [
-    "Removed lenses/conformance.md: theway no longer ships it\n",
-    "Kept your edited lenses/correctness.md: theway no longer reads lenses/; move it to prompts/correctness.md\n",
-    "Kept lenses/security.md: theway no longer reads lenses/; move it to prompts/security.md\n",
-  ]) {
-    expect(res.stdout).toContain(line)
-  }
-  expect(existsSync(join(env.theway, "lenses", "conformance.md"))).toBe(false)
-  expect(existsSync(join(env.theway, "lenses", "correctness.default.md"))).toBe(false)
-  expect(existsSync(join(env.theway, "lenses", "security.default.md"))).toBe(false)
-  expect(readFileSync(join(env.theway, "lenses", "correctness.md"), "utf-8")).toBe("# my correctness\n")
-  expect(readFileSync(join(env.theway, "lenses", "security.md"), "utf-8")).toBe("# security\n")
-  expect(Object.keys(manifest(env)).filter((k) => k.startsWith("lenses/"))).toEqual([])
-  // Once the user moves them, lenses/ is removed.
-  rmSync(join(env.theway, "lenses", "correctness.md"))
-  rmSync(join(env.theway, "lenses", "security.md"))
-  const again = run(env, "install")
-  expect([again.status, again.stdout.includes("lenses/")]).toEqual([0, false])
-  expect(existsSync(join(env.theway, "lenses"))).toBe(false)
-})
-
-test("install removes lenses/ when only unedited shipped lenses are left", () => {
-  const env = setup()
-  expect(run(env, "install").status).toBe(0)
-  put(join(env.theway, ".shipped.json"), JSON.stringify({ ...manifest(env), "lenses/correctness.md": sha256("# c\n") }))
-  put(join(env.theway, "lenses", "correctness.md"), "# c\n")
-  const res = run(env, "install")
-  expect(res.stdout).toContain("Removed lenses/correctness.md: theway no longer ships it\n")
-  expect(existsSync(join(env.theway, "lenses"))).toBe(false)
-})
-
-const MOVED = [
-  "standards/tamm-framework.md",
-  "standards/spec-investigation.md",
-  "standards/spec-review.md",
-  "templates/spec-template.md",
-  "templates/fix-spec-template.md",
-  "templates/light-spec-template.md",
-  "templates/tasks-template.md",
-]
-
-test("install removes the unedited standards and templates that moved to prompts/, their .default.md copies and manifest keys", () => {
-  const env = setup()
-  expect(run(env, "install").status).toBe(0)
-  const old = Object.fromEntries(MOVED.map((rel) => [rel, `# old ${rel}\n`]))
-  put(
-    join(env.theway, ".shipped.json"),
-    JSON.stringify({ ...manifest(env), ...Object.fromEntries(MOVED.map((rel) => [rel, sha256(old[rel] as string)])) }),
-  )
-  for (const rel of MOVED) {
-    put(join(env.theway, rel), old[rel] as string)
-    put(join(env.theway, rel.replace(/\.md$/, ".default.md")), "# shipped\n")
-  }
-  const res = run(env, "install")
-  expect(res.status).toBe(0)
-  for (const rel of MOVED) {
-    expect(res.stdout).toContain(`Removed ${rel}: theway no longer ships it\n`)
-    expect([
-      rel,
-      existsSync(join(env.theway, rel)),
-      existsSync(join(env.theway, rel.replace(/\.md$/, ".default.md"))),
-    ]).toEqual([rel, false, false])
-    expect(manifest(env)[rel]).toBeUndefined()
-  }
-  // Each is reported once: copyShipped never sees them.
-  expect(res.stdout.match(/standards\/spec-review\.md/g)).toHaveLength(1)
-  for (const rel of [
-    "templates/coding-standards-template.md",
-    "templates/source-tree-template.md",
-    "templates/tech-stack-template.md",
-  ]) {
-    expect(readFileSync(join(env.theway, rel), "utf-8")).toBe(shipped(rel))
-  }
-  const again = run(env, "install")
-  expect([again.status, again.stdout.includes("theway no longer ships it")]).toEqual([0, false])
-})
-
-test("install renames an edited moved standard or template to .bak, naming the prompts that now hold it", () => {
-  const env = setup()
-  expect(run(env, "install").status).toBe(0)
-  put(
-    join(env.theway, ".shipped.json"),
-    JSON.stringify({
-      ...manifest(env),
-      "standards/spec-review.md": sha256("# old\n"),
-      "templates/spec-template.md": sha256("# old\n"),
-      "templates/tasks-template.md": sha256("# old\n"),
-    }),
-  )
-  put(join(env.theway, "templates", "tasks-template.md"), "# my tasks\n")
-  put(join(env.theway, "standards", "spec-review.md"), "# my review\n")
-  put(join(env.theway, "standards", "spec-review.default.md"), "# old\n")
-  put(join(env.theway, "templates", "spec-template.md"), "# my template\n")
-  put(join(env.theway, "templates", "spec-template.md.bak"), "# earlier\n")
-  // Not in the manifest: kept as edited.
-  put(join(env.theway, "standards", "tamm-framework.md"), "# my tamm\n")
-  const res = run(env, "install")
-  expect(res.status).toBe(0)
-  for (const line of [
-    "Moved your edited standards/spec-review.md to standards/spec-review.md.bak: theway now reads prompts/spec-review.md, grounding.md, implementability.md, spec-triage.md and fix-spec.md\n",
-    "Moved your edited templates/spec-template.md to templates/spec-template.md.bak.1: theway now reads prompts/spec-template.md\n",
-    "Moved your edited standards/tamm-framework.md to standards/tamm-framework.md.bak: theway now reads prompts/tamm-framework.md\n",
-    "Moved your edited templates/tasks-template.md to templates/tasks-template.md.bak: theway now reads prompts/change-template.md\n",
-  ]) {
-    expect(res.stdout).toContain(line)
-  }
-  expect(readFileSync(join(env.theway, "standards", "spec-review.md.bak"), "utf-8")).toBe("# my review\n")
-  expect(readFileSync(join(env.theway, "templates", "spec-template.md.bak.1"), "utf-8")).toBe("# my template\n")
-  expect(readFileSync(join(env.theway, "templates", "spec-template.md.bak"), "utf-8")).toBe("# earlier\n")
-  for (const rel of [
-    "standards/spec-review.md",
-    "standards/spec-review.default.md",
-    "templates/spec-template.md",
-    "standards/tamm-framework.md",
-  ]) {
-    expect([rel, existsSync(join(env.theway, rel))]).toEqual([rel, false])
-  }
-  expect(Object.keys(manifest(env)).filter((k) => MOVED.includes(k))).toEqual([])
-  // A renamed standard is no standard of theway context.
-  const ctx = spawnSync("node", [CLI, "standards", "--project", "theway", "engineering"], {
-    encoding: "utf-8",
-    env: vars(env),
-  })
-  expect([ctx.status, ctx.stdout]).toEqual([0, ""])
-})
-
-/** A v1 step file, as the previous layout shipped one. */
-const STEP_V1 = (name: string) =>
-  `version: theway.step/v1\ndescription: ${name}\ndo:\n  - agent:\n      prompt: [${name}]\n      returns: work\n`
 const V1_AGENTS =
   "version: theway.workflow/v1\ndescription: Implement, review and open the PR through agents\ninput: changes\nsteps:\n  - implement:\n  - review:\n  - pr:\n"
-const V1_FILES: Record<string, string> = {
-  "steps/implement.yaml": STEP_V1("implement"),
-  "steps/review.yaml": STEP_V1("review"),
-  "steps/pr.yaml": STEP_V1("pr"),
-  "schemas/workflow.v1.json": '{ "$id": "workflow.v1.json" }\n',
-  "schemas/step.v1.json": '{ "$id": "step.v1.json" }\n',
-  "workflows/agents.yaml": V1_AGENTS,
-  "prompts/verdicts.md": "# Verdicts\n",
-}
 
-/**
- * A home installed from the previous layout: the current install, then the v1 step files, schemas, agents workflow and
- * a retired prompt written in it, each with its hash in the manifest, as the last release left them.
- */
-function previousLayout(env: Env): void {
+test("install keeps an edited v1 agents workflow with the v1beta1 one next to it", () => {
+  const env = setup()
   expect(run(env, "install").status).toBe(0)
-  for (const [rel, text] of Object.entries(V1_FILES)) put(join(env.theway, rel), text)
-  const hashes = Object.fromEntries(Object.entries(V1_FILES).map(([rel, text]) => [rel, sha256(text)]))
-  put(join(env.theway, ".shipped.json"), JSON.stringify({ ...manifest(env), ...hashes }))
-}
-
-const STEPS_WHY = "theway no longer reads steps/; write its steps in a workflow file"
-
-test("install over the previous layout removes the unedited step files, schemas and retired prompts, and the empty folders", () => {
-  const env = setup()
-  previousLayout(env)
-  const res = run(env, "install")
-  expect(res.status).toBe(0)
-  for (const rel of [
-    "steps/implement.yaml",
-    "steps/pr.yaml",
-    "steps/review.yaml",
-    "schemas/workflow.v1.json",
-    "schemas/step.v1.json",
-    "prompts/verdicts.md",
-  ]) {
-    expect(res.stdout).toContain(`Removed ${rel}: theway no longer ships it\n`)
-    expect(existsSync(join(env.theway, rel))).toBe(false)
-  }
-  for (const dir of ["steps", "schemas"]) expect(existsSync(join(env.theway, dir))).toBe(false)
-  // The unedited v1 agents workflow is replaced by the v1beta1 one.
-  expect(readFileSync(join(env.theway, "workflows", "agents.yaml"), "utf-8")).toBe(shipped("workflows/agents.yaml"))
-  expect(existsSync(join(env.theway, "workflows", "agents.default.yaml"))).toBe(false)
-  expect(
-    Object.keys(manifest(env)).filter(
-      (k) => k.startsWith("steps/") || k.startsWith("schemas/") || k === "prompts/verdicts.md",
-    ),
-  ).toEqual([])
-  const workflow = spawnSync("node", [CLI, "workflow", "--project", "theway", "agents"], {
-    encoding: "utf-8",
-    env: vars(env),
-  })
-  expect([workflow.status, workflow.stderr]).toEqual([0, ""])
-})
-
-test("install over the previous layout keeps an edited or user step file and an edited schema, each with its message", () => {
-  const env = setup()
-  previousLayout(env)
-  put(join(env.theway, "steps", "review.yaml"), `${STEP_V1("review")}# mine\n`)
-  put(join(env.theway, "steps", "mine.yaml"), STEP_V1("mine"))
-  put(join(env.theway, "steps", "pr.default.yaml"), STEP_V1("pr"))
-  put(join(env.theway, "schemas", "step.v1.json"), "{}\n")
-  put(join(env.theway, "schemas", "step.v1.default.json"), "{}\n")
-  put(join(env.theway, "schemas", "notes.txt"), "mine\n")
-  const res = run(env, "install")
-  expect(res.status).toBe(0)
-  expect(res.stdout).toContain(`Kept your edited steps/review.yaml: ${STEPS_WHY}\n`)
-  expect(res.stdout).toContain(`Kept steps/mine.yaml: ${STEPS_WHY}\n`)
-  expect(res.stdout).not.toContain("Kept your edited steps/mine.yaml")
-  expect(res.stdout).toContain("Removed steps/implement.yaml: theway no longer ships it\n")
-  expect(res.stdout).toContain("Kept your edited schemas/step.v1.json: theway no longer ships it\n")
-  expect(res.stdout).toContain("Removed schemas/workflow.v1.json: theway no longer ships it\n")
-  expect(res.stdout).not.toContain("notes.txt")
-  expect(readdirSync(join(env.theway, "steps")).sort()).toEqual(["mine.yaml", "review.yaml"])
-  expect(readdirSync(join(env.theway, "schemas")).sort()).toEqual(["notes.txt", "step.v1.json"])
-})
-
-test("install over the previous layout keeps an edited v1 agents workflow with the v1beta1 one next to it", () => {
-  const env = setup()
-  previousLayout(env)
   const edited = `${V1_AGENTS}  - mine:\n`
   put(join(env.theway, "workflows", "agents.yaml"), edited)
   const res = run(env, "install")
@@ -1192,17 +767,6 @@ test("install says when a kept edited prompt has no header while the shipped one
   )
   expect(res.stdout).not.toContain("prompts/ci.md has no header")
   expect(res.stdout).not.toContain("workflows/develop.yaml is not a theway.workflow/v1beta1 file")
-})
-
-test("install keeps each project's steps/ files with a line, removes nothing there, and removes an empty one", () => {
-  const env = setup()
-  previousLayout(env)
-  put(join(env.theway, "projects", "p", "steps", "mine.yaml"), STEP_V1("mine"))
-  mkdirSync(join(env.theway, "projects", "q", "steps"), { recursive: true })
-  const res = run(env, "install")
-  expect(res.stdout).toContain(`Kept projects/p/steps/mine.yaml: ${STEPS_WHY}\n`)
-  expect(readFileSync(join(env.theway, "projects", "p", "steps", "mine.yaml"), "utf-8")).toBe(STEP_V1("mine"))
-  expect(existsSync(join(env.theway, "projects", "q", "steps"))).toBe(false)
 })
 
 test("install removes an unedited standard no longer shipped, keeps an edited one, and keeps the user's config.yaml", () => {
@@ -1430,105 +994,6 @@ test("install records a user standard identical to the newly shipped one, with n
   expect(manifest(env)[STD]).toBe(sha256(shipped(STD)))
 })
 
-const OLD_STD = "data/standards/develop.md"
-const OLD_STD_DEFAULT = "data/standards/develop.default.md"
-
-/** Turns a freshly installed home into one installed with the old layout: standards in `data/standards/`, keys `data/standards/<name>`. */
-function oldLayout(env: Env): Record<string, string> {
-  expect(run(env, "install").status).toBe(0)
-  mkdirSync(join(env.theway, "data"))
-  renameSync(join(env.theway, "standards"), join(env.theway, "data", "standards"))
-  const old = Object.fromEntries(
-    Object.entries(manifest(env)).map(([k, v]) => [k.startsWith("standards/") ? `data/${k}` : k, v]),
-  )
-  put(join(env.theway, ".shipped.json"), JSON.stringify(old))
-  return old
-}
-
-test("install moves the standards of an old-layout home as they are, keeps their hashes and removes the empty data/", () => {
-  const env = setup()
-  const old = oldLayout(env)
-  // develop.md edited, with the shipped copy an earlier install kept next to it; sre.md an unedited older shipped version.
-  const SRE = "standards/sre.md"
-  put(join(env.theway, OLD_STD), "# my develop\n")
-  put(join(env.theway, OLD_STD_DEFAULT), "# older shipped develop\n")
-  put(join(env.theway, `data/${SRE}`), "# older shipped sre\n")
-  const hashes = {
-    ...old,
-    [OLD_STD]: sha256("# older shipped develop\n"),
-    [`data/${SRE}`]: sha256("# older shipped sre\n"),
-  }
-  put(join(env.theway, ".shipped.json"), JSON.stringify(hashes))
-  const res = run(env, "install")
-  expect(res.status).toBe(0)
-  expect(res.stdout).not.toContain("Left")
-  expect(res.stdout).not.toContain("Replaced")
-  expect(res.stdout).not.toContain(`Kept your ${STD}:`)
-  expect(res.stdout).toContain(`Kept your edited ${STD} (shipped version: ${STD_DEFAULT})\n`)
-  expect(existsSync(join(env.theway, "data"))).toBe(false)
-  expect(readFileSync(join(env.theway, STD), "utf-8")).toBe("# my develop\n")
-  expect(readFileSync(join(env.theway, STD_DEFAULT), "utf-8")).toBe(shipped(STD))
-  // The kept hash marks sre.md unedited, so install updates it.
-  expect(readFileSync(join(env.theway, SRE), "utf-8")).toBe(shipped(SRE))
-  for (const rel of SHIPPED_FILES) {
-    if (rel !== STD) expect(readFileSync(join(env.theway, rel), "utf-8")).toBe(shipped(rel))
-  }
-  expect(Object.keys(manifest(env)).sort()).toEqual([...SHIPPED_FILES].sort())
-})
-
-test("install moves an old .default.md copy only when standards/ has none", () => {
-  const env = setup()
-  oldLayout(env)
-  put(join(env.theway, OLD_STD), "# my develop\n")
-  put(join(env.theway, OLD_STD_DEFAULT), shipped(STD))
-  const res = run(env, "install")
-  expect(res.status).toBe(0)
-  expect(res.stdout).toContain(`Kept your edited ${STD} (shipped version: ${STD_DEFAULT})\n`)
-  expect(readFileSync(join(env.theway, STD), "utf-8")).toBe("# my develop\n")
-  expect(readFileSync(join(env.theway, STD_DEFAULT), "utf-8")).toBe(shipped(STD))
-  expect(existsSync(join(env.theway, "data"))).toBe(false)
-})
-
-test("install leaves an old .default.md copy when standards/ already has one, and keeps data/", () => {
-  const env = setup()
-  oldLayout(env)
-  put(join(env.theway, OLD_STD), "# my develop\n")
-  put(join(env.theway, OLD_STD_DEFAULT), "# old shipped copy\n")
-  put(join(env.theway, STD_DEFAULT), "# existing copy\n")
-  const res = run(env, "install")
-  expect(res.status).toBe(0)
-  expect(res.stdout).toContain("Left data/: it still holds files theway does not ship\n")
-  expect(readFileSync(join(env.theway, OLD_STD_DEFAULT), "utf-8")).toBe("# old shipped copy\n")
-  expect(readFileSync(join(env.theway, STD), "utf-8")).toBe("# my develop\n")
-  expect(readFileSync(join(env.theway, STD_DEFAULT), "utf-8")).toBe(shipped(STD))
-})
-
-test("install finishes a migration interrupted between moving a standard and its .default.md copy", () => {
-  const env = setup()
-  oldLayout(env)
-  mkdirSync(join(env.theway, "standards"))
-  renameSync(join(env.theway, OLD_STD), join(env.theway, STD))
-  put(join(env.theway, STD), "# my develop\n")
-  put(join(env.theway, OLD_STD_DEFAULT), "# old shipped copy\n")
-  const res = run(env, "install")
-  expect(res.status).toBe(0)
-  expect(res.stdout).not.toContain("Left")
-  expect(res.stdout).toContain(`Kept your edited ${STD} (shipped version: ${STD_DEFAULT})\n`)
-  expect(readFileSync(join(env.theway, STD), "utf-8")).toBe("# my develop\n")
-  expect(readFileSync(join(env.theway, STD_DEFAULT), "utf-8")).toBe(shipped(STD))
-  expect(existsSync(join(env.theway, "data"))).toBe(false)
-})
-
-test("install removes an empty data/standards/ and data/ left by an earlier migration, with no line", () => {
-  const env = setup()
-  expect(run(env, "install").status).toBe(0)
-  mkdirSync(join(env.theway, "data", "standards"), { recursive: true })
-  const res = run(env, "install")
-  expect(res.status).toBe(0)
-  expect(res.stdout).not.toContain("Left")
-  expect(existsSync(join(env.theway, "data"))).toBe(false)
-})
-
 test("install keeps a folder in standards/ whose name ends in .default.md", () => {
   const env = setup()
   expect(run(env, "install").status).toBe(0)
@@ -1536,61 +1001,6 @@ test("install keeps a folder in standards/ whose name ends in .default.md", () =
   const res = run(env, "install")
   expect(res.status).toBe(0)
   expect(statSync(join(env.theway, "standards", "x.default.md")).isDirectory()).toBe(true)
-})
-
-test("install keeps data/ with its line when data/standards/ holds a file the manifest does not list", () => {
-  const env = setup()
-  oldLayout(env)
-  put(join(env.theway, "data", "standards", "mine.md"), "# mine\n")
-  const res = run(env, "install")
-  expect(res.status).toBe(0)
-  expect(res.stdout).toContain("Left data/: it still holds files theway does not ship\n")
-  expect(readFileSync(join(env.theway, "data", "standards", "mine.md"), "utf-8")).toBe("# mine\n")
-  expect(existsSync(join(env.theway, "standards", "mine.md"))).toBe(false)
-  expect(readFileSync(join(env.theway, STD), "utf-8")).toBe(shipped(STD))
-})
-
-test("install leaves an old standard whose new path already exists, and one theway no longer ships", () => {
-  const env = setup()
-  const old = oldLayout(env)
-  const GONE = "data/standards/architecture-principles.md"
-  put(join(env.theway, GONE), "# architecture principles\n")
-  put(join(env.theway, ".shipped.json"), JSON.stringify({ ...old, [GONE]: sha256("# architecture principles\n") }))
-  put(join(env.theway, STD), "# my own develop standard\n")
-  const res = run(env, "install")
-  expect(res.status).toBe(0)
-  expect(res.stdout).toContain(`Left ${OLD_STD}: ${STD} already exists\n`)
-  expect(res.stdout).toContain(`Left ${GONE}: theway no longer ships it\n`)
-  expect(res.stdout).toContain("Left data/: it still holds files theway does not ship\n")
-  expect(readFileSync(join(env.theway, STD), "utf-8")).toBe("# my own develop standard\n")
-  expect(readFileSync(join(env.theway, OLD_STD), "utf-8")).toBe(shipped(STD))
-  expect(readFileSync(join(env.theway, GONE), "utf-8")).toBe("# architecture principles\n")
-  expect(Object.keys(manifest(env)).filter((k) => k.startsWith("data/"))).toEqual([])
-  expect(manifest(env)["standards/architecture-principles.md"]).toBeUndefined()
-})
-
-test("install finishes a partial migration and drops a key whose files are both gone", () => {
-  const env = setup()
-  const old = oldLayout(env)
-  // develop.md was moved before a crash, its key still data/standards/develop.md; it holds an unedited older version.
-  mkdirSync(join(env.theway, "standards"))
-  renameSync(join(env.theway, OLD_STD), join(env.theway, STD))
-  put(join(env.theway, STD), "# older shipped develop\n")
-  const SRE = "data/standards/sre.md"
-  rmSync(join(env.theway, SRE))
-  put(join(env.theway, ".shipped.json"), JSON.stringify({ ...old, [OLD_STD]: sha256("# older shipped develop\n") }))
-  const res = run(env, "install")
-  expect(res.status).toBe(0)
-  expect(res.stdout).not.toContain("Left")
-  expect(res.stdout).not.toContain("Kept your")
-  expect(existsSync(join(env.theway, STD_DEFAULT))).toBe(false)
-  expect(existsSync(join(env.theway, "data"))).toBe(false)
-  // The renamed key keeps the hash of the older version, so install updates the file as unedited.
-  expect(readFileSync(join(env.theway, STD), "utf-8")).toBe(shipped(STD))
-  expect(manifest(env)[STD]).toBe(sha256(shipped(STD)))
-  expect(manifest(env)[SRE]).toBeUndefined()
-  // With the key dropped, sre.md is a missing shipped file: written from the release.
-  expect(readFileSync(join(env.theway, "standards", "sre.md"), "utf-8")).toBe(shipped("standards/sre.md"))
 })
 
 const OFF_LINE = (home: string) =>

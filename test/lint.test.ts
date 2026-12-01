@@ -198,16 +198,10 @@ test("plugin/home holds only what install reads", () => {
   expect(unused).toEqual([])
 })
 
-/** The text of `src/core/init.ts` without its migration from the old layout, the one place that names it. */
-const initWithoutMigration = (text: string) =>
-  text.replace(/^\/\*\*\n(?:(?! \*\/).*\n)* \*\/\nfunction migrateDataStandards\([\s\S]*?^\}\n/m, "")
-
-test("plugin/ and src/ name no path of the old layout, except the migration in src/core/init.ts", () => {
+test("plugin/ and src/ name no path of the old layout", () => {
   const OLD = /data\/standards|"data", "standards"|templates\/theway|"templates", "theway"/
-  const INIT = join(REPO, "src", "core", "init.ts")
-  expect(initWithoutMigration(read(INIT))).not.toBe(read(INIT))
   const hits = [...files(PLUGIN), ...files(join(REPO, "src"))].flatMap((f) =>
-    (f === INIT ? initWithoutMigration(read(f)) : read(f))
+    read(f)
       .split("\n")
       .filter((line) => OLD.test(line))
       .map((line) => `${relative(REPO, f)}: ${line.trim()}`),
