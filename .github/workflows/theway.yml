@@ -26,8 +26,28 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Install Rust
+        run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: cli
+
       - name: Build
         run: bun run build
+
+      - name: Check Rust formatting
+        working-directory: cli
+        run: cargo fmt --check
+
+      - name: Lint Rust
+        working-directory: cli
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test Rust
+        working-directory: cli
+        run: cargo test --locked
 
       - name: Typecheck
         run: bun run typecheck
@@ -69,8 +89,28 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Install Rust
+        run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+
+      - name: Cache Rust
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: cli
+
       - name: Build
         run: bun run build
+
+      - name: Check Rust formatting
+        working-directory: cli
+        run: cargo fmt --check
+
+      - name: Lint Rust
+        working-directory: cli
+        run: cargo clippy --locked --all-targets -- -D warnings
+
+      - name: Test Rust
+        working-directory: cli
+        run: cargo test --locked
 
       - name: Typecheck
         run: bun run typecheck

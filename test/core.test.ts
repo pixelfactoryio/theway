@@ -22,9 +22,8 @@ import { changeIdReason } from "../src/core/path"
 import { projectReason } from "../src/core/project"
 import { parseYaml } from "../src/core/yaml-text"
 import { seriesReason, standaloneReason } from "../src/core/validate-id"
-import { put } from "./helpers"
+import { put, THEWAY_BIN } from "./helpers"
 
-const CLI = join(import.meta.dirname, "..", "dist", "theway.js")
 const homes: string[] = []
 
 function home(): string {
@@ -34,7 +33,7 @@ function home(): string {
 }
 
 function run(dir: string, ...args: string[]) {
-  return spawnSync("node", [CLI, ...args], {
+  return spawnSync(THEWAY_BIN, args, {
     encoding: "utf-8",
     env: { ...process.env, THEWAY_HOME: dir },
   })
@@ -300,7 +299,8 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     chmodSync(ro, 0o444)
     const res = run(dir, "task", "done", "--project", "p", "ro", "1")
     expect([res.status, res.stdout]).toEqual([1, ""])
-    expect(res.stderr).toStartWith(`theway: changes/ro/change.yaml: cannot write: EACCES: permission denied, access '`)
+    expect(res.stderr).toStartWith("theway: changes/ro/change.yaml: cannot write: ")
+    expect(res.stderr).toContain("Permission denied")
     expect(res.stderr.split("\n")).toHaveLength(2)
     expect(readFileSync(ro, "utf-8")).toBe(text)
     expect(statSync(ro).mode & 0o777).toBe(0o444)
@@ -311,7 +311,8 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     try {
       const rd = run(dir, "task", "done", "--project", "p", "rd", "1")
       expect([rd.status, rd.stdout]).toEqual([1, ""])
-      expect(rd.stderr).toStartWith(`theway: changes/rd/change.yaml: cannot write: EACCES: permission denied, open '`)
+      expect(rd.stderr).toStartWith("theway: changes/rd/change.yaml: cannot write: ")
+      expect(rd.stderr).toContain("Permission denied")
       expect(rd.stderr.split("\n")).toHaveLength(2)
       expect(readFileSync(join(folder, "change.yaml"), "utf-8")).toBe(text)
       expect(readdirSync(folder)).toEqual(["change.yaml"])
@@ -328,12 +329,12 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     const dir = home()
     const gone = mkdtempSync(join(tmpdir(), "theway-gone-"))
     homes.push(gone)
-    const res = spawnSync("sh", ["-c", 'cd "$1" && rmdir "$1" && exec node "$2" task done c1 1', "sh", gone, CLI], {
+    const res = spawnSync("sh", ["-c", 'cd "$1" && rmdir "$1" && exec "$2" task done c1 1', "sh", gone, THEWAY_BIN], {
       encoding: "utf-8",
       env: { ...process.env, THEWAY_HOME: dir },
     })
     expect([res.status, res.stdout]).toEqual([1, ""])
-    expect(res.stderr).toStartWith("theway: ENOENT:")
+    expect(res.stderr).toStartWith("theway: cannot read the current directory: ")
     expect(res.stderr.split("\n")).toHaveLength(2)
     expect(res.stderr.split("\n").some((line) => /^\s+at/.test(line))).toBe(false)
   },
@@ -460,7 +461,7 @@ test("validate-id prints a theway-prefixed error", () => {
 function runPath(root: string, opts: { env?: string; pointer?: string }, ...args: string[]) {
   const config = join(root, "config")
   if (opts.pointer !== undefined) put(join(config, "theway", "home"), `${opts.pointer}\n`)
-  return spawnSync("node", [CLI, "path", ...args], {
+  return spawnSync(THEWAY_BIN, ["path", ...args], {
     encoding: "utf-8",
     env: {
       HOME: join(root, "home"),
@@ -582,7 +583,7 @@ test("list reads the home the pointer names when THEWAY_HOME is unset", () => {
   const data = join(root, "data")
   put(join(data, "projects", "p", "changes", "add-x", "change.yaml"), changeYaml([true]))
   put(join(root, "config", "theway", "home"), `${data}\n`)
-  const res = spawnSync("node", [CLI, "list", "--project", "p"], {
+  const res = spawnSync(THEWAY_BIN, ["list", "--project", "p"], {
     encoding: "utf-8",
     env: {
       HOME: join(root, "home"),
@@ -985,14 +986,14 @@ test("standards exits 1 with config's message for invalid YAML in either config"
   expect([res.status, res.stdout, res.stderr]).toEqual([
     1,
     "",
-    `theway: ${join("projects", "p", "config.yaml")}: invalid YAML: Map keys must be unique at line 3, column 3\n`,
+    `theway: ${join("projects", "p", "config.yaml")}: invalid YAML: duplicated key in mapping at line 3, column 3\n`,
   ])
   put(join(dir, "config.yaml"), "a: [1\n")
   const bad = run(dir, "standards", "--project", "other", "develop")
   expect([bad.status, bad.stdout, bad.stderr]).toEqual([
     1,
     "",
-    "theway: config.yaml: invalid YAML: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1\n",
+    "theway: config.yaml: invalid YAML: while parsing a flow sequence, expected ',' or ']' at line 2, column 1\n",
   ])
 })
 
@@ -1104,7 +1105,7 @@ test("config exits 1 with nothing on stdout for an invalid project, a missing gl
   cases.push([
     badGlobal,
     "p",
-    "theway: config.yaml: invalid YAML: Flow sequence in block collection must be sufficiently indented and end with a ] at line 2, column 1\n",
+    "theway: config.yaml: invalid YAML: while parsing a flow sequence, expected ',' or ']' at line 2, column 1\n",
   ])
   const badProject = home()
   put(join(badProject, "config.yaml"), "standards:\n  sre:\n    enabled: true\n")
@@ -1112,7 +1113,7 @@ test("config exits 1 with nothing on stdout for an invalid project, a missing gl
   cases.push([
     badProject,
     "p",
-    `theway: ${join("projects", "p", "config.yaml")}: invalid YAML: Map keys must be unique at line 3, column 3\n`,
+    `theway: ${join("projects", "p", "config.yaml")}: invalid YAML: duplicated key in mapping at line 3, column 3\n`,
   ])
   for (const [dir, project, stderr] of cases) {
     const res = run(dir, "config", "--project", project)
@@ -1519,7 +1520,7 @@ function gitFreeEnv(dir: string): Record<string, string | undefined> {
 }
 
 function runIn(cwd: string, dir: string, ...args: string[]) {
-  return spawnSync("node", [CLI, ...args], { cwd, encoding: "utf-8", env: gitFreeEnv(dir) })
+  return spawnSync(THEWAY_BIN, args, { cwd, encoding: "utf-8", env: gitFreeEnv(dir) })
 }
 
 function git(cwd: string, ...args: string[]): void {

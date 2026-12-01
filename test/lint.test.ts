@@ -6,7 +6,7 @@ import { join, relative, sep } from "node:path"
 import { checkChangeText } from "../src/core/change-text"
 import { compactWorkflow } from "../src/core/workflow"
 import { buildProgram } from "../src/program"
-import { escapeRegExp } from "./helpers"
+import { escapeRegExp, THEWAY_BIN } from "./helpers"
 
 const REPO = join(import.meta.dirname, "..")
 const PLUGIN = join(REPO, "plugin")
@@ -94,6 +94,23 @@ test("only output.ts writes to stdout or stderr in src/core and install.ts", () 
     .filter((f) => /process\.stdout\.write|process\.stderr\.write|console\./.test(read(f)))
     .map((f) => relative(REPO, f))
   expect(writers).toEqual([])
+})
+
+test("only output.rs and main.rs write to stdout or stderr in cli/src", () => {
+  const writers = files(join(REPO, "cli", "src"))
+    .filter((f) => f.endsWith(".rs"))
+    .filter((f) => ![join(REPO, "cli", "src", "output.rs"), join(REPO, "cli", "src", "main.rs")].includes(f))
+    .filter((f) => /\b(?:print|println|eprint|eprintln)!/.test(read(f)))
+    .map((f) => relative(REPO, f))
+  expect(writers).toEqual([])
+})
+
+test("the change text modules of cli/src read no file, stream or environment", () => {
+  const readers = ["change_text.rs", "yaml_text.rs", "text.rs", "change_names.rs"]
+    .map((f) => join(REPO, "cli", "src", f))
+    .filter((f) => /std::(?:fs|io|env)\b/.test(read(f)))
+    .map((f) => relative(REPO, f))
+  expect(readers).toEqual([])
 })
 
 test("the scaffolds get the change folder from theway path, the change prompts their context from theway context", () => {
@@ -198,9 +215,9 @@ test("plugin/home holds only what install reads", () => {
   expect(unused).toEqual([])
 })
 
-test("plugin/ and src/ name no path of the old layout", () => {
+test("plugin/, src/ and cli/src/ name no path of the old layout", () => {
   const OLD = /data\/standards|"data", "standards"|templates\/theway|"templates", "theway"/
-  const hits = [...files(PLUGIN), ...files(join(REPO, "src"))].flatMap((f) =>
+  const hits = [...files(PLUGIN), ...files(join(REPO, "src")), ...files(join(REPO, "cli", "src"))].flatMap((f) =>
     read(f)
       .split("\n")
       .filter((line) => OLD.test(line))
@@ -829,15 +846,11 @@ test("every shipped workflow's --compact document passes run-pipeline's args che
       ["engineering-light", "request"],
       ["develop", "change"],
     ]) {
-      const res = spawnSync(
-        "node",
-        [join(REPO, "dist", "theway.js"), "workflow", name, "--input", `${input}=x`, "--compact"],
-        {
-          cwd: REPO,
-          encoding: "utf-8",
-          env: { ...process.env, THEWAY_HOME: home },
-        },
-      )
+      const res = spawnSync(THEWAY_BIN, ["workflow", name, "--input", `${input}=x`, "--compact"], {
+        cwd: REPO,
+        encoding: "utf-8",
+        env: { ...process.env, THEWAY_HOME: home },
+      })
       expect([name, res.status]).toEqual([name, 0])
       const doc = JSON.parse(res.stdout) as Resolved
       // Each maximal run of consecutive agent steps is one segment.
