@@ -1,7 +1,5 @@
-//! The ports of the in-process tests of `test/install.test.ts`.
-
-use theway::config::opt_in_keys;
-use theway::install::{OPT_IN_HINTS, rule_path};
+use crate::config::opt_in_keys;
+use crate::install::{OPT_IN_HINTS, rule_path};
 
 #[test]
 fn rule_path_is_abs_on_posix_and_drive_form_on_windows() {
@@ -13,9 +11,10 @@ fn rule_path_is_abs_on_posix_and_drive_form_on_windows() {
 #[cfg(windows)]
 #[test]
 fn expand_home_expands_tilde_backslash_under_the_users_home() {
-    use theway::install::expand_home;
-    use theway::io::home_dir;
-    assert_eq!(expand_home(r"~\x"), Ok(home_dir().join("x")));
+    use crate::install::expand_home;
+    use crate::io::home_dir;
+    let user = home_dir().expect("home");
+    assert_eq!(expand_home(r"~\x", &user), Ok(user.join("x")));
 }
 
 #[test]

@@ -5,7 +5,8 @@ use std::collections::BTreeMap;
 use std::path::{MAIN_SEPARATOR_STR, Path};
 
 use crate::change::check_read;
-use crate::change_text::{CHANGE_FILE, ChangeTask, MEMBER, change_status, change_text_errors};
+use crate::change_names::{CHANGE_FILE, MEMBER};
+use crate::change_text::{ChangeTask, change_status, change_text_errors};
 use crate::io::{home_dir, shown};
 use crate::store::{ArchiveEntry, ChangeRef, ChangeStore};
 
@@ -23,6 +24,7 @@ pub struct Dated {
 pub fn dated_archives(ctx: &Ctx, key: &str) -> Vec<Dated> {
     ctx.store
         .archived(key)
+        .unwrap_or_default()
         .into_iter()
         .filter_map(
             |ArchiveEntry {
@@ -108,6 +110,7 @@ pub fn list_changes(ctx: &Ctx, key: &str) -> Result<Json, String> {
     let active = ctx
         .store
         .active_ids(key)
+        .unwrap_or_default()
         .iter()
         .map(|id| active_row(ctx, key, id).map(|(_, row)| row))
         .collect::<Result<Vec<_>, _>>()?;
@@ -144,7 +147,9 @@ pub fn tilde_path(path: &str, home: &str) -> String {
 
 /// `path` with the user's home directory written `~`.
 pub fn tilde(path: &Path) -> String {
-    tilde_path(&shown(path), &shown(&home_dir()))
+    // Without a home folder, no path is under it.
+    let home = home_dir().map(|h| shown(&h)).unwrap_or_default();
+    tilde_path(&shown(path), &home)
 }
 
 /// The Markdown files of a change, in `file_names` order, each with its text and version; one that cannot be read is
@@ -180,7 +185,7 @@ fn series_of(ctx: &Ctx, key: &str, id: &str) -> Result<Json, String> {
             .flatten()
     };
     let mut active: BTreeMap<usize, String> = BTreeMap::new();
-    for a in ctx.store.active_ids(key) {
+    for a in ctx.store.active_ids(key).unwrap_or_default() {
         if let Some(n) = ordinal_of(&a) {
             active.insert(n, a);
         }
@@ -278,3 +283,6 @@ pub fn change_detail(
     out.insert("series".into(), series_of(ctx, key, id)?);
     Ok(Json::Object(out))
 }
+
+#[cfg(test)]
+mod tests;

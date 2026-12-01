@@ -5,16 +5,8 @@ use regex::Regex;
 use serde::Serialize;
 use std::sync::LazyLock;
 
+use crate::ids::is_name;
 use crate::yaml_text::{Value, key_text};
-
-/// A workflow, step or prompt name: lowercase letters and digits in words separated by single hyphens.
-static NAME: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"^[a-z0-9]+(-[a-z0-9]+)*$").expect("NAME"));
-
-/// Whether `v` is a workflow, step or prompt name.
-pub fn is_name(v: &str) -> bool {
-    NAME.is_match(v)
-}
 
 /// The models an agent or a model config key may name.
 pub const MODELS: [&str; 3] = ["opus", "sonnet", "haiku"];
@@ -126,3 +118,6 @@ pub fn matrix_of(entries: &[(Value, Value)]) -> Option<Matrix> {
         .collect::<Option<Vec<_>>>()?;
     Some(Matrix { key: name, values })
 }
+
+#[cfg(test)]
+mod tests;

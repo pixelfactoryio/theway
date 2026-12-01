@@ -3,9 +3,9 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use theway::language::{Scope, list_prompt_files, list_workflow_files, resolve_workflow_file};
-use theway::step_files::{Kind, dirs_of, file_of, searched};
-use theway::workflow::marked_path;
+use crate::language::{Scope, list_prompt_files, list_workflow_files, resolve_workflow_file};
+use crate::step_files::{Kind, dirs_of, file_of, searched};
+use crate::workflow::marked_path;
 
 /// The shipped `plugin/home`.
 fn fixture() -> PathBuf {

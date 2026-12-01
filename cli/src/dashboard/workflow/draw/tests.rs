@@ -1,8 +1,8 @@
 //! The port of the server-code tests of `test/dashboard-files-client.test.ts`: `drawWorkflow` and `isDefaultText`.
 
+use crate::dashboard::draw::{draw_workflow, is_default_text};
+use crate::dashboard::find_prompt::PromptHead;
 use serde_json::{Value as Json, json};
-use theway::dashboard::draw::{draw_workflow, is_default_text};
-use theway::dashboard::find_prompt::PromptHead;
 
 fn prompt(
     name: &str,

@@ -7,12 +7,13 @@ use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
+use crate::ids::is_name;
 use crate::io::{Overlay, is_file, read_bytes};
 use crate::language::{
     Scope, WorkflowFileItem, list_prompt_files, list_workflow_files, parse_prompt_file,
     resolve_workflow_file,
 };
-use crate::language_schema::{VERSION, is_name, matrix_of, prompt_ref};
+use crate::language_schema::{VERSION, matrix_of, prompt_ref};
 use crate::output::warn_quiet;
 use crate::project::project_dir;
 use crate::step_files::Kind;

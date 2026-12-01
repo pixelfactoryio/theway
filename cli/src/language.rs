@@ -6,13 +6,13 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use crate::change_text::non_empty;
+use crate::ids::{change_id_reason, is_name};
 use crate::io::{Overlay, read_text_in, shown};
 use crate::language_schema::{
     MODELS, Matrix, ON_FAIL_KEYS, REF, RUNS_ON, STEP_KEYS, VERSION, WORKFLOW_INPUT_TYPES,
-    WORKFLOW_KEYS, is_default_workflow, is_name, is_param, matrix_of, prompt_ref, runs_on_value,
+    WORKFLOW_KEYS, is_default_workflow, is_param, matrix_of, prompt_ref, runs_on_value,
     step_runs_on,
 };
-use crate::path::change_id_reason;
 use crate::step_files::{Kind, dirs_of, file_of, names_in, searched};
 use crate::text::{escaped, split_header};
 use crate::yaml_text::{Value, key_text, num_json, parse_yaml, scalar_text};
@@ -177,9 +177,9 @@ fn declarations(
         if workflow
             && decl.kind == "change"
             && let Some(def) = &decl.input.default
-            && !change_id_reason(def).is_empty()
+            && let Err(reason) = change_id_reason(def)
         {
-            errors.push(format!("{place}: default {}", change_id_reason(def)));
+            errors.push(format!("{place}: default {reason}"));
         }
         set_pair(&mut out, name, decl);
     }
@@ -336,10 +336,13 @@ fn prompt_of(
     if let Some(known) = ctx.prompts.get(&file) {
         return known.clone();
     }
-    let Some(text) = read_text_in(&file, ctx.overlay) else {
-        out.push(format!("{uses}: cannot be read"));
-        ctx.prompts.insert(file, None);
-        return None;
+    let text = match read_text_in(&file, ctx.overlay) {
+        Ok(t) => t,
+        Err(e) => {
+            out.push(format!("{uses}: cannot be read: {e}"));
+            ctx.prompts.insert(file, None);
+            return None;
+        }
     };
     let parsed = parse_prompt_file(&text);
     let Some(header) = parsed.header else {
@@ -951,9 +954,8 @@ pub fn resolve_workflow_file(
             searched(home, key, Kind::Workflows)
         )]);
     };
-    let Some(text) = read_text_in(&file, overlay) else {
-        return Err(vec![format!("{rel}: cannot be read")]);
-    };
+    let text =
+        read_text_in(&file, overlay).map_err(|e| vec![format!("{rel}: cannot be read: {e}")])?;
     let root = parse_yaml(&text).map_err(|e| vec![format!("{rel}: {}", e.reason)])?;
     let version = root.get("version");
     if version.and_then(Value::as_str) == Some(V1) {
@@ -1051,8 +1053,11 @@ pub fn resolve_workflow_file(
                 escaped(n)
             )),
             Some(decl) => {
-                if decl.kind == "change" && !missing(n, decl) && !change_id_reason(v).is_empty() {
-                    errors.push(format!("--input {n}: {}", change_id_reason(v)));
+                if decl.kind == "change"
+                    && !missing(n, decl)
+                    && let Err(reason) = change_id_reason(v)
+                {
+                    errors.push(format!("--input {n}: {reason}"));
                 }
             }
         }
@@ -1280,7 +1285,9 @@ pub fn list_workflow_files(
     found
         .into_iter()
         .map(|Scoped { name, scope, path }| {
-            let root = read_text_in(&path, overlay).and_then(|t| parse_yaml(&t).ok());
+            let root = read_text_in(&path, overlay)
+                .ok()
+                .and_then(|t| parse_yaml(&t).ok());
             let description = root
                 .as_ref()
                 .filter(|r| r.is_map() && non_empty(r.get("description")))
@@ -1318,7 +1325,9 @@ pub fn list_prompt_files(
     scoped_names(home, key, Kind::Prompts, overlay, None)
         .into_iter()
         .map(|Scoped { name, scope, path }| {
-            let parsed = read_text_in(&path, overlay).map(|t| parse_prompt_file(&t));
+            let parsed = read_text_in(&path, overlay)
+                .ok()
+                .map(|t| parse_prompt_file(&t));
             let (header, errors) = match parsed {
                 Some(p) => (p.header, p.header_errors),
                 None => (None, Vec::new()),
@@ -1337,3 +1346,6 @@ pub fn list_prompt_files(
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

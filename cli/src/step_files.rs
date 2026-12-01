@@ -2,8 +2,8 @@
 
 use std::path::{Path, PathBuf};
 
+use crate::ids::is_name;
 use crate::io::{Overlay, is_file_in, read_names, shown};
-use crate::language_schema::is_name;
 use crate::project::project_dir;
 
 /// The kinds of named files the resolver reads: workflows as `.yaml`, prompts as `.md`.

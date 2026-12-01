@@ -1,24 +1,13 @@
 //! The project of the current directory: its root, its key and its folder under the home.
 
-use regex::Regex;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::LazyLock;
 
-use crate::io::{current_dir, is_dir, normalize, read_text, shown, theway_home, write_atomic};
-use crate::output::{error, print, warning};
+use crate::error::CliError;
+use crate::ids::{PROJECT_KEY_MAX, project_reason};
+use crate::io::{Env, is_dir, normalize, read_text, shown, write_atomic};
+use crate::output::{print, warning};
 use crate::text::escaped;
-
-static KEY: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[A-Za-z0-9-]{1,200}$").expect("KEY"));
-
-/// Why `v` is not a valid project key, `""` when it is one.
-pub fn project_reason(v: &str) -> &'static str {
-    if KEY.is_match(v) {
-        ""
-    } else {
-        "must be letters, digits and \"-\", at most 200 characters"
-    }
-}
 
 /// The trimmed stdout of `git rev-parse <flags>` in `cwd`, `None` when git fails or is missing.
 fn rev_parse(cwd: &Path, flags: &[&str]) -> Option<String> {
@@ -59,8 +48,8 @@ fn physical(path: PathBuf) -> PathBuf {
 
 /// The project root: the main repository's root from a repository, any of its subfolders or a linked worktree; the
 /// worktree root of a bare repository or a separate git dir; the current directory outside git. Physical path.
-pub fn project_root() -> Result<PathBuf, String> {
-    let cwd = current_dir()?;
+pub fn project_root(env: &Env) -> Result<PathBuf, CliError> {
+    let cwd = env.cwd()?.to_path_buf();
     let mut root = cwd.clone();
     let absolute: &[&str] = if cfg!(windows) {
         &["--path-format=absolute"]
@@ -98,7 +87,7 @@ pub fn project_dir(home: &Path, key: &str) -> PathBuf {
 /// The root recorded in `<home>/projects/<key>/root`, without its one trailing newline. `None` when the file is
 /// absent, cannot be read or is empty.
 pub fn recorded_root(home: &Path, key: &str) -> Option<String> {
-    let text = read_text(&project_dir(home, key).join("root"))?;
+    let text = read_text(&project_dir(home, key).join("root")).ok()?;
     let root = text.strip_suffix('\n').unwrap_or(&text);
     (!root.is_empty()).then(|| root.to_string())
 }
@@ -132,52 +121,51 @@ pub fn claim_key(home: &Path, key: &str, root: &str) -> Claim {
 }
 
 /// The project key: `over` once validated, else the key derived from the current directory, with the warning of a
-/// claim that could not be recorded; or the error message.
-pub fn resolve_key(over: Option<&str>) -> Result<(String, Option<String>), String> {
+/// claim that could not be recorded.
+pub fn resolve_key(env: &Env, over: Option<&str>) -> Result<(String, Option<String>), CliError> {
     if let Some(key) = over {
-        let reason = project_reason(key);
-        if reason.is_empty() {
-            return Ok((key.to_string(), None));
-        }
-        return Err(format!("invalid project '{}': {reason}", escaped(key)));
+        return match project_reason(key) {
+            Ok(()) => Ok((key.to_string(), None)),
+            Err(reason) => Err(CliError::Message(format!(
+                "invalid project '{}': {reason}",
+                escaped(key)
+            ))),
+        };
     }
-    let root = shown(&project_root()?);
+    let root = shown(&project_root(env)?);
     let key = key_of(&root);
-    if key.chars().count() > 200 {
-        return Err(format!(
-            "project key for {root} is longer than 200 characters; pass --project <key>"
-        ));
+    if key.chars().count() > PROJECT_KEY_MAX {
+        return Err(CliError::Message(format!(
+            "project key for {root} is longer than {PROJECT_KEY_MAX} characters; pass --project <key>"
+        )));
     }
-    match claim_key(&theway_home(), &key, &root) {
-        Claim::Taken(recorded) => Err(format!(
+    match claim_key(&env.home, &key, &root) {
+        Claim::Taken(recorded) => Err(CliError::Message(format!(
             "project key {key} is used by {recorded}; pass --project <key> to use another key for {root}"
-        )),
+        ))),
         Claim::Ok(w) => Ok((key, w)),
     }
 }
 
-/// The key of `resolve_key(over)`, its warning printed; on its error, the error printed and the exit code.
-pub fn project_key_or_exit(over: Option<&str>) -> Result<String, i32> {
-    match resolve_key(over) {
-        Err(e) => Err(error(&e)),
-        Ok((key, w)) => {
-            if let Some(w) = w {
-                warning(&w);
-            }
-            Ok(key)
-        }
+/// The key of `resolve_key`, its warning sent to `warn`.
+pub fn project_key(
+    env: &Env,
+    over: Option<&str>,
+    warn: &mut dyn FnMut(&str),
+) -> Result<String, CliError> {
+    let (key, w) = resolve_key(env, over)?;
+    if let Some(w) = w {
+        warn(&w);
     }
+    Ok(key)
 }
 
 /// `theway project [--project <key>]`: the project key and folder.
-pub fn cmd_project(over: Option<&str>) -> i32 {
-    let key = match project_key_or_exit(over) {
-        Ok(k) => k,
-        Err(code) => return code,
-    };
+pub fn cmd_project(env: &Env, over: Option<&str>) -> Result<(), CliError> {
+    let key = project_key(env, over, &mut warning)?;
     print(&format!(
         "key: {key}\ndir: {}\n",
-        shown(&project_dir(&theway_home(), &key))
+        shown(&project_dir(&env.home, &key))
     ));
-    0
+    Ok(())
 }

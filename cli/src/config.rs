@@ -3,10 +3,11 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::init::read_manifest;
-use crate::io::{is_file, read_names, read_text, theway_home};
-use crate::output::{error, print, warn_loud};
-use crate::project::{project_dir, project_key_or_exit};
+use crate::assets::read_manifest;
+use crate::error::CliError;
+use crate::io::{Env, is_file, read_names, read_text};
+use crate::output::{print, warn_loud, warning};
+use crate::project::{project_dir, project_key};
 use crate::yaml_text::{Value, key_text, parse_yaml, stringify};
 
 /// The shipped opt-in standards of `<home>/standards/`, in output order: off unless their switch is on.
@@ -209,10 +210,13 @@ fn apply_standards(
     }
 }
 
-/// The parsed root of `<home>/<file>`, or the error message when it cannot be read or is not valid YAML.
-fn load(home: &Path, file: &str) -> Result<Value, String> {
-    let text = read_text(&home.join(file)).ok_or_else(|| format!("{file}: cannot be read"))?;
-    parse_yaml(&text).map_err(|e| format!("{file}: {}", e.reason))
+/// The parsed root of `<home>/<file>`, or the error when it cannot be read or is not valid YAML.
+fn load(home: &Path, file: &str) -> Result<Value, CliError> {
+    let text = read_text(&home.join(file)).map_err(|source| CliError::Io {
+        path: PathBuf::from(file),
+        source,
+    })?;
+    parse_yaml(&text).map_err(|e| CliError::Message(format!("{file}: {}", e.reason)))
 }
 
 /// A project's effective config and its standards before any phase filter.
@@ -228,7 +232,7 @@ pub fn effective_config(
     home: &Path,
     key: &str,
     warn: &mut dyn FnMut(&str, &str),
-) -> Result<Loaded, String> {
+) -> Result<Loaded, CliError> {
     let own: String = PathBuf::from("projects")
         .join(key)
         .join("config.yaml")
@@ -274,27 +278,20 @@ pub fn load_config_result(
     home: &Path,
     key: &str,
     warn: &mut dyn FnMut(&str, &str),
-) -> Result<Loaded, String> {
+) -> Result<Loaded, CliError> {
     if !is_file(&home.join("config.yaml")) {
-        return Err(format!(
+        return Err(CliError::Message(format!(
             "config.yaml not found in {}; run npx --yes @pixelfactoryio/theway@latest install, then /reload-plugins",
             home.to_string_lossy()
-        ));
+        )));
     }
     effective_config(home, key, warn)
 }
 
 /// `theway config [--project <key>]`: the effective config of the project, as YAML on stdout.
-pub fn cmd_config(over: Option<&str>) -> i32 {
-    let key = match project_key_or_exit(over) {
-        Ok(k) => k,
-        Err(code) => return code,
-    };
-    match load_config_result(&theway_home(), &key, &mut warn_loud) {
-        Err(e) => error(&e),
-        Ok(loaded) => {
-            print(&stringify(&loaded.config.to_value()));
-            0
-        }
-    }
+pub fn cmd_config(env: &Env, over: Option<&str>) -> Result<(), CliError> {
+    let key = project_key(env, over, &mut warning)?;
+    let loaded = load_config_result(&env.home, &key, &mut warn_loud)?;
+    print(&stringify(&loaded.config.to_value()));
+    Ok(())
 }

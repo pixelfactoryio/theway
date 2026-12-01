@@ -11,8 +11,6 @@ use crate::yaml_text::{
     yaml_error_line,
 };
 
-pub use crate::change_names::{CHANGE_FILE, MEMBER};
-
 pub const CHANGE_VERSION: &str = "theway.change/v1beta1";
 
 pub const ROOT_KEYS: [&str; 3] = ["version", "description", "tasks"];
@@ -556,3 +554,6 @@ pub fn edited_change_text(text: &str, edit: &ChangeEdit) -> Result<String, &'sta
     }
     Ok(printed)
 }
+
+#[cfg(test)]
+mod tests;

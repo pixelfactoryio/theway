@@ -4,6 +4,8 @@
 
 use std::io::Write;
 
+use crate::error::CliError;
+
 /// Writes `text` to stdout as given.
 pub fn print(text: &str) {
     let mut out = std::io::stdout().lock();
@@ -17,10 +19,14 @@ fn stderr(text: &str) {
     let _ = err.flush();
 }
 
-/// Writes `theway: <message>` to stderr and returns the exit code 1, so a command can `return error(…)`.
-pub fn error(message: &str) -> i32 {
-    stderr(&format!("theway: {message}\n"));
-    1
+/// Writes the lines of a command's error to stderr.
+pub fn error(e: &CliError) {
+    stderr(
+        &e.lines()
+            .iter()
+            .map(|l| format!("{l}\n"))
+            .collect::<String>(),
+    );
 }
 
 /// Writes `theway: warning: <message>` to stderr.
@@ -37,9 +43,6 @@ pub fn detail(line: &str) {
 pub fn info(message: &str) {
     stderr(&format!("theway: {message}\n"));
 }
-
-/// Receives a warning about `file`.
-pub type Warn<'a> = &'a mut dyn FnMut(&str, &str);
 
 /// Writes a warning line, `theway: warning: <file>: <text>; ignored`.
 pub fn warn_loud(file: &str, text: &str) {

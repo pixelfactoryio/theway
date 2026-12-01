@@ -362,3 +362,6 @@ pub fn workflow_edit_of(body: &Json) -> Option<WorkflowEdit> {
         _ => return None,
     })
 }
+
+#[cfg(test)]
+mod tests;

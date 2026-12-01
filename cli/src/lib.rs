@@ -1,13 +1,17 @@
-//! theway's command line: every command, as a library the binary and the tests call.
+//! theway's command line: every command, run by `run`.
 
 pub mod archive;
+mod assets;
 pub mod authority;
 pub mod change;
 pub mod change_names;
 pub mod change_text;
+mod cli;
 pub mod config;
 pub mod context;
 pub mod dashboard;
+mod error;
+mod ids;
 pub mod init;
 pub mod install;
 pub mod io;
@@ -26,3 +30,5 @@ pub mod validate_id;
 pub mod workflow;
 mod yaml_splice;
 pub mod yaml_text;
+
+pub use cli::run;

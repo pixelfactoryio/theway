@@ -1,10 +1,11 @@
 //! `theway list`: the active and archived changes of the project.
 
 use crate::change::check_read;
-use crate::change_text::CHANGE_FILE;
-use crate::io::theway_home;
-use crate::output::print;
-use crate::project::project_key_or_exit;
+use crate::change_names::CHANGE_FILE;
+use crate::error::CliError;
+use crate::io::Env;
+use crate::output::{print, warning};
+use crate::project::project_key;
 use crate::store::files::file_store;
 use crate::store::{ChangeRef, ChangeStore};
 
@@ -19,15 +20,12 @@ fn pad_end(text: &str, width: usize) -> String {
 }
 
 /// `theway list [--project <key>]`: the active and archived changes of the project.
-pub fn cmd_list(over: Option<&str>) -> i32 {
-    let key = match project_key_or_exit(over) {
-        Ok(k) => k,
-        Err(code) => return code,
-    };
-    let store = file_store(&theway_home());
+pub fn cmd_list(env: &Env, over: Option<&str>) -> Result<(), CliError> {
+    let key = project_key(env, over, &mut warning)?;
+    let store = file_store(&env.home);
     let mut text = format!("theway changes — {key}\n\nActive changes\n\n");
 
-    let active = store.active_ids(&key);
+    let active = store.active_ids(&key)?;
     for name in &active {
         let change = ChangeRef::Active(name.clone());
         let files = store.file_count(&key, &change);
@@ -50,7 +48,7 @@ pub fn cmd_list(over: Option<&str>) -> i32 {
     text += "\n";
 
     let archived: Vec<String> = store
-        .archived(&key)
+        .archived(&key)?
         .into_iter()
         .map(|e| e.reference)
         .collect();
@@ -68,5 +66,5 @@ pub fn cmd_list(over: Option<&str>) -> i32 {
         archived.len()
     );
     print(&text);
-    0
+    Ok(())
 }

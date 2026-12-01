@@ -6,22 +6,18 @@ use std::fs;
 use std::io::IsTerminal;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
-use rust_embed::RustEmbed;
 use serde_json::{Map, Value as Json};
 
+use crate::assets::Plugin;
 use crate::config::opt_in_keys;
+use crate::error::CliError;
 use crate::init::init;
 use crate::io::{
-    HomeSource, PathError, default_home, home_dir, is_dir, is_file, normalize, pointer_path,
-    read_pointer, remove_if_empty, resolve_home, resolve_path, shown, write_atomic,
+    Env, HomeSource, PathError, home_dir, is_dir, is_file, normalize, pointer_path, read_pointer,
+    remove_if_empty, resolve_path, shown, write_atomic,
 };
-use crate::output::{error, info, print, warning};
+use crate::output::{info, print, warning};
 use crate::project::without_verbatim;
-
-/// The plugin's files, `plugin/` of the repository, carried inside the binary.
-#[derive(RustEmbed)]
-#[folder = "../plugin/"]
-pub struct Plugin;
 
 /// The plugin folders install copies into `<claude home>/skills/theway`; `home/` goes to the data home through init.
 const PLUGIN_DIRS: [&str; 3] = [".claude-plugin", "commands", "workflows"];
@@ -62,32 +58,47 @@ fn version() -> &'static str {
     env!("THEWAY_VERSION")
 }
 
+/// The user's home folder, and the default data home under it.
+#[derive(Clone)]
+struct UserHome {
+    dir: PathBuf,
+    default_home: PathBuf,
+}
+
+impl UserHome {
+    fn find() -> Result<UserHome, CliError> {
+        let dir = home_dir()?;
+        let default_home = dir.join(".theway");
+        Ok(UserHome { dir, default_home })
+    }
+}
+
 /// `${CLAUDE_CONFIG_DIR:-~/.claude}`, the variable trimmed.
-fn claude_home() -> PathBuf {
+fn claude_home(user: &UserHome) -> PathBuf {
     let dir = std::env::var_os("CLAUDE_CONFIG_DIR").unwrap_or_default();
     let dir = dir.to_string_lossy();
     let dir = dir.trim();
     if dir.is_empty() {
-        home_dir().join(".claude")
+        user.dir.join(".claude")
     } else {
         PathBuf::from(dir)
     }
 }
 
 /// `${THEWAY_INSTALL_DIR:-~/.local/bin}`: where install writes the theway binary.
-fn install_dir() -> PathBuf {
+fn install_dir(user: &UserHome) -> PathBuf {
     let dir = std::env::var_os("THEWAY_INSTALL_DIR").unwrap_or_default();
     if dir.is_empty() {
-        home_dir().join(".local").join("bin")
+        user.dir.join(".local").join("bin")
     } else {
         resolve_path(Path::new(&dir))
     }
 }
 
 /// `~/.theway` when `home` is the default home, else its absolute path.
-fn shown_home(home: &Path) -> String {
+fn shown_home(home: &Path, user: &UserHome) -> String {
     let home = resolve_path(home);
-    if home == resolve_path(&default_home()) {
+    if home == resolve_path(&user.default_home) {
         "~/.theway".to_string()
     } else {
         shown(&home)
@@ -110,8 +121,8 @@ pub fn rule_path(abs: &str, windows: bool) -> String {
 }
 
 /// `<home>` as a permission-rule root: `~/.theway`, or `rule_path` of a custom home.
-fn rule_root(home: &Path) -> String {
-    let at = shown_home(home);
+fn rule_root(home: &Path, user: &UserHome) -> String {
+    let at = shown_home(home, user);
     if at.starts_with("~/") {
         at
     } else {
@@ -120,25 +131,25 @@ fn rule_root(home: &Path) -> String {
 }
 
 /// The rules that name a data home: reading it.
-fn home_rules(home: &Path) -> Vec<String> {
-    vec![format!("Read({}/**)", rule_root(home))]
+fn home_rules(home: &Path, user: &UserHome) -> Vec<String> {
+    vec![format!("Read({}/**)", rule_root(home, user))]
 }
 
 /// The allow rules for a data home: the CLI on `PATH` and reading the home.
-fn rules(home: &Path) -> Vec<String> {
+fn rules(home: &Path, user: &UserHome) -> Vec<String> {
     let mut all = vec!["Bash(theway:*)".to_string()];
-    all.extend(home_rules(home));
+    all.extend(home_rules(home, user));
     all
 }
 
 /// The home the pointer names, `~/.theway` when there is no pointer: the home of the last install.
-fn recorded_home() -> PathBuf {
-    let pointer = read_pointer();
-    if pointer.is_empty() {
-        default_home()
+fn recorded_home(user: &UserHome) -> Result<PathBuf, CliError> {
+    let pointer = read_pointer()?;
+    Ok(if pointer.is_empty() {
+        user.default_home.clone()
     } else {
         resolve_path(Path::new(&pointer))
-    }
+    })
 }
 
 type Settings = Map<String, Json>;
@@ -458,15 +469,14 @@ fn installed_files(dir: &Path) -> Vec<Installed> {
     ]
 }
 
-/// Writes the pointer to `home` for a custom home, removes it for the default home.
-fn write_pointer(home: &Path, custom: bool) -> Result<(), PathError> {
-    let path = pointer_path();
+/// Writes the pointer at `path` to `home` for a custom home, removes it for the default home.
+fn write_pointer(path: &Path, home: &Path, custom: bool) -> Result<(), PathError> {
     if custom {
-        let dir = dirname(&path);
+        let dir = dirname(path);
         fs::create_dir_all(&dir).map_err(|e| PathError::new(&dir, e))?;
-        fs::write(&path, format!("{}\n", shown(home))).map_err(|e| PathError::new(&path, e))
+        fs::write(path, format!("{}\n", shown(home))).map_err(|e| PathError::new(path, e))
     } else {
-        remove_file_force(&path)
+        remove_file_force(path)
     }
 }
 
@@ -495,27 +505,26 @@ fn on_drive(path: &str) -> bool {
     b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\'
 }
 
-/// Why install must not write rules for `t_home`, `""` when it may: the rules would cover far more than theway's
-/// files.
-fn unsafe_home_reason(t_home: &Path, custom: bool) -> &'static str {
+/// Why install must not write rules for `t_home`: the rules would cover far more than theway's files.
+fn unsafe_home_reason(t_home: &Path, custom: bool, user: &UserHome) -> Result<(), &'static str> {
     let home = resolve_path(t_home);
     let text = shown(&home);
     // Checked before any canonicalize, so a network host is never contacted: Claude Code's rules name only drive
     // paths.
     if WINDOWS && !on_drive(&text) {
-        return "it is not on a drive letter";
+        return Err("it is not on a drive letter");
     }
     let real = identity(&home);
-    let user = identity(&home_dir());
+    let user = identity(&user.dir);
     let below = format!("{}{MAIN_SEPARATOR}", shown(&real));
     if real == user || shown(&user).starts_with(&below) || real.parent().is_none() {
-        return "it is your home folder or one of its parents";
+        return Err("it is your home folder or one of its parents");
     }
     // The default home goes into the rules as the literal ~/.theway, whatever $HOME holds.
     if custom && text.contains(['*', '?', '[', ']', '{', '}', '\n', '\r']) {
-        return "it contains a glob character or a line break";
+        return Err("it contains a glob character or a line break");
     }
-    ""
+    Ok(())
 }
 
 /// True when `dir` is an npm `node_modules/.bin` folder, where npm puts its local and npx shims.
@@ -607,19 +616,19 @@ fn check_path(dir: &Path, installed: &Path) -> (Option<String>, Option<String>) 
 
 /// `value` as an absolute path: `~` and `~/<rest>` (and `~\<rest>` on Windows) under the user's home, an absolute
 /// path resolved; anything else is an error.
-pub fn expand_home(value: &str) -> Result<PathBuf, String> {
+pub fn expand_home(value: &str, user: &Path) -> Result<PathBuf, String> {
     let v = value.trim();
     if v.is_empty() {
         return Err("must not be empty".to_string());
     }
     if v == "~" {
-        return Ok(home_dir());
+        return Ok(user.to_path_buf());
     }
     if let Some(rest) = v
         .strip_prefix("~/")
         .or_else(|| v.strip_prefix("~\\").filter(|_| WINDOWS))
     {
-        return Ok(resolve_path(&home_dir().join(rest)));
+        return Ok(resolve_path(&user.join(rest)));
     }
     if Path::new(v).has_root() {
         return Ok(resolve_path(Path::new(v)));
@@ -663,20 +672,19 @@ fn interactive() -> bool {
 }
 
 /// Asks where to keep the data home; `None` when the user cancels.
-fn ask_home() -> Option<PathBuf> {
+fn ask_home(user: &UserHome) -> Option<PathBuf> {
+    let check = user.clone();
     let answer: String = cliclack::input("Where should theway keep its data?")
         .placeholder("~/.theway")
         .default_input("~/.theway")
-        .validate(|value: &String| -> Result<(), String> {
+        .validate(move |value: &String| -> Result<(), String> {
             if value.trim().is_empty() {
                 return Ok(());
             }
-            let home = expand_home(value)?;
-            let custom = home != resolve_path(&default_home());
-            match unsafe_home_reason(&home, custom) {
-                "" => Ok(()),
-                reason => Err(format!("refusing {}: {reason}", shown(&home))),
-            }
+            let home = expand_home(value, &check.dir)?;
+            let custom = home != resolve_path(&check.default_home);
+            unsafe_home_reason(&home, custom, &check)
+                .map_err(|reason| format!("refusing {}: {reason}", shown(&home)))
         })
         .interact()
         .ok()?;
@@ -686,7 +694,7 @@ fn ask_home() -> Option<PathBuf> {
         answer.as_str()
     };
     // validate accepted it, so it expands.
-    expand_home(value).ok()
+    expand_home(value, &user.dir).ok()
 }
 
 /// Asks which opt-in standards to enable; `None` when the user cancels.
@@ -699,7 +707,13 @@ fn ask_standards() -> Option<Vec<String>> {
 }
 
 /// The folders and files install writes into directly, each of which must be writable before its first write.
-fn install_targets(c_home: &Path, t_home: &Path, dir: &Path, custom: bool) -> Vec<PathBuf> {
+fn install_targets(
+    c_home: &Path,
+    t_home: &Path,
+    dir: &Path,
+    pointer: PathBuf,
+    custom: bool,
+) -> Vec<PathBuf> {
     let mut targets = Vec::new();
     // copy_plugin writes <c_home>/.theway-install-<pid> and moves the previous plugin out to <c_home>/.theway-old-<pid>.
     targets.push(nearest_existing(c_home));
@@ -731,7 +745,6 @@ fn install_targets(c_home: &Path, t_home: &Path, dir: &Path, custom: bool) -> Ve
             targets.push(defaults);
         }
     }
-    let pointer = pointer_path();
     if custom {
         targets.push(nearest_existing(&dirname(&pointer)));
         // write_pointer overwrites the file in place; a dangling link is not checked, since writing through it
@@ -747,7 +760,12 @@ fn install_targets(c_home: &Path, t_home: &Path, dir: &Path, custom: bool) -> Ve
 
 /// The settings with the rules of `t_home` added and the read rules of `previous` dropped; `None` when they hold
 /// exactly those already.
-fn with_rules(settings: &Settings, t_home: &Path, previous: &Path) -> Option<Settings> {
+fn with_rules(
+    settings: &Settings,
+    t_home: &Path,
+    previous: &Path,
+    user: &UserHome,
+) -> Option<Settings> {
     let perms = match settings.get("permissions") {
         Some(Json::Object(p)) => p.clone(),
         _ => Map::new(),
@@ -757,8 +775,8 @@ fn with_rules(settings: &Settings, t_home: &Path, previous: &Path) -> Option<Set
         _ => vec![],
     };
     // The rules of the previous home when the home changed.
-    let current = rules(t_home);
-    let stale: Vec<String> = home_rules(previous)
+    let current = rules(t_home, user);
+    let stale: Vec<String> = home_rules(previous, user)
         .into_iter()
         .filter(|r| !current.contains(r))
         .collect();
@@ -785,100 +803,95 @@ fn with_rules(settings: &Settings, t_home: &Path, previous: &Path) -> Option<Set
     Some(settings)
 }
 
-/// The data home install writes to, or the exit code once its error is printed.
-fn chosen_home(home: Option<&str>) -> Result<PathBuf, i32> {
+/// The data home install writes to, or the error that stops it.
+fn chosen_home(env: &Env, home: Option<&str>, user: &UserHome) -> Result<PathBuf, CliError> {
     if let Some(value) = home {
-        let expanded = expand_home(value).map_err(|e| {
-            error(&format!(
+        let expanded = expand_home(value, &user.dir).map_err(|e| {
+            CliError::Refused(format!(
                 "invalid --home '{value}': {e}; nothing was changed"
             ))
         })?;
-        let env = std::env::var_os("THEWAY_HOME").unwrap_or_default();
-        if !env.is_empty() && resolve_path(Path::new(&env)) != expanded {
-            return Err(error(&format!(
+        let theway_home = std::env::var_os("THEWAY_HOME").unwrap_or_default();
+        if !theway_home.is_empty() && resolve_path(Path::new(&theway_home)) != expanded {
+            return Err(CliError::Refused(format!(
                 "--home {} and THEWAY_HOME {} differ; unset THEWAY_HOME or drop --home; nothing was changed",
                 shown(&expanded),
-                shown(&resolve_path(Path::new(&env)))
+                shown(&resolve_path(Path::new(&theway_home)))
             )));
         }
         return Ok(expanded);
     }
     // THEWAY_HOME, else the pointer: an install run without THEWAY_HOME (as a reinstall usually is) keeps the
     // recorded home.
-    let (found, source) = resolve_home();
     let never_installed =
-        source == HomeSource::Default && !default_home().join("config.yaml").exists();
+        env.source == HomeSource::Default && !user.default_home.join("config.yaml").exists();
     if never_installed && interactive() {
-        return ask_home().ok_or_else(|| error(CANCELLED));
+        return ask_home(user).ok_or_else(|| CliError::Refused(CANCELLED.to_string()));
     }
-    Ok(found)
+    Ok(env.home.clone())
 }
 
 /// `theway install [--home <path>] [--standards <keys>]`: installs the plugin, the data home, the rules and this
 /// binary.
-pub fn cmd_install(home: Option<&str>, standards: Option<&str>) -> i32 {
+pub fn cmd_install(env: &Env, home: Option<&str>, standards: Option<&str>) -> Result<(), CliError> {
     let mut enabled: Vec<String> = vec![];
     if let Some(value) = standards {
-        match parse_standards(value) {
-            Ok(keys) => enabled = keys,
-            Err(e) => return error(&e),
-        }
+        enabled = parse_standards(value).map_err(CliError::Message)?;
     }
 
-    let c_home = claude_home();
-    let t_home = match chosen_home(home) {
-        Ok(h) => h,
-        Err(code) => return code,
-    };
-    let previous = recorded_home();
-    let custom = t_home != resolve_path(&default_home());
-    let dir = install_dir();
+    let user = UserHome::find()?;
+    let c_home = claude_home(&user);
+    let t_home = chosen_home(env, home, &user)?;
+    let previous = recorded_home(&user)?;
+    let custom = t_home != resolve_path(&user.default_home);
+    let dir = install_dir(&user);
     let dest = dir.join(BINARY_NAME);
     let settings_path = c_home.join("settings.json");
+    let pointer = pointer_path()?;
 
-    let unsafe_reason = unsafe_home_reason(&t_home, custom);
-    if !unsafe_reason.is_empty() {
-        return error(&format!(
-            "refusing data home {}: {unsafe_reason}; set THEWAY_HOME or --home to a dedicated folder",
+    if let Err(reason) = unsafe_home_reason(&t_home, custom, &user) {
+        return Err(CliError::Refused(format!(
+            "refusing data home {}: {reason}; set THEWAY_HOME or --home to a dedicated folder",
             shown(&resolve_path(&t_home))
-        ));
+        )));
     }
 
-    let target = match settings_target(&settings_path) {
-        Ok(t) => t,
-        Err(e) => return error(&cannot_write(&settings_path, &e)),
-    };
+    let target = settings_target(&settings_path)
+        .map_err(|e| CliError::Refused(cannot_write(&settings_path, &e)))?;
     let settings = match read_settings(&target) {
         SettingsRead::Settings(s) => s,
-        read => return error(&refuse_settings(&settings_path, &read)),
+        read => return Err(CliError::Refused(refuse_settings(&settings_path, &read))),
     };
 
     // Never replace another program that happens to be called theway: uninstall would not remove it either.
     if occupied(&dest) && !is_theway_file(&dest) {
-        return error(&format!(
+        return Err(CliError::Refused(format!(
             "{} exists and is not a theway binary; nothing was changed. Remove it, or set THEWAY_INSTALL_DIR to another folder",
             shown(&dest)
-        ));
+        )));
     }
 
     let config = resolve_path(&t_home).join("config.yaml");
     let first_install = !config.exists();
     if standards.is_some() && !first_install {
-        return error(&format!(
+        return Err(CliError::Refused(format!(
             "--standards applies only to a first install; {} exists, so set standards.<key>.enabled there instead; nothing was changed",
             shown(&config)
-        ));
+        )));
     }
     let asked = first_install && standards.is_none() && interactive();
     if asked {
-        match ask_standards() {
-            Some(chosen) => enabled = chosen,
-            None => return error(CANCELLED),
-        }
+        enabled = ask_standards().ok_or_else(|| CliError::Refused(CANCELLED.to_string()))?;
     }
 
-    if let Some((path, reason)) = write_check(&install_targets(&c_home, &t_home, &dir, custom)) {
-        return error(&cannot_write(&path, &reason));
+    if let Some((path, reason)) = write_check(&install_targets(
+        &c_home,
+        &t_home,
+        &dir,
+        pointer.clone(),
+        custom,
+    )) {
+        return Err(CliError::Refused(cannot_write(&path, &reason)));
     }
 
     // No rollback: a failure from here on names what was already written.
@@ -897,7 +910,7 @@ pub fn cmd_install(home: Option<&str>, standards: Option<&str>) -> i32 {
         };
         format!("install stopped: {message}; {done}{kept}")
     };
-    let steps = (|| -> Result<Result<PathBuf, i32>, PathError> {
+    let steps = (|| -> Result<Result<PathBuf, CliError>, PathError> {
         let plugin = copy_plugin(&c_home, &mut written)?;
         // The running binary is already in place: writing it over itself would fail on Windows.
         if running().is_none_or(|r| r != identity(&dest)) {
@@ -917,11 +930,10 @@ pub fn cmd_install(home: Option<&str>, standards: Option<&str>) -> i32 {
         let initialized = init(&t_home, &enabled);
         print(&initialized.lines.concat());
         if let Some(e) = initialized.error {
-            error(&e);
-            return Ok(Err(error(&stopped(
-                "the data home could not be written",
-                &written,
-            ))));
+            return Ok(Err(CliError::Lines {
+                errors: vec![e, stopped("the data home could not be written", &written)],
+                details: Vec::new(),
+            }));
         }
         written.push(format!("the data home {}", shown(&t_home)));
         if first_install && standards.is_none() && !asked {
@@ -931,24 +943,24 @@ pub fn cmd_install(home: Option<&str>, standards: Option<&str>) -> i32 {
                 shown(&config)
             ));
         }
-        let pointer = pointer_path();
         let had_pointer = occupied(&pointer);
-        write_pointer(&t_home, custom)?;
+        write_pointer(&pointer, &t_home, custom)?;
         if custom {
             written.push(format!("the home pointer {}", shown(&pointer)));
         } else if had_pointer {
             written.push(format!("removed the home pointer {}", shown(&pointer)));
         }
-        if let Some(updated) = with_rules(&settings, &t_home, &previous) {
+        if let Some(updated) = with_rules(&settings, &t_home, &previous, &user) {
             // The last write: it gets no label.
             write_settings(&target, &updated)?;
         }
         Ok(Ok(plugin))
     })();
     let plugin = match steps {
-        Ok(Ok(plugin)) => plugin,
-        Ok(Err(code)) => return code,
-        Err(e) => return error(&stopped(&e.to_string(), &written)),
+        Ok(result) => result?,
+        Err(e) => {
+            return Err(CliError::Message(stopped(&e.to_string(), &written)));
+        }
     };
 
     let (hint, warned) = check_path(&dir, &dest);
@@ -965,16 +977,21 @@ pub fn cmd_install(home: Option<&str>, standards: Option<&str>) -> i32 {
         shown(&dest),
         shown(&t_home)
     ));
-    0
+    Ok(())
 }
 
 /// `theway uninstall`: removes the plugin, the binary, the pointer and the rules, and keeps the data home.
-pub fn cmd_uninstall() -> i32 {
-    let c_home = claude_home();
-    let t_home = resolve_home().0;
+pub fn cmd_uninstall(env: &Env) -> Result<(), CliError> {
+    let user = UserHome::find()?;
+    let c_home = claude_home(&user);
+    let t_home = env.home.clone();
     // Every home theway may have rules for: the resolved one, the one the pointer names, and ~/.theway.
     let mut homes: Vec<PathBuf> = vec![];
-    for h in [t_home.clone(), recorded_home(), default_home()] {
+    for h in [
+        t_home.clone(),
+        recorded_home(&user)?,
+        user.default_home.clone(),
+    ] {
         if !homes.contains(&h) {
             homes.push(h);
         }
@@ -982,22 +999,20 @@ pub fn cmd_uninstall() -> i32 {
     let settings_path = c_home.join("settings.json");
     let mut settings_file = settings_path.clone();
     if occupied(&settings_path) {
-        match settings_target(&settings_path) {
-            Ok(t) => settings_file = t,
-            Err(e) => return error(&cannot_write(&settings_path, &e)),
-        }
+        settings_file = settings_target(&settings_path)
+            .map_err(|e| CliError::Refused(cannot_write(&settings_path, &e)))?;
     }
     let mut settings: Option<Settings> = None;
     if settings_path.exists() {
         match read_settings(&settings_file) {
             SettingsRead::Settings(s) => settings = Some(s),
-            read => return error(&refuse_settings(&settings_path, &read)),
+            read => return Err(CliError::Refused(refuse_settings(&settings_path, &read))),
         }
     }
 
     let plugin = c_home.join("skills").join("theway");
     let had_plugin = occupied(&plugin);
-    let dir = install_dir();
+    let dir = install_dir(&user);
     // Windows does not delete a running exe: uninstall run from the installed copy keeps it.
     let exe = dir.join(BINARY_NAME);
     let kept_exe = WINDOWS && running().is_some_and(|r| r == identity(&exe));
@@ -1006,7 +1021,7 @@ pub fn cmd_uninstall() -> i32 {
         .into_iter()
         .filter(|f| !(kept_exe && f.path == exe) && is_theway_file(&f.path))
         .collect();
-    let pointer = pointer_path();
+    let pointer = pointer_path()?;
     let had_pointer = occupied(&pointer);
     let mut targets: Vec<PathBuf> = vec![];
     if had_plugin {
@@ -1020,7 +1035,7 @@ pub fn cmd_uninstall() -> i32 {
         targets.push(dirname(&pointer));
     }
     if let Some((path, reason)) = write_check(&targets) {
-        return error(&cannot_write(&path, &reason));
+        return Err(CliError::Refused(cannot_write(&path, &reason)));
     }
 
     // No rollback: a failure from here on names what was already removed.
@@ -1048,7 +1063,7 @@ pub fn cmd_uninstall() -> i32 {
             _ => None,
         };
         if let (Some(mut s), Some(allow)) = (settings, allow) {
-            let drop: Vec<String> = homes.iter().flat_map(|h| rules(h)).collect();
+            let drop: Vec<String> = homes.iter().flat_map(|h| rules(h, &user)).collect();
             let kept: Vec<Json> = allow
                 .iter()
                 .filter(|r| !matches!(r, Json::String(t) if drop.contains(t)))
@@ -1070,7 +1085,7 @@ pub fn cmd_uninstall() -> i32 {
         } else {
             format!("already removed: {}", gone.join(", "))
         };
-        return error(&format!("uninstall stopped: {e}; {done}"));
+        return Err(CliError::Message(format!("uninstall stopped: {e}; {done}")));
     }
 
     let bin: String = removed
@@ -1088,5 +1103,8 @@ pub fn cmd_uninstall() -> i32 {
             shown(&exe)
         ));
     }
-    0
+    Ok(())
 }
+
+#[cfg(test)]
+mod tests;

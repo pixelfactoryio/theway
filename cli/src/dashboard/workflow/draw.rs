@@ -398,3 +398,6 @@ pub fn draw_workflow(
         "inputFields": input_fields,
     }))
 }
+
+#[cfg(test)]
+mod tests;

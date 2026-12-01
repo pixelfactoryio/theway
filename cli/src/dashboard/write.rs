@@ -286,7 +286,12 @@ pub fn write_change_file(
     if !known_project(ctx, key) {
         return unknown_project();
     }
-    if !store.active_ids(key).iter().any(|a| a == id) {
+    if !store
+        .active_ids(key)
+        .unwrap_or_default()
+        .iter()
+        .any(|a| a == id)
+    {
         return Answer::error(404, "unknown change");
     }
     let change = ChangeRef::Active(id.to_string());

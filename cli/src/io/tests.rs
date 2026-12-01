@@ -1,9 +1,9 @@
-//! The ports of the `io` unit tests of `test/core.test.ts`.
-
 use std::fs;
 use std::path::Path;
 
-use theway::io::{remove_if_empty, temp_path, write_atomic};
+use std::path::PathBuf;
+
+use crate::io::{home_from, remove_if_empty, temp_path, write_atomic};
 
 fn home() -> tempfile::TempDir {
     tempfile::Builder::new()
@@ -83,4 +83,18 @@ fn write_atomic_throws_and_leaves_no_temp_file_when_the_rename_fails() {
     assert!(write_atomic(&target, b"x", None).is_err());
     assert!(!temp_path(&target).exists());
     assert!(fs::metadata(&target).expect("stat").is_dir());
+}
+
+#[test]
+fn home_from_refuses_no_home_and_an_empty_one_and_returns_any_other() {
+    for missing in [None, Some(PathBuf::new())] {
+        assert_eq!(
+            home_from(missing).map_err(|e| e.to_string()),
+            Err("cannot find your home folder; set HOME".to_string())
+        );
+    }
+    assert_eq!(
+        home_from(Some(PathBuf::from("/home/me"))).map_err(|e| e.to_string()),
+        Ok(PathBuf::from("/home/me"))
+    );
 }

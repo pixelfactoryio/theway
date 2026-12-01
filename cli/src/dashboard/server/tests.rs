@@ -9,8 +9,8 @@ use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-use theway::dashboard::server::{HandlerError, Log, app};
-use theway::dashboard::write::line_counts;
+use crate::dashboard::server::{HandlerError, Log, app};
+use crate::dashboard::write::line_counts;
 
 const TOKEN: &str = "abababababababababababababababababababababababababababababababab";
 

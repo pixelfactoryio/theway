@@ -1,10 +1,10 @@
 //! The ports of `workflowEditOf` (`test/dashboard-workflow-routes.test.ts`) and of `lineOfPath`
 //! (`test/dashboard-files.test.ts`).
 
+use crate::dashboard::files::line_of_path;
+use crate::dashboard::view::{PromptKey, WorkflowEdit, workflow_edit_of};
+use crate::text::path_segments;
 use serde_json::json;
-use theway::dashboard::files::line_of_path;
-use theway::dashboard::view::{PromptKey, WorkflowEdit, workflow_edit_of};
-use theway::text::path_segments;
 
 #[test]
 fn workflow_edit_of_keeps_an_edit_s_own_fields_only_and_reads_a_prompt_as_its_name_and_project() {

@@ -15,7 +15,7 @@ path = "src/main.rs"
 
 [dependencies]
 axum = { version = "=0.8.9", default-features = false, features = ["http1", "tokio"] }
-clap = { version = "=4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions"] }
+clap = { version = "=4.6.10", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions", "derive"] }
 cliclack = "=0.5.7"
 constant_time_eq = "=0.6.2"
 getrandom = "=0.4.3"

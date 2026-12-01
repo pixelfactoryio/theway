@@ -1,11 +1,12 @@
 //! `theway archive`: moves a change to `changes/archive/<date>-<change-id>`.
 
 use crate::change::{check_read, issue_lines};
-use crate::change_text::CHANGE_FILE;
-use crate::io::{shown, theway_home};
-use crate::output::{detail, error, print, warning};
-use crate::path::invalid_change_id;
-use crate::project::project_key_or_exit;
+use crate::change_names::CHANGE_FILE;
+use crate::error::CliError;
+use crate::ids::check_change_id;
+use crate::io::{Env, shown};
+use crate::output::{detail, print, warning};
+use crate::project::project_key;
 use crate::store::files::file_store;
 use crate::store::{ChangeRef, ChangeStore, StoreCode};
 
@@ -16,25 +17,25 @@ fn local_date() -> String {
 
 /// `theway archive <change-id> [--project <key>] [--force]`: moves a change to
 /// `changes/archive/<date>-<change-id>`.
-pub fn cmd_archive(change_id: &str, over: Option<&str>, force: bool) -> i32 {
-    let key = match project_key_or_exit(over) {
-        Ok(k) => k,
-        Err(code) => return code,
-    };
-    if let Some(invalid) = invalid_change_id(change_id) {
-        return error(&invalid);
-    }
-    let store = file_store(&theway_home());
+pub fn cmd_archive(
+    env: &Env,
+    change_id: &str,
+    over: Option<&str>,
+    force: bool,
+) -> Result<(), CliError> {
+    let key = project_key(env, over, &mut warning)?;
+    check_change_id(change_id)?;
+    let store = file_store(&env.home);
     let change = ChangeRef::Active(change_id.to_string());
     let date = local_date();
-    let target = ChangeRef::Archived(store.archive_ref(&key, change_id, &date));
+    let target = ChangeRef::Archived(store.archive_ref(change_id, &date));
     let dir = |c: &ChangeRef| store.dir_of(&key, c).map(|d| shown(&d)).unwrap_or_default();
-    let taken = || format!("{} already exists — not archiving.", dir(&target));
+    let taken = || CliError::Refused(format!("{} already exists — not archiving.", dir(&target)));
     if !store.exists(&key, &change) {
-        return error(&format!("{} not found", dir(&change)));
+        return Err(CliError::Message(format!("{} not found", dir(&change))));
     }
     if store.exists(&key, &target) {
-        return error(&taken());
+        return Err(taken());
     }
 
     match check_read(store.read_file(&key, &change, CHANGE_FILE).as_ref()) {
@@ -42,14 +43,14 @@ pub fn cmd_archive(change_id: &str, over: Option<&str>, force: bool) -> i32 {
             if force {
                 warning("archiving with an invalid change.yaml (--force)");
             } else {
-                error(&format!(
-                    "{change_id} has an invalid change.yaml — not archiving."
-                ));
-                for line in issue_lines(change_id, &issues) {
-                    detail(&line);
-                }
-                detail("Fix it, or re-run with --force.");
-                return 1;
+                let mut details = issue_lines(change_id, &issues);
+                details.push("Fix it, or re-run with --force.".to_string());
+                return Err(CliError::Lines {
+                    errors: vec![format!(
+                        "{change_id} has an invalid change.yaml — not archiving."
+                    )],
+                    details,
+                });
             }
         }
         Ok(c) => {
@@ -73,12 +74,14 @@ pub fn cmd_archive(change_id: &str, over: Option<&str>, force: bool) -> i32 {
                         detail(line);
                     }
                 } else {
-                    error(&format!("{change_id} has open tasks — not archiving."));
-                    for line in &open {
-                        detail(line);
-                    }
-                    detail("Tick them with theway task done, or re-run with --force.");
-                    return 1;
+                    let mut details = open;
+                    details.push(
+                        "Tick them with theway task done, or re-run with --force.".to_string(),
+                    );
+                    return Err(CliError::Lines {
+                        errors: vec![format!("{change_id} has open tasks — not archiving.")],
+                        details,
+                    });
                 }
             }
         }
@@ -90,9 +93,9 @@ pub fn cmd_archive(change_id: &str, over: Option<&str>, force: bool) -> i32 {
                 "Archived: {}\n",
                 dir(&ChangeRef::Archived(reference))
             ));
-            0
+            Ok(())
         }
-        Err(e) if e.code() == Some(StoreCode::Exists) => error(&taken()),
-        Err(e) => error(&format!("cannot move: {e}")),
+        Err(e) if e.code() == Some(StoreCode::Exists) => Err(taken()),
+        Err(e) => Err(CliError::Message(format!("cannot move: {e}"))),
     }
 }

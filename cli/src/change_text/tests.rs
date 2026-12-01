@@ -1,10 +1,10 @@
 //! The port of `test/change-text.test.ts`.
 
-use theway::change_text::{
+use crate::change_text::{
     ActiveStatus, Change, ChangeEdit, ChangeTask, change_status, change_text_errors,
     check_change_text, edited_change_text, refusal,
 };
-use theway::yaml_text::{Value, parse_yaml};
+use crate::yaml_text::{Value, parse_yaml};
 
 const V: &str = "version: theway.change/v1beta1\n";
 const D: &str = "description: Do it\n";

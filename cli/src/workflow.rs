@@ -2,24 +2,31 @@
 
 use std::path::Path;
 
-use crate::io::{invalid_name, theway_home};
+use crate::error::CliError;
+use crate::io::{Env, check_name};
 use crate::language::{Scope, list_workflow_files, resolve_workflow_file, v1_line};
-use crate::output::{error, print, warn_loud};
-use crate::project::project_key_or_exit;
+use crate::output::{print, warn_loud, warning};
+use crate::project::project_key;
 use crate::text::escaped;
 
 /// The `--input <name>=<value>` options in order, or the line that refuses one: a value without `=`, an empty name,
 /// or a name given twice.
-fn parse_inputs(given: &[String]) -> Result<Vec<(String, String)>, String> {
+fn parse_inputs(given: &[String]) -> Result<Vec<(String, String)>, CliError> {
     let mut out: Vec<(String, String)> = Vec::new();
     for raw in given {
         let at = raw.find('=').unwrap_or(0);
         if at == 0 {
-            return Err(format!("--input {}: must be <name>=<value>", escaped(raw)));
+            return Err(CliError::Message(format!(
+                "--input {}: must be <name>=<value>",
+                escaped(raw)
+            )));
         }
         let name = &raw[..at];
         if out.iter().any(|(n, _)| n == name) {
-            return Err(format!("--input {}: given twice", escaped(name)));
+            return Err(CliError::Message(format!(
+                "--input {}: given twice",
+                escaped(name)
+            )));
         }
         out.push((name.to_string(), raw[at + 1..].to_string()));
     }
@@ -80,53 +87,33 @@ fn default_name(home: &Path, key: &str) -> Result<String, Vec<String>> {
 /// `theway.workflow/v1beta1` workflow, checked and resolved, as JSON; the one that sets `default: true` when no name
 /// is given. `--compact` prints it without its prompt text.
 pub fn cmd_workflow(
+    env: &Env,
     wanted: Option<&str>,
     over: Option<&str>,
     given: &[String],
     compact: bool,
-) -> i32 {
-    let key = match project_key_or_exit(over) {
-        Ok(k) => k,
-        Err(code) => return code,
-    };
-    if let Some(invalid) = invalid_name("workflow", wanted) {
-        return error(&invalid);
-    }
-    let home = theway_home();
-    let inputs = match parse_inputs(given) {
-        Ok(i) => i,
-        Err(e) => return error(&e),
+) -> Result<(), CliError> {
+    let key = project_key(env, over, &mut warning)?;
+    check_name("workflow", wanted)?;
+    let home = &env.home;
+    let inputs = parse_inputs(given)?;
+    let lines = |errors: Vec<String>| CliError::Lines {
+        errors,
+        details: Vec::new(),
     };
     let name = match wanted {
         Some(n) => n.to_string(),
-        None => match default_name(&home, &key) {
-            Ok(n) => n,
-            Err(lines) => {
-                for line in lines {
-                    error(&line);
-                }
-                return 1;
-            }
-        },
+        None => default_name(home, &key).map_err(lines)?,
     };
-    match resolve_workflow_file(&home, Some(&key), &name, &inputs, None) {
-        Err(lines) => {
-            for line in lines {
-                error(&line);
-            }
-            1
-        }
-        Ok(doc) => {
-            let json = if compact {
-                doc.compact_json()
-            } else {
-                doc.to_json()
-            };
-            print(&format!(
-                "{}\n",
-                serde_json::to_string_pretty(&json).unwrap_or_default()
-            ));
-            0
-        }
-    }
+    let doc = resolve_workflow_file(home, Some(&key), &name, &inputs, None).map_err(lines)?;
+    let json = if compact {
+        doc.compact_json()
+    } else {
+        doc.to_json()
+    };
+    print(&format!(
+        "{}\n",
+        serde_json::to_string_pretty(&json).unwrap_or_default()
+    ));
+    Ok(())
 }

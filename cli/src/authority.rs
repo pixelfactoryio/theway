@@ -2,14 +2,15 @@
 
 use std::path::Path;
 
-use crate::init::read_manifest;
-use crate::io::{read_text, shown, theway_home};
-use crate::output::{error, print};
+use crate::assets::read_manifest;
+use crate::error::CliError;
+use crate::io::{Env, read_text, shown};
+use crate::output::print;
 
 /// The text of a file without its trailing blank lines, ending with one newline; `None` when it cannot be read or
 /// holds only white space.
 fn whole_text(path: &Path) -> Option<String> {
-    let text = read_text(path)?;
+    let text = read_text(path).ok()?;
     if text.trim().is_empty() {
         return None;
     }
@@ -22,10 +23,9 @@ fn whole_text(path: &Path) -> Option<String> {
 
 /// `theway authority`: `standards/authority.md` when `.shipped.json` lists it (else it is the user's own standard),
 /// then the shipped `standards/authority.default.md`; an empty file counts as missing.
-pub fn cmd_authority() -> i32 {
-    let home = theway_home();
-    let dir = home.join("standards");
-    let listed = read_manifest(&home).is_some_and(|m| m.contains_key("standards/authority.md"));
+pub fn cmd_authority(env: &Env) -> Result<(), CliError> {
+    let dir = env.home.join("standards");
+    let listed = read_manifest(&env.home).is_some_and(|m| m.contains_key("standards/authority.md"));
     let path = dir.join(if listed {
         "authority.md"
     } else {
@@ -33,14 +33,12 @@ pub fn cmd_authority() -> i32 {
     });
     let text = if listed { whole_text(&path) } else { None }
         .or_else(|| whole_text(&dir.join("authority.default.md")));
-    match text {
-        None => error(&format!(
+    let text = text.ok_or_else(|| {
+        CliError::Message(format!(
             "no {}; run npx --yes @pixelfactoryio/theway@latest install, then /reload-plugins",
             shown(&path)
-        )),
-        Some(t) => {
-            print(&t);
-            0
-        }
-    }
+        ))
+    })?;
+    print(&text);
+    Ok(())
 }

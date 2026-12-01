@@ -1,24 +1,25 @@
-//! The data home, paths as Node's `path` module builds them, and the file operations the commands share.
+//! The data home and the environment a command runs in, path helpers, and the file operations the commands share.
 
 use std::collections::HashMap;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs;
-use std::io::Write;
+use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
-use crate::language_schema::is_name;
+use crate::error::CliError;
+use crate::ids::is_name;
 use crate::text::escaped;
 
 /// An I/O error with the path it happened on, printed as `<path>: <error>`.
 #[derive(Debug)]
 pub struct PathError {
     pub path: PathBuf,
-    pub error: std::io::Error,
+    pub error: io::Error,
 }
 
 impl PathError {
-    pub fn new(path: &Path, error: std::io::Error) -> Self {
+    pub fn new(path: &Path, error: io::Error) -> Self {
         Self {
             path: path.to_path_buf(),
             error,
@@ -39,8 +40,8 @@ pub fn shown(path: &Path) -> String {
     path.to_string_lossy().into_owned()
 }
 
-/// `path` with its `.` and `..` segments resolved lexically and its repeated and trailing separators removed, as
-/// Node's `path.normalize` gives it.
+/// `path` with its `.` and `..` segments resolved lexically and its repeated and trailing separators removed; `.` for
+/// an empty result. A `..` above the root stays at the root.
 pub fn normalize(path: &Path) -> PathBuf {
     let mut parts: Vec<Component<'_>> = Vec::new();
     for c in path.components() {
@@ -66,12 +67,8 @@ pub fn normalize(path: &Path) -> PathBuf {
     out
 }
 
-/// The current directory, or the line that says it cannot be read.
-pub fn current_dir() -> Result<PathBuf, String> {
-    std::env::current_dir().map_err(|e| format!("cannot read the current directory: {e}"))
-}
-
-/// `path` made absolute against the current directory and normalized, as Node's `path.resolve` gives it.
+/// `path` made absolute against the current directory and normalized; normalized only when the current directory
+/// cannot be read.
 pub fn resolve_path(path: &Path) -> PathBuf {
     if path.is_absolute() {
         return normalize(path);
@@ -82,32 +79,44 @@ pub fn resolve_path(path: &Path) -> PathBuf {
     }
 }
 
-/// The user's home folder: `HOME` on Unix, `USERPROFILE` on Windows, else the system's record.
-pub fn home_dir() -> PathBuf {
-    std::env::home_dir().unwrap_or_default()
+/// The user's home folder from what the system gives (`HOME` on Unix, `USERPROFILE` on Windows, else its record):
+/// none and an empty path are both missing, since an empty one would put every folder under it in the current
+/// directory.
+pub fn home_from(home: Option<PathBuf>) -> Result<PathBuf, CliError> {
+    match home {
+        Some(h) if !h.as_os_str().is_empty() => Ok(h),
+        _ => Err(CliError::Message(
+            "cannot find your home folder; set HOME".to_string(),
+        )),
+    }
+}
+
+/// The user's home folder (see `home_from`).
+pub fn home_dir() -> Result<PathBuf, CliError> {
+    home_from(std::env::home_dir())
 }
 
 /// `~/.theway`, the data home when neither `THEWAY_HOME` nor the pointer names one.
-pub fn default_home() -> PathBuf {
-    home_dir().join(".theway")
+pub fn default_home() -> Result<PathBuf, CliError> {
+    Ok(home_dir()?.join(".theway"))
 }
 
 /// `${XDG_CONFIG_HOME:-~/.config}/theway/home`: the data home recorded at install for a custom `THEWAY_HOME`.
-pub fn pointer_path() -> PathBuf {
+pub fn pointer_path() -> Result<PathBuf, CliError> {
     let xdg = std::env::var_os("XDG_CONFIG_HOME").unwrap_or_default();
     let base = if xdg.is_empty() {
-        home_dir().join(".config")
+        home_dir()?.join(".config")
     } else {
         PathBuf::from(xdg)
     };
-    normalize(&base.join("theway").join("home"))
+    Ok(normalize(&base.join("theway").join("home")))
 }
 
 /// The trimmed contents of the pointer file, `""` when it is absent, unreadable or empty.
-pub fn read_pointer() -> String {
-    read_text(&pointer_path())
+pub fn read_pointer() -> Result<String, CliError> {
+    Ok(read_text(&pointer_path()?)
         .map(|t| t.trim().to_string())
-        .unwrap_or_default()
+        .unwrap_or_default())
 }
 
 /// Where the data home came from: `THEWAY_HOME`, the pointer file, or the default `~/.theway`.
@@ -129,21 +138,56 @@ impl HomeSource {
 }
 
 /// The data home and its source: a non-empty `THEWAY_HOME`, else a non-empty pointer, else `~/.theway`.
-pub fn resolve_home() -> (PathBuf, HomeSource) {
+fn theway_home() -> Result<(PathBuf, HomeSource), CliError> {
     let env = std::env::var_os("THEWAY_HOME").unwrap_or_default();
     if !env.is_empty() {
-        return (resolve_path(Path::new(&env)), HomeSource::Env);
+        return Ok((resolve_path(Path::new(&env)), HomeSource::Env));
     }
-    let pointer = read_pointer();
+    let pointer = read_pointer()?;
     if !pointer.is_empty() {
-        return (resolve_path(Path::new(&pointer)), HomeSource::Pointer);
+        return Ok((resolve_path(Path::new(&pointer)), HomeSource::Pointer));
     }
-    (default_home(), HomeSource::Default)
+    Ok((default_home()?, HomeSource::Default))
 }
 
-/// The resolved data home (see `resolve_home`).
-pub fn theway_home() -> PathBuf {
-    resolve_home().0
+/// What the commands that read the data home or the current directory run in, resolved once.
+#[derive(Debug)]
+pub struct Env {
+    /// The data home.
+    pub home: PathBuf,
+    /// Where `home` came from.
+    pub source: HomeSource,
+    cwd: io::Result<PathBuf>,
+}
+
+impl Env {
+    /// The data home and the current directory; the error when the data home cannot be found. A current directory
+    /// that cannot be read is an error only for the commands that read it (`cwd`).
+    pub fn resolve() -> Result<Env, CliError> {
+        let cwd = std::env::current_dir();
+        let (home, source) = theway_home()?;
+        Ok(Env { home, source, cwd })
+    }
+
+    /// An environment with `home` as the data home and `cwd` as the current directory.
+    #[cfg(test)]
+    pub fn at(home: &Path, cwd: &Path) -> Env {
+        Env {
+            home: home.to_path_buf(),
+            source: HomeSource::Env,
+            cwd: Ok(cwd.to_path_buf()),
+        }
+    }
+
+    /// The current directory, or the error that says it cannot be read.
+    pub fn cwd(&self) -> Result<&Path, CliError> {
+        match &self.cwd {
+            Ok(cwd) => Ok(cwd),
+            Err(e) => Err(CliError::Message(format!(
+                "cannot read the current directory: {e}"
+            ))),
+        }
+    }
 }
 
 pub fn is_dir(path: &Path) -> bool {
@@ -159,20 +203,25 @@ pub fn read_bytes(path: &Path) -> Option<Vec<u8>> {
     fs::read(path).ok()
 }
 
-/// The text of a file, decoded as UTF-8 with invalid bytes replaced; `None` when it cannot be read.
-pub fn read_text(path: &Path) -> Option<String> {
-    read_bytes(path).map(|b| String::from_utf8_lossy(&b).into_owned())
+/// The text of a file, decoded as UTF-8 with invalid bytes replaced.
+pub fn read_text(path: &Path) -> io::Result<String> {
+    fs::read(path).map(|b| String::from_utf8_lossy(&b).into_owned())
 }
 
-/// The names of the entries of a folder, `None` when it cannot be read.
-pub fn read_names(dir: &Path) -> Option<Vec<String>> {
-    let entries = fs::read_dir(dir).ok()?;
-    Some(
-        entries
-            .filter_map(Result::ok)
-            .map(|e| e.file_name().to_string_lossy().into_owned())
-            .collect(),
-    )
+/// The names of the entries of a folder.
+pub fn read_names(dir: &Path) -> io::Result<Vec<String>> {
+    Ok(fs::read_dir(dir)?
+        .filter_map(Result::ok)
+        .map(|e| e.file_name().to_string_lossy().into_owned())
+        .collect())
+}
+
+/// The names of a folder's entries, none when it does not exist; the error when it cannot be read.
+pub fn names_or_none(dir: &Path) -> io::Result<Vec<String>> {
+    match read_names(dir) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        other => other,
+    }
 }
 
 /// Candidate file texts the resolver reads before the disk, keyed by absolute path: `Some` is the file's text, `None`
@@ -187,10 +236,13 @@ pub fn is_file_in(path: &Path, overlay: Option<&Overlay>) -> bool {
     is_file(path)
 }
 
-/// The text of `path`: the overlay's when it holds the path, else the disk's; `None` when it cannot be read.
-pub fn read_text_in(path: &Path, overlay: Option<&Overlay>) -> Option<String> {
+/// The text of `path`: the overlay's when it holds the path (a file it holds as absent is not found), else the
+/// disk's.
+pub fn read_text_in(path: &Path, overlay: Option<&Overlay>) -> io::Result<String> {
     if let Some(value) = overlay.and_then(|o| o.get(path)) {
-        return value.clone();
+        return value
+            .clone()
+            .ok_or_else(|| io::Error::from(io::ErrorKind::NotFound));
     }
     read_text(path)
 }
@@ -255,7 +307,7 @@ fn sync_dir(dir: &Path) {
 /// Removes `dir` when it is an empty folder, never following a symlink; true when it is gone. False when it is a
 /// file, a symlink, not empty or unreadable.
 pub fn remove_if_empty(dir: &Path) -> bool {
-    let gone = |e: std::io::Error| e.kind() == std::io::ErrorKind::NotFound;
+    let gone = |e: io::Error| e.kind() == io::ErrorKind::NotFound;
     match fs::symlink_metadata(dir) {
         Err(e) => return gone(e),
         Ok(m) if !m.is_dir() => return false,
@@ -275,10 +327,16 @@ pub fn remove_if_empty(dir: &Path) -> bool {
     }
 }
 
-/// The message `invalid <kind> name '<wanted>'` when `wanted` is given and not a name; `None` otherwise.
-pub fn invalid_name(kind: &str, wanted: Option<&str>) -> Option<String> {
+/// The error `invalid <kind> name '<wanted>'` when `wanted` is given and not a name.
+pub fn check_name(kind: &str, wanted: Option<&str>) -> Result<(), CliError> {
     match wanted {
-        Some(w) if !is_name(w) => Some(format!("invalid {kind} name '{}'", escaped(w))),
-        _ => None,
+        Some(w) if !is_name(w) => Err(CliError::Message(format!(
+            "invalid {kind} name '{}'",
+            escaped(w)
+        ))),
+        _ => Ok(()),
     }
 }
+
+#[cfg(test)]
+mod tests;

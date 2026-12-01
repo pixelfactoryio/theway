@@ -4,16 +4,12 @@
 use std::fs;
 use std::path::Path;
 
-use serde_json::{Map, Value as Json};
-
-use crate::install::Plugin;
-use crate::io::{PathError, read_text, shown, write_atomic};
+use crate::assets::{Manifest, read_manifest, shipped, shipped_names, write_manifest};
+use crate::io::{PathError, shown, write_atomic};
 use crate::language::parse_prompt_file;
 use crate::language_schema::VERSION;
 use crate::store::files::sha256;
 use crate::yaml_text::{Value, parse_yaml};
-
-const MANIFEST: &str = ".shipped.json";
 
 /// A shipped folder, relative to the plugin's `home/` and to the data home, with the extension of its files and, for
 /// a folder shared with the user's own files, the noun a kept file becomes one of.
@@ -45,45 +41,6 @@ const SHIPPED_DIRS: [ShippedDir; 4] = [
         shared: Some("prompts"),
     },
 ];
-
-type Manifest = Map<String, Json>;
-
-/// The manifest of the previous install, `None` when it is missing, unreadable, not valid JSON or not an object.
-pub fn read_manifest(home: &Path) -> Option<Manifest> {
-    let text = read_text(&home.join(MANIFEST))?;
-    match serde_json::from_str::<Json>(&text).ok()? {
-        Json::Object(map) => Some(map),
-        _ => None,
-    }
-}
-
-fn write_manifest(home: &Path, manifest: &Manifest) -> Result<(), PathError> {
-    let text = format!(
-        "{}\n",
-        serde_json::to_string_pretty(manifest).unwrap_or_default()
-    );
-    write_atomic(&home.join(MANIFEST), text.as_bytes(), None)
-}
-
-/// The bytes of the embedded `home/<rel>`, empty when the plugin does not ship it.
-fn shipped(rel: &str) -> Vec<u8> {
-    Plugin::get(&format!("home/{rel}"))
-        .map(|f| f.data.into_owned())
-        .unwrap_or_default()
-}
-
-/// The names of the files the plugin ships directly in `home/<dir>/` with the extension `ext`, in byte order.
-fn shipped_names(dir: &str, ext: &str) -> Vec<String> {
-    let prefix = format!("home/{dir}/");
-    let mut names: Vec<String> = Plugin::iter()
-        .filter_map(|path| {
-            let name = path.strip_prefix(&prefix)?;
-            (!name.contains('/') && name.ends_with(ext)).then(|| name.to_string())
-        })
-        .collect();
-    names.sort();
-    names
-}
 
 fn read(path: &Path) -> Result<Vec<u8>, PathError> {
     fs::read(path).map_err(|e| PathError::new(path, e))
@@ -136,7 +93,7 @@ fn retire_listed(
         if !path.exists() {
             continue;
         }
-        if matches!(hash, Json::String(h) if *h == sha256(&read(&path)?)) {
+        if *hash == sha256(&read(&path)?) {
             fs::remove_file(&path).map_err(|e| PathError::new(&path, e))?;
             out.push(format!("Removed {rel}: theway no longer ships it\n"));
         } else {
@@ -192,10 +149,10 @@ fn copy_shipped(home: &Path, out: &mut Vec<String>) -> Result<(), PathError> {
             let rel = format!("{dir}/{name}");
             let dst = home.join(&rel);
             let shipped = shipped(&rel);
-            let old = match previous.as_ref().and_then(|p| p.get(&rel)) {
-                Some(Json::String(h)) => Some(h.as_str()),
-                _ => None,
-            };
+            let old = previous
+                .as_ref()
+                .and_then(|p| p.get(&rel))
+                .map(String::as_str);
             let stem = name.strip_suffix(ext).unwrap_or(name);
             let sibling = format!("{dir}/{stem}{default_ext}");
             let mut remove_sibling = true;
@@ -251,7 +208,7 @@ fn copy_shipped(home: &Path, out: &mut Vec<String>) -> Result<(), PathError> {
                 remove_file_force(&home.join(&sibling))?;
             }
             if record {
-                manifest.insert(rel, Json::String(sha256(&shipped)));
+                manifest.insert(rel, sha256(&shipped));
             }
         }
         if let Some(noun) = shared {

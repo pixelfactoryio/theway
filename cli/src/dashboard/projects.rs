@@ -139,9 +139,12 @@ pub fn projects(ctx: &Ctx) -> Vec<Json> {
             json!({
                 "key": key,
                 "label": names[i],
-                "active": ctx.store.active_ids(key).len(),
+                "active": ctx.store.active_ids(key).map_or(0, |ids| ids.len()),
                 "path": path,
             })
         })
         .collect()
 }
+
+#[cfg(test)]
+mod tests;

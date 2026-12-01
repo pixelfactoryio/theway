@@ -7,17 +7,17 @@ use std::fs;
 use std::path::Path;
 use std::str::FromStr;
 
-use theway::dashboard::edit::{
+use crate::dashboard::edit::{
     NoEdit, add_input, add_step, change_step_prompt, edit_text, move_step, next_input_name,
     remove_input, remove_step, rename_input, rename_matrix_key, set_default, set_input_field,
     set_matrix, set_matrix_values, set_on_fail, set_on_fail_model, set_on_fail_with, set_step_key,
     set_step_with, set_tries, set_workflow_key,
 };
-use theway::dashboard::find_prompt::{PromptHead, PromptInputRow};
-use theway::dashboard::form::{step_form, workflow_form};
-use theway::dashboard::view::{FieldValue, InputKey};
-use theway::dashboard::yaml_nodes::has_anchors;
-use theway::yaml_text::{Value, key_text, num_json, parse_yaml};
+use crate::dashboard::find_prompt::{PromptHead, PromptInputRow};
+use crate::dashboard::form::{step_form, workflow_form};
+use crate::dashboard::view::{FieldValue, InputKey};
+use crate::dashboard::yaml_nodes::has_anchors;
+use crate::yaml_text::{Value, key_text, num_json, parse_yaml};
 
 fn prompt(name: &str, inputs: &[(&str, bool)]) -> PromptHead {
     PromptHead {

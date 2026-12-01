@@ -8,8 +8,9 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use crate::change_names::CHANGE_FILE;
-use crate::io::{PathError, is_dir, is_file, read_names, shown, write_atomic};
-use crate::project::{project_dir, project_reason};
+use crate::ids::project_reason;
+use crate::io::{PathError, is_dir, is_file, names_or_none, shown, write_atomic};
+use crate::project::project_dir;
 use crate::store::{
     ArchiveEntry, ChangeRef, ChangeStore, FileRead, StoreCode, StoreError, WriteResult,
 };
@@ -29,34 +30,35 @@ static DATED: LazyLock<Regex> =
 /// The Markdown files that come first, in this order.
 const FIRST: [&str; 3] = ["spec.md", "design.md", "notes.md"];
 
-fn visible_names(dir: &Path) -> Vec<String> {
-    read_names(dir)
-        .unwrap_or_default()
+/// The non-hidden entries of `dir`, none when it does not exist; the error naming it when it cannot be read.
+fn visible_names(dir: &Path) -> Result<Vec<String>, PathError> {
+    Ok(names_or_none(dir)
+        .map_err(|e| PathError::new(dir, e))?
         .into_iter()
         .filter(|n| !n.starts_with('.'))
-        .collect()
+        .collect())
 }
 
 /// The non-hidden folders directly in `dir`, symlinks followed, sorted.
-fn subdirs(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = visible_names(dir)
+fn subdirs(dir: &Path) -> Result<Vec<String>, PathError> {
+    let mut names: Vec<String> = visible_names(dir)?
         .into_iter()
         .filter(|n| is_dir(&dir.join(n)))
         .collect();
     names.sort();
-    names
+    Ok(names)
 }
 
 /// The active change IDs of the project folder `dir`, sorted (archive excluded).
-pub fn active_ids(dir: &Path) -> Vec<String> {
-    subdirs(&dir.join("changes"))
+fn active_ids(dir: &Path) -> Result<Vec<String>, PathError> {
+    Ok(subdirs(&dir.join("changes"))?
         .into_iter()
         .filter(|n| n != "archive")
-        .collect()
+        .collect())
 }
 
 /// The archive folder names of the project folder `dir`, sorted.
-fn archive_dirs(dir: &Path) -> Vec<String> {
+fn archive_dirs(dir: &Path) -> Result<Vec<String>, PathError> {
     subdirs(&dir.join("changes").join("archive"))
 }
 
@@ -64,6 +66,7 @@ fn archive_dirs(dir: &Path) -> Vec<String> {
 /// others by name, case ignored first.
 fn markdown_names(dir: &Path) -> Vec<String> {
     let names: Vec<String> = visible_names(dir)
+        .unwrap_or_default()
         .into_iter()
         .filter(|n| n.ends_with(".md") && is_file(&dir.join(n)))
         .collect();
@@ -137,9 +140,14 @@ impl FileStore {
 
     /// The folder of a change the store lists, `None` for any other.
     fn listed(&self, key: &str, change: &ChangeRef) -> Option<PathBuf> {
+        let listed = match change {
+            ChangeRef::Active(_) => active_ids(&self.project(key)),
+            ChangeRef::Archived(_) => archive_dirs(&self.project(key)),
+        };
         let known = match change {
-            ChangeRef::Active(id) => active_ids(&self.project(key)).contains(id),
-            ChangeRef::Archived(r) => archive_dirs(&self.project(key)).contains(r),
+            ChangeRef::Active(name) | ChangeRef::Archived(name) => {
+                listed.is_ok_and(|names| names.contains(name))
+            }
         };
         if known {
             self.dir_of(key, change).ok()
@@ -153,22 +161,23 @@ impl ChangeStore for FileStore {
     fn project_keys(&self) -> Vec<String> {
         let dir = self.home.join("projects");
         let mut keys: Vec<String> = visible_names(&dir)
+            .unwrap_or_default()
             .into_iter()
-            .filter(|n| project_reason(n).is_empty() && is_dir(&dir.join(n)))
+            .filter(|n| project_reason(n).is_ok() && is_dir(&dir.join(n)))
             .collect();
         keys.sort();
         keys
     }
 
-    fn active_ids(&self, key: &str) -> Vec<String> {
-        active_ids(&self.project(key))
+    fn active_ids(&self, key: &str) -> Result<Vec<String>, StoreError> {
+        Ok(active_ids(&self.project(key))?)
     }
 
-    fn archived(&self, key: &str) -> Vec<ArchiveEntry> {
-        archive_dirs(&self.project(key))
+    fn archived(&self, key: &str) -> Result<Vec<ArchiveEntry>, StoreError> {
+        Ok(archive_dirs(&self.project(key))?
             .into_iter()
             .map(entry_of)
-            .collect()
+            .collect())
     }
 
     fn exists(&self, key: &str, change: &ChangeRef) -> bool {
@@ -192,6 +201,7 @@ impl ChangeStore for FileStore {
             return 0;
         };
         visible_names(&dir)
+            .unwrap_or_default()
             .into_iter()
             .filter(|n| is_file(&dir.join(n)))
             .count()
@@ -241,7 +251,7 @@ impl ChangeStore for FileStore {
         Ok(WriteResult::Written(sha256(bytes)))
     }
 
-    fn archive_ref(&self, _key: &str, id: &str, date: &str) -> String {
+    fn archive_ref(&self, id: &str, date: &str) -> String {
         format!("{date}-{id}")
     }
 
@@ -255,7 +265,7 @@ impl ChangeStore for FileStore {
                 format!("{} not found", path.unwrap_or_else(|_| id.to_string())),
             ));
         };
-        let reference = self.archive_ref(key, id, date);
+        let reference = self.archive_ref(id, date);
         let dst = self.dir_of(key, &ChangeRef::Archived(reference.clone()))?;
         if fs::symlink_metadata(&dst).is_ok() {
             return Err(StoreError::Refused(
