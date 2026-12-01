@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.1](https://github.com/pixelfactoryio/theway/compare/v0.27.0...v0.27.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* **dashboard:** declare the canvas handles so its edges always draw ([#185](https://github.com/pixelfactoryio/theway/issues/185)) ([53ec724](https://github.com/pixelfactoryio/theway/commit/53ec72460e5f07d91d0b9891ba605f070568e771))
+
 ## [0.27.0](https://github.com/pixelfactoryio/theway/compare/v0.26.0...v0.27.0) (2026-11-30)
 
 
