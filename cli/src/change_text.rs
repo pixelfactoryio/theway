@@ -2,9 +2,10 @@
 //! `theway task done` makes to it. No file system access.
 
 use std::str::FromStr;
-use yaml_edit::{Mapping, ScalarStyle, ScalarValue, Sequence, YamlFile, YamlNode};
+use yaml_edit::{Mapping, ScalarStyle, ScalarValue, YamlFile, YamlNode};
 
 use crate::text::{Segment, escaped, path_segments};
+use crate::yaml_splice::{comment_ranges, moved, removed};
 use crate::yaml_text::{
     Node, NodeKind, Value, json_string, key_text, parse_nodes, parse_yaml, quoted_unless_plain,
     yaml_error_line,
@@ -397,77 +398,6 @@ fn set_text(map: &Mapping, key: &str, value: &str, flow: bool) {
     }
 }
 
-/// The byte offset of the start of the line holding `at`.
-fn line_start(text: &str, at: usize) -> usize {
-    text[..at].rfind('\n').map_or(0, |i| i + 1)
-}
-
-/// The byte offset after the line break ending the line holding `at`, or the text's end.
-fn line_end(text: &str, at: usize) -> usize {
-    text[at..].find('\n').map_or(text.len(), |i| at + i + 1)
-}
-
-/// The byte spans of the items of a block sequence: from the full-line comments directly above an item's `-` line
-/// (item 0 starts at its `-` line) to the end of its last line.
-fn block_spans(text: &str, seq: &Sequence, comments: &[usize]) -> Option<Vec<(usize, usize)>> {
-    let full_comment = |start: usize, end: usize| -> bool {
-        let line = &text[start..end];
-        let lead = line.len() - line.trim_start_matches([' ', '\t']).len();
-        comments.contains(&(start + lead))
-    };
-    let blank_line = |start: usize, end: usize| text[start..end].trim().is_empty();
-    let mut spans = Vec::new();
-    for i in 0..seq.len() {
-        let range = seq.get(i)?.byte_range();
-        let (node_start, node_end) = (range.start as usize, range.end as usize);
-        let before = text[..node_start].trim_end();
-        let dash = if before.ends_with('-') {
-            before.len() - 1
-        } else {
-            node_start
-        };
-        let mut start = line_start(text, dash);
-        if i > 0 {
-            while start > 0 {
-                let prev = line_start(text, start - 1);
-                if !full_comment(prev, start) {
-                    break;
-                }
-                start = prev;
-            }
-        }
-        let mut last = line_start(text, node_end.saturating_sub(1).max(dash));
-        while last > dash {
-            let end = line_end(text, last);
-            if !(blank_line(last, end) || full_comment(last, end)) {
-                break;
-            }
-            last = line_start(text, last - 1);
-        }
-        spans.push((start, line_end(text, last.max(line_start(text, dash)))));
-    }
-    Some(spans)
-}
-
-/// `text` with `[s, e)` cut and put at `at` (an offset outside the cut), ending it with `lb` when it has no line
-/// break, and breaking the line before it when `at` follows a line without one.
-fn spliced(text: &str, (s, e): (usize, usize), at: usize, lb: &str) -> String {
-    let mut chunk = text[s..e].to_string();
-    if !chunk.ends_with('\n') {
-        chunk.push_str(lb);
-    }
-    let lead = if at > 0 && !text[..at].ends_with('\n') && at >= e {
-        lb
-    } else {
-        ""
-    };
-    if at <= s {
-        format!("{}{chunk}{}{}", &text[..at], &text[at..s], &text[e..])
-    } else {
-        format!("{}{}{lead}{chunk}{}", &text[..s], &text[e..at], &text[at..])
-    }
-}
-
 /// `text` with one edit applied, or the reason it is refused. The edit changes the nodes it names and keeps every
 /// other byte as written; a move or a remove in a block list moves or removes the item's lines with the comments
 /// directly above it. An edit that changes no value returns the source text. The source and the result must pass
@@ -597,18 +527,8 @@ pub fn edited_change_text(text: &str, edit: &ChangeEdit) -> Result<String, &'sta
                 }
                 file.to_string()
             } else {
-                let comments: Vec<usize> = file
-                    .comments()
-                    .map(|c| u32::from(c.text_range().start()) as usize)
-                    .collect();
-                let spans = block_spans(text, &seq, &comments).ok_or(CHECK)?;
-                let rest: Vec<usize> = (0..spans.len()).filter(|&i| i != from).collect();
-                let at = if to < rest.len() {
-                    spans[rest[to]].0
-                } else {
-                    spans[*rest.last().ok_or(CHECK)?].1
-                };
-                spliced(text, spans[from], at, lb)
+                let comments = comment_ranges(&file);
+                moved(text, &seq, &comments, from, to, lb).ok_or(CHECK)?
             }
         }
         ChangeEdit::Remove { index } => {
@@ -623,13 +543,8 @@ pub fn edited_change_text(text: &str, edit: &ChangeEdit) -> Result<String, &'sta
                 seq.remove(index);
                 file.to_string()
             } else {
-                let comments: Vec<usize> = file
-                    .comments()
-                    .map(|c| u32::from(c.text_range().start()) as usize)
-                    .collect();
-                let spans = block_spans(text, &seq, &comments).ok_or(CHECK)?;
-                let (s, e) = spans[index];
-                format!("{}{}", &text[..s], &text[e..])
+                let comments = comment_ranges(&file);
+                removed(text, &seq, &comments, index).ok_or(CHECK)?
             }
         }
     };
