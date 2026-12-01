@@ -3,7 +3,7 @@
  * and prints it again, so values, comments, blank lines and scalar styles stay as written. Pure: no `node:` import.
  */
 import { type Document, isAlias, isMap, isScalar, isSeq, type Pair, parseDocument, visit, YAMLMap, YAMLSeq } from "yaml"
-import { promptUses } from "../../core/language-schema"
+import { promptUses, REF } from "../../core/language-schema"
 import type { PromptHeader, WorkflowEdit } from "../contract"
 import { isNull, keyOf, node } from "./yaml-nodes"
 
@@ -380,7 +380,22 @@ export function addInput(text: string): string {
   })
 }
 
-/** Renames input `from` to `to` in place: a non-empty name no other input has. */
+/** `${{ inputs.<from> }}` written `${{ inputs.<to> }}` in each string value of a `with` map, spaces kept. */
+function renameRefs(withMap: unknown, from: string, to: string): void {
+  if (!isMap(withMap)) return
+  for (const pair of withMap.items) {
+    const value = pair.value
+    if (!isScalar(value) || typeof value.value !== "string") continue
+    value.value = value.value.replace(REF, (whole, kind: string, name: string) =>
+      kind === "inputs" && name === from ? whole.replace(`inputs.${from}`, `inputs.${to}`) : whole,
+    )
+  }
+}
+
+/**
+ * Renames input `from` to `to` in place, a non-empty name no other input has, and every `${{ inputs.<from> }}` of the
+ * steps' and their on-fails' `with` values with it.
+ */
 export function renameInput(text: string, from: string, to: string): string {
   return editText(text, (_, root) => {
     const inputs = node(root, "inputs")
@@ -388,6 +403,14 @@ export function renameInput(text: string, from: string, to: string): string {
     const pair = (inputs as YAMLMap).items.find((p) => keyOf(p) === from)
     if (pair === undefined || !isScalar(pair.key)) refuse()
     ;((pair as Pair).key as { value: unknown }).value = to
+    const steps = node(root, "steps")
+    if (!isSeq(steps)) return
+    for (const step of steps.items) {
+      if (!isMap(step)) continue
+      renameRefs(node(step, "with"), from, to)
+      const onFail = node(step, "on-fail")
+      if (isMap(onFail)) renameRefs(node(onFail, "with"), from, to)
+    }
   })
 }
 

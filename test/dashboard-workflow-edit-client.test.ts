@@ -388,6 +388,37 @@ test("workflow keys: description always written, its >- style kept; default fals
   keepsComments(SOURCE, on)
 })
 
+test("renaming an input rewrites its references in steps' and on-fails' with values, and no other text", () => {
+  const text = `version: theway.workflow/v1beta1
+inputs:
+  change:
+    description: The change
+  changes:
+    description: Several
+steps:
+  - uses: prompts/implement.md
+    with:
+      change: \${{inputs.change}} # tight
+      notes: "see \${{ inputs.change }} and \${{ inputs.changes }}"
+      extra: \${{ matrix.change }}
+    matrix:
+      change: [a]
+  - uses: prompts/review.md
+    on-fail:
+      uses: prompts/fix.md
+      with:
+        lens: '\${{ inputs.change }}'
+`
+  const renamed = renameInput(text, "change", "id")
+  expect(renamed).toContain("      change: ${{inputs.id}} # tight\n")
+  expect(renamed).toContain(`      notes: "see \${{ inputs.id }} and \${{ inputs.changes }}"\n`)
+  expect(renamed).toContain("      extra: ${{ matrix.change }}\n")
+  expect(renamed).toContain("        lens: '${{ inputs.id }}'\n")
+  expect(renamed).toContain("  changes:\n")
+  // A rename that cannot apply rewrites no reference either.
+  expect(renameInput(text, "change", "changes")).toBe(text)
+})
+
 test("inputs: add input, input2…; rename in place; required removes default; defaults remove keys; last removed removes inputs", () => {
   expect(nextInputName([])).toBe("input")
   expect(nextInputName(["input", "input2"])).toBe("input3")
@@ -401,8 +432,9 @@ test("inputs: add input, input2…; rename in place; required removes default; d
   keepsComments(SOURCE, renamed)
   expect(renameInput(text, "input", "change")).toBe(text)
   expect(renameInput(text, "input", "")).toBe(text)
-  // A rename rewrites nothing else.
-  expect(renamed).toContain("${{ inputs.change }}")
+  // A rename rewrites the references to the input, and nothing else.
+  expect(renamed).toContain("      change: ${{ inputs.id }}\n")
+  expect(renamed).not.toContain("inputs.change")
   // Fields.
   let t = setInputField(text, "input", "default", "x")
   expect(value(t).inputs.input).toEqual({ description: "", default: "x" })
