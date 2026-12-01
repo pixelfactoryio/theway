@@ -1,5 +1,4 @@
-//! The tests of the dashboard's app that the HTTP harness of the bun suites cannot run: a server on port 80, a route
-//! that fails, and the history's line counts.
+//! The dashboard's app on a fixed port, a route that fails, and the history's line counts.
 
 use axum::Router;
 use axum::response::Response;
@@ -149,7 +148,7 @@ async fn an_error_thrown_past_a_route_answers_a_json_500_and_one_escaped_theway_
 
 #[test]
 fn a_file_keeps_its_20_newest_versions_listed_newest_first_with_their_line_counts_and_read_by_id() {
-    // The counts of the bun test: the newest version against the one before it, the oldest against an empty file.
+    // The newest version against the one before it, the oldest against an empty file.
     let text = |i: usize| format!("line\n{}", "x\n".repeat(i));
     assert_eq!(line_counts(&text(20), &text(21)), (1, 0));
     assert_eq!(line_counts("", &text(2)), (3, 0));

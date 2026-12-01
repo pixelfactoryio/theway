@@ -1,4 +1,4 @@
-//! The port of the server-code test of `test/dashboard.test.ts` the harness cannot run: `folderOf` from a drive key.
+//! `folder_of` from a drive key, on Windows.
 
 #[cfg(windows)]
 #[test]

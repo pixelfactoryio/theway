@@ -169,16 +169,6 @@ impl Env {
         Ok(Env { home, source, cwd })
     }
 
-    /// An environment with `home` as the data home and `cwd` as the current directory.
-    #[cfg(test)]
-    pub fn at(home: &Path, cwd: &Path) -> Env {
-        Env {
-            home: home.to_path_buf(),
-            source: HomeSource::Env,
-            cwd: Ok(cwd.to_path_buf()),
-        }
-    }
-
     /// The current directory, or the error that says it cannot be read.
     pub fn cwd(&self) -> Result<&Path, CliError> {
         match &self.cwd {

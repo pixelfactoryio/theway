@@ -323,15 +323,15 @@ static SIDEBAR_ID: LazyLock<Regex> = LazyLock::new(|| {
         .expect("SIDEBAR_ID")
 });
 
-/// Whether `s` is an entry of `pinned` and `recent`, as `DashboardSettingsSchema` has it: a group id of 1 to 80
-/// characters as JavaScript counts them, in UTF-16 code units.
+/// Whether `s` is an entry of `pinned` and `recent`, as `DashboardSettingsSchema` has it: a group id of 1 to 80 UTF-16
+/// code units.
 fn sidebar_id(s: &str) -> bool {
     SIDEBAR_ID
         .captures(s)
         .is_some_and(|c| c.get(1).is_none_or(|id| js_len(id.as_str()) <= 80))
 }
 
-/// A text's length as JavaScript counts it, in UTF-16 code units.
+/// A text's length in UTF-16 code units.
 fn js_len(s: &str) -> usize {
     s.encode_utf16().count()
 }

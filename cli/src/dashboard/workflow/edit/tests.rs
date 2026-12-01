@@ -1,5 +1,4 @@
-//! The port of the server-code tests of `test/dashboard-workflow-edit-client.test.ts`: the workflow edits, the step
-//! and workflow forms, and the anchor check. Each output is asserted as the Rust edits write it.
+//! The workflow edits, the step and workflow forms, and the anchor check, each output asserted as the edits write it.
 
 use regex::Regex;
 use serde_json::{Value as Json, json};

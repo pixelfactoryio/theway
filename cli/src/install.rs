@@ -242,8 +242,8 @@ fn access_write(path: &Path) -> std::io::Result<()> {
     rustix::fs::access(path, rustix::fs::Access::WRITE_OK).map_err(std::io::Error::from)
 }
 
-/// Whether this process may write `path`, as Node answers on Windows: only a file whose read-only attribute is set
-/// cannot be written; a folder always can.
+/// Whether this process may write `path` on Windows: only a file whose read-only attribute is set cannot be written;
+/// a folder always can.
 #[cfg(not(unix))]
 fn access_write(path: &Path) -> std::io::Result<()> {
     let meta = fs::metadata(path)?;

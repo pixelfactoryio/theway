@@ -11,7 +11,6 @@ use crate::yaml_text::{Doc, Node, NodeKind, Value, json_string, key_text, quoted
 pub const CHANGE_VERSION: &str = "theway.change/v1beta1";
 
 pub const ROOT_KEYS: [&str; 3] = ["version", "description", "tasks"];
-pub const TASK_KEYS: [&str; 2] = ["text", "done"];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChangeTask {
@@ -348,7 +347,6 @@ pub mod refusal {
     pub const ONE_LINE: &str = "description must be one line";
     pub const LAST_TASK: &str = "a change keeps at least one task";
     pub const CHECK: &str = "change.yaml does not pass the check";
-    pub const ALL: [&str; 5] = [POSITION, EMPTY, ONE_LINE, LAST_TASK, CHECK];
 }
 
 /// Whether a line holds only white space.

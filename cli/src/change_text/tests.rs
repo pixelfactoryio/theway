@@ -1,5 +1,3 @@
-//! The port of `test/change-text.test.ts`.
-
 use crate::change_text::{
     ActiveStatus, Change, ChangeEdit, ChangeTask, change_status, change_text_errors,
     check_change_text, edited_change_text, refusal,
@@ -792,7 +790,13 @@ fn edited_change_text_refuses_each_case_with_its_reason_and_gives_no_text() {
             (&edit, Err(reason))
         );
     }
-    let mut all = refusal::ALL.to_vec();
+    let mut all = vec![
+        refusal::POSITION,
+        refusal::EMPTY,
+        refusal::ONE_LINE,
+        refusal::LAST_TASK,
+        refusal::CHECK,
+    ];
     all.sort();
     let mut want = vec![
         "no task at that position",

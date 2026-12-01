@@ -1,4 +1,4 @@
-//! The port of the server-code test of `test/dashboard-edit-client.test.ts`: `emptyText` and `yamlValue`.
+//! `empty_text` and `yaml_value`: the text of a new file and a value written as YAML.
 
 use crate::dashboard::new_file_text::{empty_text, yaml_value};
 use crate::yaml_text::{Value, parse_yaml};

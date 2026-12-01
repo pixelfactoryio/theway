@@ -184,7 +184,7 @@ pub enum WorkflowEdit {
     },
 }
 
-/// An integer, as `Number.isInteger` reads a JSON number.
+/// An integer: a JSON number with no fraction, in the range of `i64`.
 fn int(v: Option<&Json>) -> Option<i64> {
     let n = v?.as_number()?;
     if let Some(i) = n.as_i64() {

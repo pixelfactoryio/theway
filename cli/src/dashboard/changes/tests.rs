@@ -1,4 +1,4 @@
-//! The port of the server-code test of `test/dashboard-changes.test.ts`: `tildePath`.
+//! `tilde_path`: a path under the home written with `~`.
 
 use crate::dashboard::changes::tilde_path;
 use std::path::{MAIN_SEPARATOR_STR as SEP, PathBuf};

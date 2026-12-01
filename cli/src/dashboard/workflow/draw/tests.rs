@@ -1,4 +1,4 @@
-//! The port of the server-code tests of `test/dashboard-files-client.test.ts`: `drawWorkflow` and `isDefaultText`.
+//! `draw_workflow` and `is_default_text`: a workflow's text drawn as cards, and whether it sets the default.
 
 use crate::dashboard::draw::{draw_workflow, is_default_text};
 use crate::dashboard::find_prompt::PromptHead;
