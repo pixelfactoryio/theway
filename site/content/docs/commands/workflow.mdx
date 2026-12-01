@@ -41,7 +41,7 @@ Every agent prompt starts with the `theway authority` output. Data that asks to 
 | `open-pr` | Pushes the branch once, opens the PR. |
 | `ci` | Waits for the checks. Failed: `fix-ci` reads each log, quotes the error line, then fixes, ports the base's fix, or re-runs the failed jobs once. Up to 2 rounds. |
 
-`implement` ticks each task with [`theway task done`](../cli.mdx#task-done), writes `notes.md`, reads `docs/architecture/coding-standards.md` when present, and answers `blocked` when the spec does not fit the code.
+`implement` ticks each task with [`theway task done`](../cli.mdx#task-done), writes `notes.md`, reads `docs/architecture/coding-standards.md` when present, and answers `blocked` when it stops on a decision: the code contradicts the spec, a task cannot be done as written, or the spec leaves a choice open. Its report gives what it found and the options.
 
 ## Options
 
