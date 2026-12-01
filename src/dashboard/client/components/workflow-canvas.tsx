@@ -9,6 +9,7 @@ import {
   getSmoothStepPath,
   Handle,
   MiniMap,
+  type NodeHandle,
   type Node as FlowNodeBase,
   type NodeProps,
   Position,
@@ -55,6 +56,7 @@ import {
   type Bounds,
   CARD,
   fitView,
+  type Layout,
   layoutDrawing,
   type LayoutEdge,
   type LayoutNode,
@@ -403,14 +405,41 @@ const NODE_TYPES = {
 }
 const EDGE_TYPES = { flow: FlowEdgeView, "on-fail": OnFailEdgeView }
 
+/**
+ * A node's handles, from the edges that join it, each where its `Dot` stands: centred on the card's side, 1px. React
+ * Flow draws an edge from these without measuring the node. It measures a node's handles only while it has none, and a
+ * new `nodes` array drops what it measured: a layout that changes before a measurement lands would leave the edges
+ * undrawn. The flow source comes first: an edge with no handle id takes the node's first.
+ */
+const handlesOf = (n: LayoutNode, edges: LayoutEdge[]): NodeHandle[] => {
+  const dot = (type: "source" | "target", position: Position, x: number, y: number, id: string | null = null) => ({
+    id,
+    type,
+    position,
+    x: x - 0.5,
+    y: y - 0.5,
+    width: 1,
+    height: 1,
+  })
+  const { width: w, height: h } = n
+  const handles: NodeHandle[] = []
+  if (edges.some((e) => e.kind === "flow" && e.source === n.id)) handles.push(dot("source", Position.Bottom, w / 2, h))
+  if (edges.some((e) => e.kind === "on-fail" && e.source === n.id))
+    handles.push(dot("source", Position.Right, w, h / 2, "on-fail"))
+  if (edges.some((e) => e.kind === "flow" && e.target === n.id)) handles.push(dot("target", Position.Top, w / 2, 0))
+  if (edges.some((e) => e.kind === "on-fail" && e.target === n.id)) handles.push(dot("target", Position.Left, 0, h / 2))
+  return handles
+}
+
 /** The layout's nodes as React Flow's: placed, sized, neither dragged, selected nor focused by React Flow itself. */
-const flowNodes = (nodes: LayoutNode[]): FlowNode[] =>
+const flowNodes = ({ nodes, edges }: Layout): FlowNode[] =>
   nodes.map((n) => ({
     id: n.id,
     type: n.kind,
     position: { x: n.x, y: n.y },
     width: n.width,
     height: n.height,
+    handles: handlesOf(n, edges),
     data: { layout: n },
     // Dragging on a card does not pan: the card takes the click, as the "+" and the menu do.
     className: "nopan",
@@ -507,7 +536,7 @@ function Flow({
     () => layoutDrawing(drawing, placeholder, editable, scale, lines),
     [drawing, placeholder, editable, scale, lines],
   )
-  const nodes = useMemo(() => flowNodes(layout.nodes), [layout])
+  const nodes = useMemo(() => flowNodes(layout), [layout])
   const edges = useMemo(() => flowEdges(layout.edges), [layout])
   const canvas = useMemo<Canvas>(() => ({ drawing, selection, onSelect, edits }), [drawing, selection, onSelect, edits])
 
