@@ -230,7 +230,8 @@ fn parse_error(e: &clap::Error) -> i32 {
             eprintln!("error: unknown command '{name}'");
             let suggestion = match e.get(ContextKind::SuggestedSubcommand) {
                 Some(ContextValue::String(s)) => Some(s.clone()),
-                Some(ContextValue::Strings(v)) => v.first().cloned(),
+                // Clap orders the candidates by ascending similarity: the closest comes last.
+                Some(ContextValue::Strings(v)) => v.last().cloned(),
                 _ => None,
             };
             if let Some(s) = suggestion {
