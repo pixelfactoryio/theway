@@ -6,8 +6,10 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
+#[cfg(unix)]
+use theway::store::WriteResult;
 use theway::store::files::{file_store, sha256};
-use theway::store::{ArchiveEntry, ChangeRef, ChangeStore, StoreCode, StoreError, WriteResult};
+use theway::store::{ArchiveEntry, ChangeRef, ChangeStore, StoreCode, StoreError};
 
 const KEY: &str = "-p";
 
