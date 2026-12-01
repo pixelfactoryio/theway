@@ -12,8 +12,8 @@ use std::path::PathBuf;
 use crate::ids::is_name;
 use crate::io::{Overlay, is_file, read_bytes};
 use crate::language::{
-    Scope, WorkflowFileItem, list_prompt_files, list_workflow_files, parse_prompt_file,
-    resolve_workflow_file,
+    Scope, WorkflowFileItem, list_prompt_files, list_workflow_files, marked_path,
+    parse_prompt_file, resolve_workflow_file,
 };
 use crate::language_schema::{VERSION, matrix_of, prompt_ref};
 use crate::output::warn_quiet;
@@ -21,8 +21,7 @@ use crate::project::project_dir;
 use crate::step_files::Kind;
 use crate::store::ChangeStore;
 use crate::store::files::sha256;
-use crate::text::{Segment, path_segments, split_header};
-use crate::workflow::{join_and, marked_path};
+use crate::text::{Segment, join_and, path_segments, split_header};
 use crate::yaml_text::{Doc, Value, parse_yaml};
 
 use super::changes::tilde;

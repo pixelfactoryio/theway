@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 
 use crate::change_names::CHANGE_FILE;
 use crate::ids::project_reason;
-use crate::io::{PathError, is_dir, is_file, names_or_none, shown, write_atomic};
+use crate::io::{PathError, is_dir, is_file, md_files, names_or_none, shown, write_atomic};
 use crate::project::project_dir;
 use crate::store::{
     ArchiveEntry, ChangeRef, ChangeStore, FileRead, StoreCode, StoreError, WriteResult,
@@ -65,11 +65,7 @@ fn archive_dirs(dir: &Path) -> Result<Vec<String>, PathError> {
 /// The names of the Markdown files directly in `dir`: `spec.md`, `design.md`, `notes.md` when present, then the
 /// others by name, case ignored first.
 fn markdown_names(dir: &Path) -> Vec<String> {
-    let names: Vec<String> = visible_names(dir)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|n| n.ends_with(".md") && is_file(&dir.join(n)))
-        .collect();
+    let names = md_files(dir, false);
     let mut out: Vec<String> = FIRST
         .iter()
         .filter(|f| names.iter().any(|n| n == *f))

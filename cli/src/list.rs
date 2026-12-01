@@ -9,16 +9,6 @@ use crate::project::project_key;
 use crate::store::files::file_store;
 use crate::store::{ChangeRef, ChangeStore};
 
-/// `text` padded with spaces to `width` characters.
-fn pad_end(text: &str, width: usize) -> String {
-    let n = text.chars().count();
-    if n >= width {
-        text.to_string()
-    } else {
-        format!("{text}{}", " ".repeat(width - n))
-    }
-}
-
 /// `theway list [--project <key>]`: the active and archived changes of the project.
 pub fn cmd_list(env: &Env, over: Option<&str>) -> Result<(), CliError> {
     let key = project_key(env, over, &mut warning)?;
@@ -40,7 +30,7 @@ pub fn cmd_list(env: &Env, over: Option<&str>) -> Result<(), CliError> {
                 c.tasks.len()
             ),
         };
-        text += &format!("  {} {files} files   {state}\n", pad_end(name, 20));
+        text += &format!("  {name:<20} {files} files   {state}\n");
     }
     if active.is_empty() {
         text += "  No active changes.\n";

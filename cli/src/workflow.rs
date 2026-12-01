@@ -5,10 +5,10 @@ use std::path::Path;
 
 use crate::error::CliError;
 use crate::io::{Env, check_name};
-use crate::language::{Scope, list_workflow_files, resolve_workflow_file};
+use crate::language::{list_workflow_files, marked_path, resolve_workflow_file};
 use crate::output::{print, warn_loud, warning};
 use crate::project::project_key;
-use crate::text::escaped;
+use crate::text::{escaped, join_and};
 
 /// The `--input <name>=<value>` options in order, or the error that refuses one: a value without `=`, an empty name,
 /// or a name given twice.
@@ -29,24 +29,6 @@ fn parse_inputs(given: &[String]) -> Result<IndexMap<String, String>, CliError> 
         }
     }
     Ok(out)
-}
-
-/// `a`, `a and b`, `a, b and c`.
-pub fn join_and(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
-}
-
-/// The home-relative path of a workflow file of the project `key`'s context: `workflows/<name>.yaml` for a global
-/// row (whatever the key, `None` included), or `projects/<key>/workflows/<name>.yaml`.
-pub fn marked_path(key: Option<&str>, name: &str, scope: Scope) -> String {
-    match (scope, key) {
-        (Scope::Project, Some(k)) => format!("projects/{k}/workflows/{name}.yaml"),
-        _ => format!("workflows/{name}.yaml"),
-    }
 }
 
 /// The name of the workflow a run without a name uses: the one `theway.workflow/v1beta1` file of the project and the

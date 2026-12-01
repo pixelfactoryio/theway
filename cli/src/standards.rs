@@ -8,7 +8,7 @@ use crate::error::CliError;
 use crate::io::{Env, read_text, shown};
 use crate::output::{print, warn_quiet, warning};
 use crate::project::project_key;
-use crate::text::escaped;
+use crate::text::{escaped, split_header};
 use crate::yaml_text::{Value, parse_yaml};
 
 /// The phases a standard can apply to.
@@ -27,19 +27,11 @@ fn phases_of(path: &Path) -> (Vec<&'static str>, Option<String>) {
         }
     };
     let all = (PHASES.to_vec(), None);
-    let lines: Vec<&str> = text.split('\n').map(str::trim_end).collect();
-    if lines.first() != Some(&"---") {
-        return all;
-    }
-    let Some(close) = lines
-        .iter()
-        .skip(1)
-        .position(|l| *l == "---")
-        .map(|i| i + 1)
-    else {
+    let header = split_header(&text);
+    let Some(close) = header.end else {
         return all;
     };
-    let front = &lines[1..close];
+    let front = &header.lines[1..close];
     let invalid = (
         vec![],
         Some(format!(
@@ -141,3 +133,6 @@ pub fn cmd_standards(env: &Env, phase: &str, over: Option<&str>) -> Result<(), C
     );
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

@@ -1130,6 +1130,15 @@ pub enum Scope {
     Global,
 }
 
+/// The home-relative path of a workflow file of the project `key`'s context: `workflows/<name>.yaml` for a global
+/// row (whatever the key, `None` included), or `projects/<key>/workflows/<name>.yaml`.
+pub fn marked_path(key: Option<&str>, name: &str, scope: Scope) -> String {
+    match (scope, key) {
+        (Scope::Project, Some(k)) => format!("projects/{k}/workflows/{name}.yaml"),
+        _ => format!("workflows/{name}.yaml"),
+    }
+}
+
 /// A named file of a scope.
 struct Scoped {
     name: String,

@@ -224,6 +224,18 @@ pub fn names_or_none(dir: &Path) -> io::Result<Vec<String>> {
     }
 }
 
+/// The names of the regular `.md` files directly in `dir` (a link followed), sorted; with `hidden`, the names that
+/// start with `.` too. None when it cannot be read.
+pub fn md_files(dir: &Path, hidden: bool) -> Vec<String> {
+    let mut names: Vec<String> = read_names(dir)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|n| (hidden || !n.starts_with('.')) && n.ends_with(".md") && is_file(&dir.join(n)))
+        .collect();
+    names.sort();
+    names
+}
+
 /// Candidate file texts the resolver reads before the disk, keyed by absolute path: `Some` is the file's text, `None`
 /// a file taken as absent. The CLI never passes one.
 pub type Overlay = HashMap<PathBuf, Option<String>>;

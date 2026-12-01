@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::assets::read_manifest;
 use crate::error::CliError;
-use crate::io::{Env, is_file, read_names, read_text};
+use crate::io::{Env, is_file, md_files, read_text};
 use crate::output::{print, warn_loud, warning};
 use crate::project::{project_dir, project_key};
 use crate::yaml_text::{Value, key_text, parse_yaml, stringify};
@@ -26,13 +26,13 @@ const CORE: [&str; 3] = ["interaction.md", "develop.md", "authority.md"];
 const CONVENTIONS: [&str; 2] = ["commits.md", "git-host.md"];
 
 /// The `standards.<key>` of a standard file: its stem with `-` turned into `_`.
-fn key_of(name: &str) -> String {
+fn standard_key(name: &str) -> String {
     name.strip_suffix(".md").unwrap_or(name).replace('-', "_")
 }
 
 /// The `standards.<key>` of the opt-in standards.
 pub fn opt_in_keys() -> Vec<String> {
-    OPT_IN.iter().map(|n| key_of(n)).collect()
+    OPT_IN.iter().map(|n| standard_key(n)).collect()
 }
 
 /// The `standards.<key>` names that warn `cannot be switched`: the core ones (unless a project file holds one) and
@@ -40,7 +40,7 @@ pub fn opt_in_keys() -> Vec<String> {
 fn is_fixed_key(key: &str) -> bool {
     CORE.iter()
         .chain(CONVENTIONS.iter())
-        .any(|n| key_of(n) == key)
+        .any(|n| standard_key(n) == key)
 }
 
 /// A standard a project can read: its path, its switch, whether it is a shipped opt-in one and, for a global file,
@@ -53,29 +53,18 @@ pub struct Standard {
     pub shadowed_by: Option<PathBuf>,
 }
 
-/// The names of the regular `.md` files directly in `dir`, sorted; none when it is missing.
-fn md_files(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = read_names(dir)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|n| n.ends_with(".md") && is_file(&dir.join(n)))
-        .collect();
-    names.sort();
-    names
-}
-
 /// Every standard of a project before any phase filter: the global folder's files, sorted, then the project's,
 /// sorted.
 fn standards_of(home: &Path, key: &str) -> Vec<Standard> {
     let global_dir = home.join("standards");
     let own_dir = project_dir(home, key).join("standards");
-    let project_names: Vec<String> = md_files(&own_dir)
+    let project_names: Vec<String> = md_files(&own_dir, true)
         .into_iter()
         .filter(|n| !CONVENTIONS.contains(&n.as_str()))
         .collect();
     let shipped = read_manifest(home).unwrap_or_default();
     let mut out = Vec::new();
-    for name in md_files(&global_dir) {
+    for name in md_files(&global_dir, true) {
         let core = if name == "authority.md" {
             shipped.contains_key("standards/authority.md")
         } else {
@@ -93,7 +82,7 @@ fn standards_of(home: &Path, key: &str) -> Vec<Standard> {
         let shadowed_by = project_names.contains(&name).then(|| own_dir.join(&name));
         out.push(Standard {
             path: global_dir.join(&name),
-            key: key_of(&name),
+            key: standard_key(&name),
             opt_in,
             shadowed_by,
         });
@@ -101,7 +90,7 @@ fn standards_of(home: &Path, key: &str) -> Vec<Standard> {
     for name in &project_names {
         out.push(Standard {
             path: own_dir.join(name),
-            key: key_of(name),
+            key: standard_key(name),
             opt_in: false,
             shadowed_by: None,
         });

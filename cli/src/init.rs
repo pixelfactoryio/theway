@@ -3,6 +3,8 @@
 
 use std::fs;
 use std::path::Path;
+use std::str::FromStr;
+use yaml_edit::{YamlFile, YamlNode};
 
 use crate::assets::{Manifest, read_manifest, shipped, shipped_names, write_manifest};
 use crate::io::{PathError, shown, write_atomic};
@@ -44,10 +46,6 @@ const SHIPPED_DIRS: [ShippedDir; 4] = [
 
 fn read(path: &Path) -> Result<Vec<u8>, PathError> {
     fs::read(path).map_err(|e| PathError::new(path, e))
-}
-
-fn write(path: &Path, data: &[u8]) -> Result<(), PathError> {
-    fs::write(path, data).map_err(|e| PathError::new(path, e))
 }
 
 /// Removes the file at `path`; a missing one is not an error.
@@ -196,7 +194,7 @@ fn copy_shipped(home: &Path, out: &mut Vec<String>) -> Result<(), PathError> {
                     } else {
                         remove_sibling = false;
                         let bak = backup_path(home, &rel, &current);
-                        write(&home.join(&bak), &current)?;
+                        write_atomic(&home.join(&bak), &current, None)?;
                         write_atomic(&dst, &shipped, None)?;
                         out.push(format!(
                             "Replaced {rel}; your previous version is in {bak}\n"
@@ -235,19 +233,25 @@ fn copy_shipped(home: &Path, out: &mut Vec<String>) -> Result<(), PathError> {
     write_manifest(home, &manifest)
 }
 
-/// The shipped config text with the `    enabled: false` line directly after `  <key>:` turned on for each key in
-/// `enabled`.
+/// The shipped config text with `standards.<key>.enabled` set to `true` for each key in `enabled` that has it, every
+/// other byte kept.
 fn enable_standards(text: &str, enabled: &[String]) -> String {
-    let mut lines: Vec<String> = text.split('\n').map(str::to_string).collect();
-    for i in 0..lines.len().saturating_sub(1) {
-        if lines[i + 1] != "    enabled: false" {
-            continue;
-        }
-        if enabled.iter().any(|key| lines[i] == format!("  {key}:")) {
-            lines[i + 1] = "    enabled: true".to_string();
+    let standards = YamlFile::from_str(text).ok().and_then(|file| {
+        let map = file.document()?.as_mapping()?.get_mapping("standards")?;
+        Some((file, map))
+    });
+    let Some((file, standards)) = standards else {
+        return text.to_string();
+    };
+    for key in enabled {
+        if let Some(YamlNode::Scalar(s)) = standards
+            .get_mapping(key.as_str())
+            .and_then(|m| m.get("enabled"))
+        {
+            s.set_value("true");
         }
     }
-    lines.join("\n")
+    file.to_string()
 }
 
 /// What `init` did: its progress lines, each with its newline, and the error that stopped it, after the lines
@@ -260,17 +264,17 @@ pub struct Initialized {
 fn init_files(home: &Path, enabled: &[String], lines: &mut Vec<String>) -> Result<(), PathError> {
     fs::create_dir_all(home).map_err(|e| PathError::new(home, e))?;
     let config = shipped("config.yaml");
-    write(&home.join("config.default.yaml"), &config)?;
+    write_atomic(&home.join("config.default.yaml"), &config, None)?;
     let target = home.join("config.yaml");
     if target.exists() {
         lines.push(
             "Kept existing config.yaml (shipped defaults: config.default.yaml)\n".to_string(),
         );
     } else if enabled.is_empty() {
-        write(&target, &config)?;
+        write_atomic(&target, &config, None)?;
     } else {
         let text = enable_standards(&String::from_utf8_lossy(&config), enabled);
-        write(&target, text.as_bytes())?;
+        write_atomic(&target, text.as_bytes(), None)?;
     }
     copy_shipped(home, lines)
 }
@@ -288,3 +292,6 @@ pub fn init(home: &Path, enabled: &[String]) -> Initialized {
     lines.push(format!("Initialized {}\n", shown(home)));
     Initialized { lines, error: None }
 }
+
+#[cfg(test)]
+mod tests;

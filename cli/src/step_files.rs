@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::ids::is_name;
-use crate::io::{Overlay, is_file_in, read_names, shown};
+use crate::io::{Overlay, is_file_in, md_files, read_names, shown};
 use crate::project::project_dir;
 
 /// The kinds of named files the resolver reads: workflows as `.yaml`, prompts as `.md`.
@@ -77,7 +77,10 @@ pub fn names_in(
     mut rejected: Option<&mut dyn FnMut(&Path)>,
     overlay: Option<&Overlay>,
 ) -> Vec<String> {
-    let mut entries = read_names(dir).unwrap_or_default();
+    let mut entries = match kind {
+        Kind::Prompts => md_files(dir, true),
+        Kind::Workflows => read_names(dir).unwrap_or_default(),
+    };
     if let Some(o) = overlay {
         for path in o.keys() {
             if path.parent() == Some(dir)
