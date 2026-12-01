@@ -23,6 +23,7 @@ node_modules/
 
 # Build
 dist/
+cli/target/
 
 # Dashboard assets written by the build
 src/dashboard/generated/
