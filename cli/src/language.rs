@@ -15,7 +15,7 @@ use crate::language_schema::{
 };
 use crate::step_files::{Kind, dirs_of, file_of, names_in, searched};
 use crate::text::{escaped, split_header};
-use crate::yaml_text::{Value, key_text, num_json, parse_yaml, scalar_text};
+use crate::yaml_text::{Value, key_text, parse_yaml, scalar_text};
 
 /// The version of the language this one replaces.
 const V1: &str = "theway.workflow/v1";
@@ -610,11 +610,7 @@ fn check_step(
     let mut tries = None;
     if has("tries") {
         match raw.get("tries") {
-            Some(Value::Num(n))
-                if n.is_finite() && n.fract() == 0.0 && (1.0..=10.0).contains(n) =>
-            {
-                tries = Some(*n as i64)
-            }
+            Some(Value::Int(n)) if (1..=10).contains(n) => tries = Some(*n),
             _ => by_key
                 .lines("tries")
                 .push(format!("{rel}: {at}.tries: {}", rule::TRIES)),
@@ -812,19 +808,7 @@ fn string_map(pairs: &[(String, String)]) -> Json {
 }
 
 fn value_json(v: &Value) -> Json {
-    match v {
-        Value::Null => Json::Null,
-        Value::Bool(b) => Json::Bool(*b),
-        Value::Num(n) => num_json(*n),
-        Value::Str(s) => Json::String(s.clone()),
-        Value::Seq(items) => Json::Array(items.iter().map(value_json).collect()),
-        Value::Map(entries) => Json::Object(
-            entries
-                .iter()
-                .map(|(k, v)| (key_text(k), value_json(v)))
-                .collect(),
-        ),
-    }
+    serde_json::to_value(v).unwrap_or_default()
 }
 
 fn matrix_json(m: &Option<Matrix>) -> Json {

@@ -21,7 +21,7 @@ use crate::store::ChangeStore;
 use crate::store::files::sha256;
 use crate::text::{Segment, path_segments, split_header};
 use crate::workflow::{join_and, marked_path};
-use crate::yaml_text::{Value, parse_yaml, yaml_error_line};
+use crate::yaml_text::{Doc, Value, parse_yaml};
 
 use super::changes::tilde;
 use super::context::{Answer, Ctx, known_project, unknown_project};
@@ -29,7 +29,6 @@ use super::draw::FILE_PREFIX;
 use super::edit::apply_workflow_edit;
 use super::find_prompt::{PromptHead, PromptInputRow};
 use super::view::{WorkflowEdit, workflow_view};
-use super::yaml_nodes::{Doc, Node};
 
 /// The order of a use: as a step, as an on-fail, as a value.
 const AS_ORDER: [&str; 3] = ["step", "on-fail", "value"];
@@ -446,76 +445,17 @@ pub fn list_prompts(ctx: &Ctx) -> Json {
     json!({ "folder": tilde(&ctx.home.join("prompts")), "prompts": prompts })
 }
 
-/// The line of a list item's `-`: the first `-` found going back from the item's start, over white space and
-/// comments.
-fn dash_line(doc: &Doc<'_>, start: usize) -> usize {
-    let text = doc.text;
-    let bytes = text.as_bytes();
-    let mut i = start as isize - 1;
-    loop {
-        while i >= 0 && bytes[i as usize].is_ascii_whitespace() {
-            i -= 1;
-        }
-        if i < 0 || bytes[i as usize] == b'-' {
-            break;
-        }
-        // On a comment's text: go back to before its `#` (at the line's start or after white space).
-        let line_start = text[..=i as usize].rfind('\n').map_or(0, |p| p + 1);
-        let line = &text[line_start..=i as usize];
-        let hash = line
-            .char_indices()
-            .find(|&(at, c)| c == '#' && (at == 0 || line[..at].ends_with(char::is_whitespace)));
-        let Some((at, _)) = hash else { break };
-        i = (line_start + at) as isize - 1;
-    }
-    let at = if i >= 0 && bytes[i as usize] == b'-' {
-        i as usize
-    } else {
-        start
-    };
-    doc.line_of(at)
-}
-
-/// The line (from 1) of the deepest segment of `segments` present in `text`'s YAML: a key's line, or for a list index
-/// the line of that item's `-`; `None` when not even the first segment is present.
-pub fn line_of_path(text: &str, segments: &[Segment]) -> Option<usize> {
-    let doc = Doc::parse(text)?;
-    let mut node: Option<&Node> = doc.root.as_ref();
-    let mut line = None;
-    for seg in segments {
-        let Some(n) = node else { break };
-        match seg {
-            Segment::Key(k) if n.is_map() => {
-                let Some((key, value)) = n.pairs().iter().find(|(key, _)| {
-                    key.scalar()
-                        .is_some_and(|v| crate::yaml_text::key_text(v) == *k)
-                }) else {
-                    break;
-                };
-                line = Some(doc.line_of(key.start));
-                node = Some(value);
-            }
-            Segment::Index(i) if n.is_seq() => {
-                let Some(item) = n.items().get(*i) else { break };
-                line = Some(dash_line(&doc, item.start));
-                node = Some(item);
-            }
-            _ => break,
-        }
-    }
-    line
-}
-
 /// The line of a workflow's check line, its own prefix already removed.
 fn workflow_line(text: &str, line: &str) -> Option<usize> {
     if FILE_PREFIX.is_match(line) || line.starts_with("version: ") {
         return None;
     }
+    let doc = Doc::parse(text);
     if line.starts_with("invalid YAML") {
-        return yaml_error_line(text);
+        return doc.error().map(|e| e.line);
     }
     let at = line.find(": ")?;
-    line_of_path(text, &path_segments(&line[..at]))
+    doc.line_of_path(&path_segments(&line[..at]))
 }
 
 /// The line of a prompt's check line, its own prefix already removed: a header key's line in the whole file.
@@ -526,7 +466,9 @@ fn prompt_line(text: &str, line: &str) -> Option<usize> {
     let at = line.find(": ")?;
     let h = split_header(text);
     let end = h.end?;
-    line_of_path(&h.lines[1..end].join("\n"), &path_segments(&line[..at])).map(|l| l + 1)
+    Doc::parse(&h.lines[1..end].join("\n"))
+        .line_of_path(&path_segments(&line[..at]))
+        .map(|l| l + 1)
 }
 
 /// The answer refusing an unlisted project or an invalid name, `None` when both are valid.
@@ -589,7 +531,7 @@ fn workflow_errors(
     if let Some(second) = second_default(&list(ctx, project, overlay), project, name) {
         out.push((
             second,
-            line_of_path(text, &[Segment::Key("default".to_string())]),
+            Doc::parse(text).line_of_path(&[Segment::Key("default".to_string())]),
         ));
     }
     out

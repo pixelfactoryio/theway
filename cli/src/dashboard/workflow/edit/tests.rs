@@ -16,8 +16,7 @@ use crate::dashboard::edit::{
 use crate::dashboard::find_prompt::{PromptHead, PromptInputRow};
 use crate::dashboard::form::{step_form, workflow_form};
 use crate::dashboard::view::{FieldValue, InputKey};
-use crate::dashboard::yaml_nodes::has_anchors;
-use crate::yaml_text::{Value, key_text, num_json, parse_yaml};
+use crate::yaml_text::{Doc, Value, parse_yaml};
 
 fn prompt(name: &str, inputs: &[(&str, bool)]) -> PromptHead {
     PromptHead {
@@ -97,19 +96,7 @@ fn comments_of(text: &str) -> Vec<String> {
 }
 
 fn to_json(v: &Value) -> Json {
-    match v {
-        Value::Null => Json::Null,
-        Value::Bool(b) => json!(b),
-        Value::Num(n) => num_json(*n),
-        Value::Str(s) => json!(s),
-        Value::Seq(items) => Json::Array(items.iter().map(to_json).collect()),
-        Value::Map(entries) => Json::Object(
-            entries
-                .iter()
-                .map(|(k, v)| (key_text(k), to_json(v)))
-                .collect(),
-        ),
-    }
+    serde_json::to_value(v).expect("JSON")
 }
 
 /// The parsed value of a text.
@@ -668,9 +655,9 @@ fn a_crlf_file_keeps_crlf_on_every_line() {
 
 #[test]
 fn anchors_and_aliases_are_detected() {
-    assert!(!has_anchors(SOURCE));
-    assert!(has_anchors("a: &x 1\nb: *x\n"));
-    assert!(has_anchors("a: &x {b: 1}\n"));
+    assert!(!Doc::has_anchors(SOURCE));
+    assert!(Doc::has_anchors("a: &x 1\nb: *x\n"));
+    assert!(Doc::has_anchors("a: &x {b: 1}\n"));
 }
 
 #[test]

@@ -6,7 +6,7 @@ use serde_json::json;
 use std::sync::LazyLock;
 
 use crate::change_names::CHANGE_FILE;
-use crate::change_text::{ChangeCheck, ChangeEdit, check_change_text, edited_change_text};
+use crate::change_text::{ChangeCheck, ChangeEdit, check_change_text, edited_checked};
 use crate::error::CliError;
 use crate::ids::check_change_id;
 use crate::io::{Env, shown};
@@ -82,17 +82,14 @@ fn tick_tasks(
     }
     if !todo.is_empty() {
         let mut text = String::from_utf8_lossy(&read.bytes).into_owned();
+        let mut checked = change.clone();
         for n in &todo {
-            match edited_change_text(
-                &text,
-                &ChangeEdit::Done {
-                    index: *n as i64 - 1,
-                    done: true,
-                },
-            ) {
-                Ok(t) => text = t,
-                Err(reason) => return Err(vec![format!("{}: {reason}", change_rel(id))]),
-            }
+            let edit = ChangeEdit::Done {
+                index: *n as i64 - 1,
+                done: true,
+            };
+            (text, checked) = edited_checked(&text, &checked, &edit)
+                .map_err(|reason| vec![format!("{}: {reason}", change_rel(id))])?;
         }
         match store.write_file(key, id, CHANGE_FILE, text.as_bytes(), &read.version) {
             Ok(WriteResult::Conflict(_)) => {

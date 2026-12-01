@@ -279,10 +279,6 @@ fn an_invalid_step_runs_on_gives_no_badge_on_the_step_nor_its_on_fail_a_rejected
         "    ? runs-on",
         "  - uses: prompts/implement.md",
         "    matrix: {lens: [1]}",
-        "  - uses: prompts/implement.md",
-        "    matrix:",
-        "      ? [a]",
-        "      : [x]",
         "",
     ]
     .join("\n");
@@ -308,11 +304,14 @@ fn an_invalid_step_runs_on_gives_no_badge_on_the_step_nor_its_on_fail_a_rejected
         .collect();
     assert_eq!(
         Json::Array(matrices),
-        json!([
-            ["matrix", { "source": "{lens: [1]}" }],
-            // A key that is not a scalar is named as the resolver names it.
-            ["matrix · 1", { "key": "a", "values": ["x"] }],
-        ])
+        json!([["matrix", { "source": "{lens: [1]}" }]])
+    );
+    // A key that is not a scalar makes the YAML invalid: the text is not drawn.
+    let complex =
+        format!("{text}  - uses: prompts/implement.md\n    matrix:\n      ? [a]\n      : [x]\n");
+    assert_eq!(
+        draw_workflow(&complex, &[], &prompts(), None),
+        Err("invalid YAML: a key must be a plain value at line 16, column 9".to_string())
     );
 }
 
@@ -332,10 +331,6 @@ fn an_aliased_runs_on_draws_as_the_resolver_resolves_it_a_matrix_with_too_many_a
         "  - uses: prompts/implement.md".to_string(),
         "  - uses: prompts/implement.md".to_string(),
         "    matrix:".to_string(),
-        format!("      ? {}", tens("*b")),
-        "      : [x]".to_string(),
-        "  - uses: prompts/implement.md".to_string(),
-        "    matrix:".to_string(),
         format!("      lens: {}", tens("*b")),
         String::new(),
     ]
@@ -349,14 +344,7 @@ fn an_aliased_runs_on_draws_as_the_resolver_resolves_it_a_matrix_with_too_many_a
         ]),
         json!([["agents · opus", "agents"], ["session", "session"]])
     );
-    assert_eq!(
-        json!([steps[2]["matrix"], steps[3]["matrix"]]),
-        json!(["matrix", "matrix"])
-    );
-    assert_eq!(
-        steps[2]["fields"]["matrix"],
-        json!({ "source": format!("? {}\n      : [x]\n", tens("*b")) })
-    );
+    assert_eq!(steps[2]["matrix"], json!("matrix"));
 }
 
 #[test]

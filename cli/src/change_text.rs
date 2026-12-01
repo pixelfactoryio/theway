@@ -6,10 +6,7 @@ use yaml_edit::{Mapping, ScalarStyle, ScalarValue, YamlFile, YamlNode};
 
 use crate::text::{Segment, escaped, path_segments};
 use crate::yaml_splice::{comment_ranges, moved, removed};
-use crate::yaml_text::{
-    Node, NodeKind, Value, json_string, key_text, parse_nodes, parse_yaml, quoted_unless_plain,
-    yaml_error_line,
-};
+use crate::yaml_text::{Doc, Node, NodeKind, Value, json_string, key_text, quoted_unless_plain};
 
 pub const CHANGE_VERSION: &str = "theway.change/v1beta1";
 
@@ -64,17 +61,17 @@ pub fn task_issues(v: &Value, at: &str) -> Vec<String> {
 
 pub const ANCHOR: &str = "anchors and aliases are not allowed";
 
-/// One `<where>: anchors and aliases are not allowed` line per anchor and per alias of `text`, in document order.
-/// `<where>` is the node's path in the error grammar of `change.yaml`, never deeper: a map key takes the path of the
-/// map that holds it, a node below a root key's value or below `tasks[i].<key>` the path of its nearest named
+/// One `<where>: anchors and aliases are not allowed` line per anchor and per alias of the document, in document
+/// order. `<where>` is the node's path in the error grammar of `change.yaml`, never deeper: a map key takes the path
+/// of the map that holds it, a node below a root key's value or below `tasks[i].<key>` the path of its nearest named
 /// ancestor; the root and the root map's keys have no path.
-pub fn anchor_issues(text: &str) -> Vec<String> {
+fn anchor_issues(doc: &Doc<'_>) -> Vec<String> {
     let mut out = Vec::new();
-    let Some(root) = parse_nodes(text) else {
+    let Some(root) = &doc.root else {
         return out;
     };
     fn flag(out: &mut Vec<String>, node: &Node, at: Option<&str>) {
-        if node.anchored {
+        if node.anchored() {
             out.push(match at {
                 None => ANCHOR.to_string(),
                 Some(w) => format!("{w}: {ANCHOR}"),
@@ -96,13 +93,13 @@ pub fn anchor_issues(text: &str) -> Vec<String> {
         }
     }
     let NodeKind::Map(entries) = &root.kind else {
-        all(&mut out, &root, None);
+        all(&mut out, root, None);
         return out;
     };
-    flag(&mut out, &root, None);
+    flag(&mut out, root, None);
     for (k, v) in entries {
         all(&mut out, k, None);
-        let key = escaped(&k.key_text());
+        let key = escaped(&node_key(k));
         let NodeKind::Seq(tasks) = &v.kind else {
             all(&mut out, v, Some(&key));
             continue;
@@ -124,7 +121,7 @@ pub fn anchor_issues(text: &str) -> Vec<String> {
                 all(
                     &mut out,
                     pv,
-                    Some(&format!("{at}.{}", escaped(&pk.key_text()))),
+                    Some(&format!("{at}.{}", escaped(&node_key(pk)))),
                 );
             }
         }
@@ -132,14 +129,21 @@ pub fn anchor_issues(text: &str) -> Vec<String> {
     out
 }
 
+/// A key node as text: a scalar's text, `""` for any other node.
+fn node_key(key: &Node) -> String {
+    key.scalar().map(key_text).unwrap_or_default()
+}
+
 /// The change a `change.yaml` text holds, or every reason it is invalid: `<where>: <message>`, or `<message>` alone
 /// for a file-level rule; collected in the file's key order, then the missing keys.
 pub fn check_change_text(text: &str) -> ChangeCheck {
-    let root = match parse_yaml(text) {
-        Ok(root) => root,
-        Err(e) => return Err(vec![e.reason]),
-    };
-    let anchors = anchor_issues(text);
+    check_doc(&Doc::parse(text))
+}
+
+/// The check of a parsed `change.yaml` (see `check_change_text`).
+fn check_doc(doc: &Doc<'_>) -> ChangeCheck {
+    let root = doc.value().map_err(|e| vec![e.reason])?;
+    let anchors = anchor_issues(doc);
     if !anchors.is_empty() {
         return Err(anchors);
     }
@@ -241,29 +245,31 @@ pub fn change_status(result: &ChangeCheck) -> ActiveStatus {
     }
 }
 
-/// The start line of the node `segments` names in `root`: a key's, a list item's; with `map`, the map's at the path.
-fn start_of(root: &Node, segments: &[Segment], map: bool) -> Option<usize> {
+/// The start line of the node `segments` names in the document: a key's, a list item's; with `map`, the map's at the
+/// path.
+fn start_of(doc: &Doc<'_>, segments: &[Segment], map: bool) -> Option<usize> {
+    let root = doc.root.as_ref()?;
     let mut node = root;
-    let mut at = root.start.line();
+    let mut at = root.start;
     for seg in segments {
         match (seg, &node.kind) {
             (Segment::Key(s), NodeKind::Map(entries)) => {
-                let (k, v) = entries.iter().find(|(k, _)| escaped(&k.key_text()) == *s)?;
-                at = k.start.line();
+                let (k, v) = entries.iter().find(|(k, _)| escaped(&node_key(k)) == *s)?;
+                at = k.start;
                 node = v;
             }
             (Segment::Index(i), NodeKind::Seq(items)) => {
                 let item = items.get(*i)?;
-                at = item.start.line();
+                at = item.start;
                 node = item;
             }
             _ => return None,
         }
     }
     if map {
-        return matches!(node.kind, NodeKind::Map(_)).then(|| node.start.line());
+        return node.is_map().then(|| doc.line_of(node.start));
     }
-    Some(at)
+    Some(doc.line_of(at))
 }
 
 /// One issue of a `change.yaml`, with the 1-based line it names.
@@ -277,16 +283,16 @@ pub struct TextError {
 /// it names none: an invalid YAML on its error's line, `<path>.<key>: is required` on the map at `<path>` (the root's
 /// first line for a root key).
 pub fn change_text_errors(text: &str) -> Vec<TextError> {
-    let Err(issues) = check_change_text(text) else {
+    let doc = Doc::parse(text);
+    let Err(issues) = check_doc(&doc) else {
         return Vec::new();
     };
-    let root = parse_nodes(text);
     issues
         .into_iter()
         .map(|issue| {
             if issue.starts_with("invalid YAML") {
                 return TextError {
-                    line: yaml_error_line(text),
+                    line: doc.error().map(|e| e.line),
                     text: issue,
                 };
             }
@@ -297,13 +303,11 @@ pub fn change_text_errors(text: &str) -> Vec<TextError> {
                 };
             };
             let segments = path_segments(&issue[..colon]);
-            let line = root.as_ref().and_then(|r| {
-                if &issue[colon + 2..] == "is required" {
-                    start_of(r, &segments[..segments.len().saturating_sub(1)], true)
-                } else {
-                    start_of(r, &segments, false)
-                }
-            });
+            let line = if &issue[colon + 2..] == "is required" {
+                start_of(&doc, &segments[..segments.len().saturating_sub(1)], true)
+            } else {
+                start_of(&doc, &segments, false)
+            };
             TextError { text: issue, line }
         })
         .collect()
@@ -401,10 +405,18 @@ fn set_text(map: &Mapping, key: &str, value: &str, flow: bool) {
 /// directly above it. An edit that changes no value returns the source text. The source and the result must pass
 /// the check.
 pub fn edited_change_text(text: &str, edit: &ChangeEdit) -> Result<String, &'static str> {
+    let change = check_change_text(text).map_err(|_| refusal::CHECK)?;
+    edited_checked(text, &change, edit).map(|(edited, _)| edited)
+}
+
+/// `text`, whose check gave `change`, with one edit applied (see `edited_change_text`), and the check of the result.
+pub fn edited_checked(
+    text: &str,
+    change: &Change,
+    edit: &ChangeEdit,
+) -> Result<(String, Change), &'static str> {
     use refusal::*;
-    if check_change_text(text).is_err() {
-        return Err(CHECK);
-    }
+    let unchanged = || Ok((text.to_string(), change.clone()));
     let file = YamlFile::from_str(text).map_err(|_| CHECK)?;
     let doc = file.document().ok_or(CHECK)?;
     let root = doc.as_mapping().ok_or(CHECK)?;
@@ -427,14 +439,14 @@ pub fn edited_change_text(text: &str, edit: &ChangeEdit) -> Result<String, &'sta
             if *done {
                 match current {
                     Some(YamlNode::Scalar(s)) if s.as_bool() == Some(true) => {
-                        return Ok(text.to_string());
+                        return unchanged();
                     }
                     Some(YamlNode::Scalar(s)) => s.set_value("true"),
                     _ => t.set("done", true),
                 }
             } else {
                 if current.is_none() {
-                    return Ok(text.to_string());
+                    return unchanged();
                 }
                 t.remove("done");
             }
@@ -452,11 +464,9 @@ pub fn edited_change_text(text: &str, edit: &ChangeEdit) -> Result<String, &'sta
                 return Err(EMPTY);
             }
             let t = task(*index).ok_or(CHECK)?;
-            let current = check_change_text(text)
-                .ok()
-                .and_then(|c| c.tasks.get(*index as usize).map(|x| x.text.clone()));
-            if current.as_deref() == Some(value.as_str()) {
-                return Ok(text.to_string());
+            let current = change.tasks.get(*index as usize).map(|x| x.text.as_str());
+            if current == Some(value.as_str()) {
+                return unchanged();
             }
             set_text(&t, "text", &value, seq.is_flow_style() || t.is_flow_style());
             file.to_string()
@@ -468,9 +478,8 @@ pub fn edited_change_text(text: &str, edit: &ChangeEdit) -> Result<String, &'sta
             if wanted.trim().is_empty() {
                 return Err(EMPTY);
             }
-            let current = check_change_text(text).ok().map(|c| c.description);
-            if current.as_deref() == Some(wanted.as_str()) {
-                return Ok(text.to_string());
+            if change.description == *wanted {
+                return unchanged();
             }
             set_text(&root, "description", wanted, root.is_flow_style());
             file.to_string()
@@ -511,7 +520,7 @@ pub fn edited_change_text(text: &str, edit: &ChangeEdit) -> Result<String, &'sta
                 return Err(POSITION);
             }
             if from == to {
-                return Ok(text.to_string());
+                return unchanged();
             }
             let (from, to) = (*from as usize, *to as usize);
             if seq.is_flow_style() {
@@ -547,12 +556,10 @@ pub fn edited_change_text(text: &str, edit: &ChangeEdit) -> Result<String, &'sta
         }
     };
     if printed == text {
-        return Ok(text.to_string());
+        return unchanged();
     }
-    if check_change_text(&printed).is_err() {
-        return Err(CHECK);
-    }
-    Ok(printed)
+    let checked = check_change_text(&printed).map_err(|_| CHECK)?;
+    Ok((printed, checked))
 }
 
 #[cfg(test)]
