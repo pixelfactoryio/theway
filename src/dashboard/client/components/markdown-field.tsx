@@ -100,13 +100,18 @@ export function MarkdownField({
   // Every change of the text is written through; a text set from `value` is not written back.
   const syncing = useRef(false)
   const shown = useRef(value)
+  // The texts the field wrote that the draft has not caught up with: a draft whose answers arrive after the next
+  // keystrokes (the workflow's, edited by the server) gives them back as `value`, and they must not replace the text.
+  const own = useRef(new Set<string>())
   useEffect(
     () =>
       store.subscribe(() => {
         const text = store.state.sliceDoc()
         if (text === shown.current) return
         shown.current = text
-        if (!syncing.current) latest.current(text)
+        if (syncing.current) return
+        own.current.add(text)
+        latest.current(text)
       }),
     [store],
   )
@@ -116,7 +121,11 @@ export function MarkdownField({
   useEffect(() => {
     if (value === written.current) return
     written.current = value
-    if (value === store.state.sliceDoc()) return
+    if (value === store.state.sliceDoc()) {
+      own.current.clear()
+      return
+    }
+    if (own.current.has(value)) return
     syncing.current = true
     try {
       store.dispatch({

@@ -1,5 +1,8 @@
+import { isolateHistory } from "@codemirror/commands"
 import { useQueryClient } from "@tanstack/react-query"
-import { useCallback, useMemo } from "react"
+import { useCallback, useMemo, useRef } from "react"
+
+import type { WorkflowEdit } from "../../contract"
 
 import { type CodeLanguage, draftState } from "@/components/code-view"
 import { failureOf, getJson } from "@/data/api"
@@ -8,6 +11,7 @@ import type { DraftSet, Outcome } from "@/drafts/draft-set"
 import { useDrafts } from "@/drafts/use-drafts"
 import { type FileBody, FileBodySchema, headerOf } from "@/lib/files"
 import { leavesFile } from "@/lib/routes"
+import type { HistoryMode } from "@/components/workflow-fields"
 
 /** The number of errors of `text`: the applied check's when it holds that text, else a new check's (0 when it fails). */
 async function errorsOf(set: DraftSet, name: string, text: string): Promise<number> {
@@ -45,7 +49,9 @@ export function useFileDraft({
   // The file's route, once no refetch runs.
   const files = useMemo(
     () =>
-      file === undefined || fetching ? [] : [{ name, text: file.text, version: file.version, errors: file.errors }],
+      file === undefined || fetching
+        ? []
+        : [{ name, text: file.text, version: file.version, errors: file.errors, view: file.view }],
     [file, fetching, name],
   )
   const drafts = useDrafts({
@@ -55,7 +61,12 @@ export function useFileDraft({
     check: async (_, text): Promise<Outcome> => {
       const r = await writes.checkFile(kind, project, name, text)
       return r.status === 200 && r.body !== null
-        ? { ok: true, errors: r.body.errors, header: kind === "prompts" ? headerOf(r.body) : null }
+        ? {
+            ok: true,
+            errors: r.body.errors,
+            header: kind === "prompts" ? headerOf(r.body) : null,
+            view: r.body.view ?? null,
+          }
         : { ok: false, error: failureOf(r) }
     },
     refetch: async () => {
@@ -66,7 +77,7 @@ export function useFileDraft({
         return e instanceof Error ? e.message : String(e)
       }
       queryClient.setQueryData(queryKeys.file(path), fresh)
-      return { text: fresh.text, version: fresh.version, errors: fresh.errors }
+      return { text: fresh.text, version: fresh.version, errors: fresh.errors, view: fresh.view }
     },
     errorCount: (n, text) => errorsOf(drafts.set, n, text),
     leaves: (target) => leavesFile({ fileKind: kind, project, name }, target),
@@ -95,6 +106,54 @@ export function useFileDraft({
     [set, writes, kind, project, name, doReload],
   )
 
+  // A workflow's edits run one at a time, each on the text the draft holds when it starts.
+  const queue = useRef<Promise<unknown>>(Promise.resolve())
+  /**
+   * Has the server apply `op` to the workflow's draft: the edited text replaces the draft as one change with its history
+   * annotation, and its lines and view are applied with it. An edit the server cannot apply, or whose draft changed
+   * while it ran (an Undo), changes nothing; a failed request shows its reason.
+   */
+  const edit = useCallback(
+    (op: WorkflowEdit, mode: HistoryMode = "full"): Promise<boolean> => {
+      const run = async (): Promise<boolean> => {
+        const before = set.get(name)
+        if (before === undefined) return false
+        const text = before.store.state.sliceDoc()
+        const res = await writes.editWorkflow(project, name, text, op)
+        if (res.status !== 200 || res.body === null) {
+          set.fail(name, failureOf(res))
+          return false
+        }
+        const now = set.get(name)
+        const next = res.body.text
+        if (now === undefined || now.store.state.sliceDoc() !== text || next === text) return false
+        now.store.dispatch({
+          changes: { from: 0, to: now.store.state.doc.length, insert: next },
+          annotations: mode === null ? [] : [isolateHistory.of(mode)],
+        })
+        set.known(name, now.store.state.sliceDoc(), {
+          ok: true,
+          errors: res.body.errors,
+          header: null,
+          view: res.body.view,
+        })
+        return true
+      }
+      const p = queue.current.then(run, run)
+      queue.current = p
+      return p
+    },
+    [set, writes, project, name],
+  )
+
+  /** Checks the draft now when no answer holds its text. */
+  const flush = useCallback(() => set.flush(name), [set, name])
+  /** Checks the draft's text again, as when the prompts it names changed. */
+  const recheck = useCallback(() => {
+    const now = set.text(name)
+    if (now !== null) void set.runCheck(name, now)
+  }, [set, name])
+
   return {
     store: d?.store ?? null,
     loaded: d?.loaded ?? null,
@@ -102,6 +161,13 @@ export function useFileDraft({
     dirty: set.isDirty(name),
     /** The lines shown: none after a failed check. */
     errors: d === undefined || d.checkFailure !== null ? [] : d.result.errors,
+    /** A workflow's view of the last answer applied: its text's while it is checked, an older text's until then. */
+    view: d?.result.view ?? null,
+    /** Whether the answer applied holds the draft's text. */
+    current: d !== undefined && d.result.text === text,
+    edit,
+    flush,
+    recheck,
     checkFailure: d?.checkFailure ?? null,
     conflict: d?.conflict ?? false,
     saveFailure: d?.saveFailure ?? null,

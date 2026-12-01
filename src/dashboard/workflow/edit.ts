@@ -1,11 +1,10 @@
 /**
- * Editing a workflow's text from the canvas: each edit loads the text with `parseDocument`, changes the Document's
- * nodes and prints it again, so values, comments, blank lines and scalar styles stay as written. Pure: no React, no
- * DOM.
+ * Editing a workflow's text from its page: each edit loads the text with `parseDocument`, changes the Document's nodes
+ * and prints it again, so values, comments, blank lines and scalar styles stay as written. Pure: no `node:` import.
  */
 import { type Document, isAlias, isMap, isScalar, isSeq, type Pair, parseDocument, visit, YAMLMap, YAMLSeq } from "yaml"
-import { promptUses } from "../../../core/language-schema"
-import { lineSeparatorOf, type PromptRow } from "./files"
+import { promptUses } from "../../core/language-schema"
+import type { PromptHeader, WorkflowEdit } from "../contract"
 import { isNull, keyOf, node } from "./yaml-nodes"
 
 /** How every edit prints the Document. */
@@ -32,7 +31,8 @@ export function editText(text: string, change: (doc: Document, root: YAMLMap) =>
     change(doc, doc.contents)
     const out = doc.toString(PRINT)
     if (out === before) return text
-    return lineSeparatorOf(text) === "\r\n" ? out.replaceAll("\n", "\r\n") : out
+    const at = text.indexOf("\n")
+    return at > 0 && text[at - 1] === "\r" ? out.replaceAll("\n", "\r\n") : out
   } catch {
     return text
   }
@@ -88,7 +88,7 @@ const requiredValue = (root: YAMLMap, name: string): string =>
   inputNames(root).includes(name) ? `\${{ inputs.${name} }}` : ""
 
 /** The `with` a new step or on-fail writes: its prompt's required inputs, in declaration order; `null` for none. */
-function requiredWith(root: YAMLMap, prompt: PromptRow): Record<string, string> | null {
+function requiredWith(root: YAMLMap, prompt: PromptHeader): Record<string, string> | null {
   const required = prompt.inputs.filter((i) => i.required)
   return required.length === 0 ? null : Object.fromEntries(required.map((i) => [i.name, requiredValue(root, i.name)]))
 }
@@ -98,7 +98,7 @@ function requiredWith(root: YAMLMap, prompt: PromptRow): Record<string, string> 
  * required inputs that are missing are added, the other keys are removed, and a `with` left empty is removed. A `with`
  * that is neither a map nor null is left untouched.
  */
-function changeWith(doc: Document, root: YAMLMap, map: YAMLMap, prompt: PromptRow): void {
+function changeWith(doc: Document, root: YAMLMap, map: YAMLMap, prompt: PromptHeader): void {
   const declared = new Set(prompt.inputs.map((i) => i.name))
   let w = node(map, "with")
   if (map.has("with") && !isMap(w) && !isNull(w)) return
@@ -149,7 +149,7 @@ function setWith(doc: Document, map: YAMLMap, name: string, value: string, requi
  * inputs in its declaration order (no `with` when it has none). With `steps: []` or no `steps` key, the step goes in
  * the list the Document holds, created when absent, set to block style when it was empty.
  */
-export function addStep(text: string, at: number, prompt: PromptRow): string {
+export function addStep(text: string, at: number, prompt: PromptHeader): string {
   return editText(text, (doc, root) => {
     let seq = node(root, "steps")
     if (!isSeq(seq)) {
@@ -189,7 +189,7 @@ export function removeStep(text: string, index: number): string {
 }
 
 /** Changes the prompt of step `index`: its `uses`, and the Change rule on its `with`. */
-export function changeStepPrompt(text: string, index: number, prompt: PromptRow): string {
+export function changeStepPrompt(text: string, index: number, prompt: PromptHeader): string {
   return editText(text, (doc, root) => {
     const step = stepOf(root, index)
     step.set("uses", promptUses(prompt.name))
@@ -263,7 +263,7 @@ export function setMatrixValues(text: string, index: number, values: readonly st
  * and the Change rule on its `with`; otherwise it is written as the string `prompts/<name>.md`, or as a block map of
  * `uses` then `with` when a required input must be written. A step with no `tries` gets `tries: 1`.
  */
-export function setOnFail(text: string, index: number, prompt: PromptRow | null): string {
+export function setOnFail(text: string, index: number, prompt: PromptHeader | null): string {
   return editText(text, (doc, root) => {
     const step = stepOf(root, index)
     if (prompt === null) {
@@ -402,7 +402,7 @@ export function removeInput(text: string, name: string): string {
 }
 
 /** A field of an input declaration. */
-export type InputKey = "type" | "description" | "required" | "default"
+type InputKey = Extract<WorkflowEdit, { kind: "input-field" }>["key"]
 
 /**
  * Sets a field of input `name`: `type: text`, `required: false` and an empty `default` remove their key, `description`
@@ -436,4 +436,63 @@ export function setInputField(text: string, name: string, key: InputKey, value: 
       else d.set("default", value)
     } else d.set("description", value)
   })
+}
+
+// ---------------------------------------------------------------------------------------------------------------------
+// The page's edits
+
+/**
+ * `text` with `edit` applied: `text` itself when the edit cannot apply. A prompt is named by its row of `prompts` (its
+ * name and project); one that is not listed refuses the edit.
+ */
+export function applyWorkflowEdit(text: string, edit: WorkflowEdit, prompts: readonly PromptHeader[]): string {
+  const row = (key: { name: string; project: string | null }): PromptHeader | undefined =>
+    prompts.find((p) => p.name === key.name && p.project === key.project)
+  switch (edit.kind) {
+    case "add-step": {
+      const p = row(edit.prompt)
+      return p === undefined ? text : addStep(text, edit.at, p)
+    }
+    case "move-step":
+      return moveStep(text, edit.index, edit.delta)
+    case "remove-step":
+      return removeStep(text, edit.index)
+    case "step-prompt": {
+      const p = row(edit.prompt)
+      return p === undefined ? text : changeStepPrompt(text, edit.index, p)
+    }
+    case "step-key":
+      return setStepKey(text, edit.index, edit.key, edit.value)
+    case "step-with":
+      return setStepWith(text, edit.index, edit.name, edit.value, edit.required)
+    case "matrix":
+      return setMatrix(text, edit.index, edit.on)
+    case "matrix-key":
+      return renameMatrixKey(text, edit.index, edit.name)
+    case "matrix-values":
+      return setMatrixValues(text, edit.index, edit.values)
+    case "on-fail": {
+      if (edit.prompt === null) return setOnFail(text, edit.index, null)
+      const p = row(edit.prompt)
+      return p === undefined ? text : setOnFail(text, edit.index, p)
+    }
+    case "on-fail-with":
+      return setOnFailWith(text, edit.index, edit.name, edit.value, edit.required)
+    case "on-fail-model":
+      return setOnFailModel(text, edit.index, edit.value)
+    case "tries":
+      return setTries(text, edit.index, edit.tries)
+    case "workflow-key":
+      return setWorkflowKey(text, edit.key, edit.value)
+    case "default":
+      return setDefault(text, edit.on)
+    case "add-input":
+      return addInput(text)
+    case "rename-input":
+      return renameInput(text, edit.from, edit.to)
+    case "remove-input":
+      return removeInput(text, edit.name)
+    case "input-field":
+      return setInputField(text, edit.name, edit.key, edit.value)
+  }
 }

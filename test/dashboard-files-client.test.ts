@@ -19,10 +19,9 @@ import {
   workflowValues,
 } from "../src/dashboard/client/lib/files"
 import { NONE } from "../src/dashboard/client/lib/list-filter"
+import { drawWorkflow, isDefaultText } from "../src/dashboard/workflow/draw"
 import {
-  drawWorkflow,
   findPrompt,
-  isDefaultText,
   keyLabel,
   type Selection,
   selectionFromSearch,

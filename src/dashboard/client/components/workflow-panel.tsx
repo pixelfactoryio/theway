@@ -1,5 +1,5 @@
 import { PlusIcon, XIcon } from "lucide-react"
-import { useId, useState } from "react"
+import { useCallback, useId, useRef, useState } from "react"
 
 import { WORKFLOW_INPUT_TYPES } from "../../../core/language-schema"
 import { PropertyCard } from "@/components/property-card"
@@ -23,16 +23,8 @@ import {
   RUNS_ON_OPTIONS,
   type Write,
 } from "@/components/workflow-fields"
-import {
-  addInput,
-  type InputKey,
-  removeInput,
-  renameInput,
-  setDefault,
-  setInputField,
-  setWorkflowKey,
-} from "@/lib/workflow-edit"
-import { type InputForm, keyError, workflowForm } from "@/lib/workflow-form"
+import type { WorkflowEdit } from "../../contract"
+import { type InputForm, keyError, type WorkflowForm } from "@/lib/workflow-form"
 import { placeLine } from "@/lib/workflow-place"
 
 const TYPE_OPTIONS: Option[] = WORKFLOW_INPUT_TYPES.map((t) => ({ value: t, label: t }))
@@ -59,8 +51,16 @@ function InputBox({
   const id = (k: string) => `${idPrefix}-${index}-${k}`
   const nameErr = typed === null ? null : keyError(typed, siblings)
   const at = (k: string) => lines.get(`inputs.${input.name}.${k}`)
+  type InputKey = Extract<WorkflowEdit, { kind: "input-field" }>["key"]
   const field = (k: InputKey, value: string | boolean, mode: HistoryMode = "full") =>
-    write((t) => setInputField(t, input.name, k, value), mode)
+    write({ kind: "input-field", name: input.name, key: k, value }, mode)
+  // The name each rename starts from: the last one written while the name field has focus, as its answers arrive after
+  // the next keystrokes.
+  const renamed = useRef<string | null>(null)
+  const onTyped = useCallback((t: string | null) => {
+    setTyped(t)
+    if (t === null) renamed.current = null
+  }, [])
   const editable = input.editable && !disabled
   return (
     <div className="flex flex-col border-t first:border-t-0">
@@ -71,8 +71,12 @@ function InputBox({
             label="Input name"
             value={disabled ? null : input.name}
             siblings={siblings}
-            onTyped={setTyped}
-            onWrite={(v, mode) => write((t) => renameInput(t, input.name, v), mode)}
+            onTyped={onTyped}
+            onWrite={(v, mode) => {
+              const from = renamed.current ?? input.name
+              renamed.current = v
+              return write({ kind: "rename-input", from, to: v }, mode)
+            }}
           />
           <Tooltip>
             <TooltipTrigger
@@ -83,7 +87,7 @@ function InputBox({
                   aria-label={`Remove input ${input.name}`}
                   disabled={disabled}
                   className="text-muted-foreground"
-                  onClick={() => write((t) => removeInput(t, input.name))}
+                  onClick={() => void write({ kind: "remove-input", name: input.name })}
                 />
               }
             >
@@ -145,10 +149,16 @@ function InputBox({
  * `default`) and Inputs (each input's name, `type`, `description`, `required` and `default`, with Add input in its
  * header). The workflow's lines go under their fields; the others in the Workflow card, under its header.
  */
-export function WorkflowEditPanel({ text, lines, write }: { text: string; lines: readonly string[]; write: Write }) {
+export function WorkflowEditPanel({
+  form,
+  lines,
+  write,
+}: {
+  form: WorkflowForm
+  lines: readonly string[]
+  write: Write
+}) {
   const uid = useId()
-  const form = workflowForm(text)
-  if (form === null) return null
   const names = form.inputs.map((i) => i.name)
   const places = lines
     .map((line) => ({ line, place: placeLine(line, names) }))
@@ -169,7 +179,7 @@ export function WorkflowEditPanel({ text, lines, write }: { text: string; lines:
           <DraftMarkdown
             label="Workflow description"
             value={form.description}
-            onWrite={(v, mode) => write((t) => setWorkflowKey(t, "description", v), mode)}
+            onWrite={(v, mode) => write({ kind: "workflow-key", key: "description", value: v }, mode)}
           />
           {form.description === null ? <FieldNote>{ON_YAML}</FieldNote> : null}
         </PanelField>
@@ -179,7 +189,9 @@ export function WorkflowEditPanel({ text, lines, write }: { text: string; lines:
             value={form.runsOn}
             options={RUNS_ON_OPTIONS}
             placeholder="Not set"
-            onChange={(v) => v !== null && write((t) => setWorkflowKey(t, "runs-on", v))}
+            onChange={(v) => {
+              if (v !== null) void write({ kind: "workflow-key", key: "runs-on", value: v })
+            }}
           />
         </PanelField>
         <PanelField yamlKey="default" htmlFor={id("default")} errors={fields.get("default")}>
@@ -188,7 +200,7 @@ export function WorkflowEditPanel({ text, lines, write }: { text: string; lines:
             size="sm"
             checked={form.default === true}
             disabled={form.default === null}
-            onCheckedChange={(v) => write((t) => setDefault(t, v))}
+            onCheckedChange={(v) => void write({ kind: "default", on: v })}
           />
           {form.default === null ? <FieldNote>{ON_YAML}</FieldNote> : null}
         </PanelField>
@@ -197,7 +209,12 @@ export function WorkflowEditPanel({ text, lines, write }: { text: string; lines:
         title="Inputs"
         meta={form.inputs.length}
         action={
-          <Button variant="outline" size="xs" disabled={!form.inputsEditable} onClick={() => write((t) => addInput(t))}>
+          <Button
+            variant="outline"
+            size="xs"
+            disabled={!form.inputsEditable}
+            onClick={() => void write({ kind: "add-input" })}
+          >
             <PlusIcon aria-hidden="true" />
             Add input
           </Button>

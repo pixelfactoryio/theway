@@ -17,7 +17,10 @@ import { escaped } from "../core/text"
 import { changeDetail, datedArchives, listChanges } from "./changes"
 import { type DashboardContext, knownProject, UNKNOWN_PROJECT } from "./context"
 import type { ProjectList } from "./contract"
-import { checkDraft, listPrompts, listWorkflows, promptFile, workflowFile } from "./files"
+import { changeTextErrors } from "../core/change-text"
+import { checkDraft, editWorkflow, listPrompts, listWorkflows, promptFile, workflowFile } from "./files"
+import { emptyText } from "./new-file-text"
+import { workflowEditOf } from "./workflow/view"
 import { projects } from "./projects"
 import {
   type Answer,
@@ -232,6 +235,23 @@ export function createApp(
     const f = fields(await body(c), { kind: "string", project: "string?", name: "string", text: "string" })
     if (f === null || (f.kind !== "workflows" && f.kind !== "prompts")) return invalid()
     return reply(checkDraft(ctx, f.kind, f.project, f.name, f.text))
+  })
+  app.post("/api/workflows/edit", async (c) => {
+    const b = await body(c)
+    const f = fields(b, { project: "string?", name: "string", text: "string" })
+    const edit = workflowEditOf((b as { edit?: unknown } | undefined)?.edit)
+    if (f === null || edit === null) return invalid()
+    return reply(editWorkflow(ctx, f.project, f.name, f.text, edit))
+  })
+  app.post("/api/new-file-text", async (c) => {
+    const f = fields(await body(c), { kind: "string", description: "string" })
+    if (f === null || (f.kind !== "workflows" && f.kind !== "prompts")) return invalid()
+    return json(200, { text: emptyText(f.kind, f.description) })
+  })
+  app.post("/api/changes/check", async (c) => {
+    const f = fields(await body(c), { text: "string" })
+    if (f === null) return invalid()
+    return json(200, { errors: changeTextErrors(f.text) })
   })
   for (const kind of ["workflows", "prompts"] as const) {
     for (const [scope, projectOfParams] of [

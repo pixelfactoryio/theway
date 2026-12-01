@@ -27,10 +27,10 @@ test("the formatting keys take precedence, prevent the default and stop the even
   expect(editor).not.toMatch(/sonner|toast/)
 })
 
-test("the change page checks change.yaml with src/core/change-text", () => {
+test("the change page checks change.yaml through the server, and imports no YAML reader", () => {
   const page = readFileSync(join(CLIENT, "pages", "change", "active.tsx"), "utf-8")
-  expect(page).toMatch(/from "(\.\.\/){3,4}core\/change-text"/)
-  expect(page).toContain("changeTextErrors")
+  expect(page).not.toMatch(/core\/change-text"|from "yaml"/)
+  expect(page).toContain("writes.checkChange")
 })
 
 test("splitTask cuts a task at its first clause or sentence, outside code, within 160 characters", () => {

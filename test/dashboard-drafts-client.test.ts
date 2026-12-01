@@ -91,7 +91,7 @@ test("a clean draft follows a refetch, with its lines; a dirty one ignores it", 
   ])
   expect(set.text("a.md")).toBe("a2")
   expect(set.get("a.md")!.loaded).toEqual({ text: "a2", version: "2" })
-  expect(set.get("a.md")!.result).toEqual({ text: "a2", errors: [line("bad")], header: null })
+  expect(set.get("a.md")!.result).toEqual({ text: "a2", errors: [line("bad")], header: null, view: null })
   expect(set.isDirty("a.md")).toBe(false)
   expect(set.text("b.md")).toBe("b!")
   expect(set.get("b.md")!.loaded).toEqual({ text: "b", version: "1" })
@@ -194,7 +194,7 @@ test("checks in flight are deduped by text, and an answer for a text the draft n
 
   // The draft moves on before the answer for "x1" arrives: that answer is dropped.
   type(set, "p.md", "2")
-  answers.get("x1")!.resolve({ ok: true, errors: [line("stale")], header: null })
+  answers.get("x1")!.resolve({ ok: true, errors: [line("stale")], header: null, view: null })
   await a
   await tick()
   expect(set.get("p.md")!.result.errors).toEqual([])
@@ -202,11 +202,11 @@ test("checks in flight are deduped by text, and an answer for a text the draft n
   // The answer for the text the draft holds is applied, with the header fields while it differs from the file.
   const header = { header: true, description: "d", model: "opus", inputs: [] }
   const c = set.runCheck("p.md", "x12")
-  answers.get("x12")!.resolve({ ok: true, errors: [line("fresh")], header })
+  answers.get("x12")!.resolve({ ok: true, errors: [line("fresh")], header, view: null })
   await c
   await tick()
   const d = set.get("p.md")!
-  expect(d.result).toEqual({ text: "x12", errors: [line("fresh")], header })
+  expect(d.result).toEqual({ text: "x12", errors: [line("fresh")], header, view: null })
   expect(d.details).toEqual(header)
 
   // A failed check is kept apart from the lines.
@@ -223,7 +223,7 @@ test("an edit is checked after the delay, and a save keeps the check's lines as 
   const checked: string[] = []
   const { set } = setOf(undefined, async (_, text) => {
     checked.push(text)
-    return { ok: true, errors: text.includes("!") ? [line("bang")] : [], header: null }
+    return { ok: true, errors: text.includes("!") ? [line("bang")] : [], header: null, view: null }
   })
   set.sync([{ name: "p.md", text: "x", version: "1" }])
   set.edited("p.md")
@@ -240,6 +240,6 @@ test("an edit is checked after the delay, and a save keeps the check's lines as 
   type(set, "p.md", "?")
   set.discard("p.md")
   expect(set.text("p.md")).toBe("x!")
-  expect(set.get("p.md")!.result).toEqual({ text: "x!", errors: [line("bang")], header: null })
+  expect(set.get("p.md")!.result).toEqual({ text: "x!", errors: [line("bang")], header: null, view: null })
   set.dispose()
 })

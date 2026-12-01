@@ -19,7 +19,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { DIALOG_TITLE } from "@/components/ui-classes"
 import { failureOf, getJson } from "@/data/api"
 import { apiPath, useLabel, useProjects, usePrompts, useWorkflows, useWrites } from "@/data/queries"
-import { emptyText, NAME } from "@/lib/edit"
+import { NAME } from "@/lib/edit"
 import { FileBodySchema, rowId } from "@/lib/files"
 import { to } from "@/lib/routes"
 import { useCurrentKey } from "@/shell/projects"
@@ -85,8 +85,15 @@ function NewFileForm({ kind, close }: { kind: Kind; close: () => void }) {
     setBusy(true)
     setFailure(null)
     let text: string
-    if (from === "empty") text = emptyText(kind, description)
-    else {
+    if (from === "empty") {
+      const empty = await writes.newFileText(kind, description)
+      if (empty.status !== 200 || empty.body === null) {
+        setFailure(failureOf(empty))
+        setBusy(false)
+        return
+      }
+      text = empty.body.text
+    } else {
       const source = files.find((f) => rowId(f) === from)
       try {
         text = (await getJson(apiPath.file(kind, source?.project ?? null, source?.name ?? ""), FileBodySchema)).text

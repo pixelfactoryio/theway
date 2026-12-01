@@ -1,10 +1,19 @@
 /** The home's workflow and prompt files as the Workflows and Prompts pages show them. Pure: no React, no DOM. */
-import type { CheckBody, FileError, PromptRow, Use, WorkflowRow } from "../../contract"
+import type { CheckBody, FileError, PromptRow, Use, WorkflowRow, WorkflowView } from "../../contract"
 import { byText, splitHeader } from "../../../core/text"
 import { countOf, NONE } from "./list-filter"
 
 export { byFile } from "../../../core/text"
-export type { CheckBody, FileBody, FileError, PromptInputRow, PromptRow, Use, WorkflowRow } from "../../contract"
+export type {
+  CheckBody,
+  FileBody,
+  FileError,
+  PromptInputRow,
+  PromptRow,
+  Use,
+  WorkflowRow,
+  WorkflowView,
+} from "../../contract"
 export {
   CheckBodySchema,
   ErrorBodySchema,
@@ -169,8 +178,11 @@ export const quoted = (value: string): string => JSON.stringify(value)
 /** The header fields a check answers for a prompt, as a row of `GET /api/prompts` gives them. */
 export type HeaderFields = Pick<PromptRow, "header" | "description" | "model" | "inputs">
 
-/** A check answer applied to the page: the text it checked, its lines and, for a prompt, its header fields. */
-export type CheckResult = { text: string; errors: FileError[]; header: HeaderFields | null }
+/**
+ * A check answer applied to the page: the text it checked, its lines, for a prompt its header fields, for a workflow its
+ * view.
+ */
+export type CheckResult = { text: string; errors: FileError[]; header: HeaderFields | null; view: WorkflowView | null }
 
 export const headerOf = (body: CheckBody): HeaderFields => ({
   header: body.header === true,

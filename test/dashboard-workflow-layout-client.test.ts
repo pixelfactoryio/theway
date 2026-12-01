@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test"
-import { type Drawing, drawWorkflow } from "../src/dashboard/client/lib/workflow"
+import type { Drawing } from "../src/dashboard/client/lib/workflow"
+import { drawWorkflow } from "../src/dashboard/workflow/draw"
 import {
   ADD_CLEARANCE,
   ADD_SIZE,

@@ -5,7 +5,7 @@ import { readManifest } from "./init"
 import { isFile, thewayHome } from "./io"
 import { error, print, type Warn, warnLoud } from "./output"
 import { projectDir, projectKeyOrExit } from "./project"
-import { parseYaml } from "./text"
+import { parseYaml } from "./yaml-text"
 
 /** An empty map with no prototype, so every key, `__proto__` included, is an own property. */
 const dict = <T>(): T => Object.create(null) as T

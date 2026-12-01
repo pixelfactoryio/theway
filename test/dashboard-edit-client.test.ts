@@ -2,7 +2,8 @@ import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { parse } from "yaml"
-import { emptyText, lineCounts, localTime, saveWithErrors, yamlValue } from "../src/dashboard/client/lib/edit"
+import { lineCounts, localTime, saveWithErrors } from "../src/dashboard/client/lib/edit"
+import { emptyText, yamlValue } from "../src/dashboard/new-file-text"
 
 const CLIENT = join(import.meta.dirname, "..", "src", "dashboard", "client")
 

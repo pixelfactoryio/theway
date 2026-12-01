@@ -20,7 +20,7 @@ import { removeIfEmpty, writeAtomic } from "../src/core/io"
 import { matrixOf } from "../src/core/language-schema"
 import { changeIdReason } from "../src/core/path"
 import { projectReason } from "../src/core/project"
-import { parseYaml } from "../src/core/text"
+import { parseYaml } from "../src/core/yaml-text"
 import { seriesReason, standaloneReason } from "../src/core/validate-id"
 import { put } from "./helpers"
 

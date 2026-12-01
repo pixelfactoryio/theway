@@ -3,7 +3,9 @@ import { createHash } from "node:crypto"
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import type { PromptRow } from "../src/dashboard/contract"
 import { lineOfPath } from "../src/dashboard/files"
+import { workflowView } from "../src/dashboard/workflow/view"
 import { createApp } from "../src/dashboard/server"
 import { put } from "./helpers"
 
@@ -144,6 +146,8 @@ test("a global file is read with the global folders only, a project's file as it
     text: AGENTS,
     version: sha(AGENTS),
     errors: [],
+    // The view of the text, with the prompts as `GET /api/prompts` lists them.
+    view: workflowView(AGENTS, [], (await get(h, "/api/prompts")).body.prompts as PromptRow[], null),
   })
   const mine = await get(h, `/api/workflows/projects/${KEY}/agents`)
   expect(mine.status).toBe(200)

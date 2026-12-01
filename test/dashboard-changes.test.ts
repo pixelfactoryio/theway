@@ -151,7 +151,7 @@ test("GET …/changes/:id gives the change, its tasks, its Markdown files in ord
       text: name[0]?.toUpperCase(),
       version: sha(name[0]?.toUpperCase() as string),
     })),
-    changeFile: { text: yaml("Third", [true, false]), version: sha(yaml("Third", [true, false])) },
+    changeFile: { text: yaml("Third", [true, false]), version: sha(yaml("Third", [true, false])), errors: [] },
     series: {
       id: "add-x",
       members: [
