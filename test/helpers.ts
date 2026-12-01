@@ -45,12 +45,13 @@ export type Dashboard = {
   stop(): Promise<void>
 }
 
-const running = new Set<Dashboard>()
+/** The stop of each dashboard process the harness spawned and has not stopped yet, from its spawn on. */
+const running = new Set<() => Promise<void>>()
 
 /**
  * Starts `THEWAY_BIN dashboard --port 0` with `THEWAY_HOME=home`, no GIT_* variable, and as cwd `opts.cwd` when given,
  * else a fresh physical temporary folder outside the home (removed by `stop()`); resolves once it printed its URL and
- * its page gave the token.
+ * its page gave the token. When it does not start, the process is stopped and the fresh folder removed before the error.
  */
 export async function startDashboard(home: string, opts: { cwd?: string } = {}): Promise<Dashboard> {
   const fresh = opts.cwd === undefined ? physical(mkdtempSync(join(tmpdir(), "theway-cwd-"))) : null
@@ -82,6 +83,13 @@ export async function startDashboard(home: string, opts: { cwd?: string } = {}):
       done()
     }),
   )
+  const stop = async (): Promise<void> => {
+    running.delete(stop)
+    if (exitCode === undefined) child.kill("SIGTERM")
+    await exited
+    if (fresh !== null) rmSync(fresh, { recursive: true, force: true })
+  }
+  running.add(stop)
   /** Resolves once `ready()` holds, or rejects when the process exited first. */
   const until = async (ready: () => boolean): Promise<void> => {
     while (!ready()) {
@@ -89,9 +97,8 @@ export async function startDashboard(home: string, opts: { cwd?: string } = {}):
       await new Promise<void>((done) => (wake = done))
     }
   }
-  await until(() => stdout.includes("\n"))
-  const port = Number(/^theway dashboard: http:\/\/127\.0\.0\.1:(\d+)\/\n$/.exec(stdout)?.[1])
-  const url = `http://127.0.0.1:${port}/`
+  let port = 0
+  let token = ""
   const request: Dashboard["request"] = (path, init = {}) => {
     const method = (init.method ?? "GET").toUpperCase()
     const write = method !== "GET" && method !== "HEAD"
@@ -104,9 +111,16 @@ export async function startDashboard(home: string, opts: { cwd?: string } = {}):
     for (const [k, v] of Object.entries(all)) if (v !== undefined) headers[k] = v
     return fetch(`http://127.0.0.1:${port}${path}`, { ...init, headers })
   }
-  let token = ""
-  const html = await (await request("/")).text()
-  token = /<meta name="theway-token" content="([^"]*)">/.exec(html)?.[1] ?? ""
+  try {
+    await until(() => stdout.includes("\n"))
+    port = Number(/^theway dashboard: http:\/\/127\.0\.0\.1:(\d+)\/\n$/.exec(stdout)?.[1])
+    const html = await (await request("/")).text()
+    token = /<meta name="theway-token" content="([^"]*)">/.exec(html)?.[1] ?? ""
+  } catch (e) {
+    await stop()
+    throw e
+  }
+  const url = `http://127.0.0.1:${port}/`
   let cursor = 0
   let sync = 0
   const dashboard: Dashboard = {
@@ -129,14 +143,8 @@ export async function startDashboard(home: string, opts: { cwd?: string } = {}):
       cursor = at + 1
       return out
     },
-    async stop() {
-      running.delete(dashboard)
-      if (exitCode === undefined) child.kill("SIGTERM")
-      await exited
-      if (fresh !== null) rmSync(fresh, { recursive: true, force: true })
-    },
+    stop,
   }
-  running.add(dashboard)
   return dashboard
 }
 
@@ -158,6 +166,6 @@ export function dashboardOf(home: string, opts: { cwd?: string } = {}): Promise<
 export async function stopDashboards(): Promise<void> {
   const pending = [...started.values()]
   started.clear()
+  await Promise.all([...running].map((stop) => stop()))
   await Promise.allSettled(pending)
-  await Promise.all([...running].map((d) => d.stop()))
 }

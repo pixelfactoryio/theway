@@ -546,24 +546,27 @@ test("dashboard defaults to port 4870", async () => {
   let stdout = ""
   let stderr = ""
   const exited = new Promise<void>((done) => child.on("exit", () => done()))
-  await new Promise<void>((done) => {
-    const check = () => (stdout.includes("\n") || stderr.includes("\n") ? done() : undefined)
-    child.stdout.on("data", (d) => {
-      stdout += d
-      check()
+  try {
+    await new Promise<void>((done) => {
+      const check = () => (stdout.includes("\n") || stderr.includes("\n") ? done() : undefined)
+      child.stdout.on("data", (d) => {
+        stdout += d
+        check()
+      })
+      child.stderr.on("data", (d) => {
+        stderr += d
+        check()
+      })
+      child.on("exit", () => done())
     })
-    child.stderr.on("data", (d) => {
-      stderr += d
-      check()
-    })
-    child.on("exit", () => done())
-  })
-  // Either it serves on 4870, or 4870 is taken on this machine and it says so.
-  const served = stdout === "theway dashboard: http://127.0.0.1:4870/\n"
-  const taken = stderr === "theway: port 4870 is in use; pass --port <n>\n"
-  expect([stdout, stderr, served || taken]).toEqual([stdout, stderr, true])
-  child.kill("SIGTERM")
-  await exited
+    // Either it serves on 4870, or 4870 is taken on this machine and it says so.
+    const served = stdout === "theway dashboard: http://127.0.0.1:4870/\n"
+    const taken = stderr === "theway: port 4870 is in use; pass --port <n>\n"
+    expect([stdout, stderr, served || taken]).toEqual([stdout, stderr, true])
+  } finally {
+    child.kill("SIGTERM")
+    await exited
+  }
 })
 
 test("dashboard rejects a port that is not an integer from 0 to 65535", () => {
