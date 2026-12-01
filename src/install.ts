@@ -20,7 +20,6 @@ import { fileURLToPath } from "node:url"
 import { isCancel, multiselect, text } from "@clack/prompts"
 import { OPT_IN_KEYS } from "./core/config"
 import { init } from "./core/init"
-import { fileStore } from "./core/store/files"
 import {
   defaultHome,
   isDir,
@@ -79,11 +78,6 @@ function homeRules(home: string): string[] {
   return [`Read(${ruleRoot(home)}/**)`]
 }
 
-/** The rule earlier versions wrote to edit a home's change folders. Never written; install and uninstall remove it. */
-function editRule(home: string): string {
-  return `Edit(${ruleRoot(home)}/*/changes/**)`
-}
-
 /** The allow rules for a data home: the CLI on `PATH` and reading the home. */
 function rules(home: string): string[] {
   return ["Bash(theway:*)", ...homeRules(home)]
@@ -93,30 +87,6 @@ function rules(home: string): string[] {
 function recordedHome(): string {
   const pointer = readPointer()
   return pointer !== "" ? resolve(pointer) : defaultHome()
-}
-
-/** The 0.2.0 rules for the launcher in `<home>/bin`, for `~/.theway` and for `home`. */
-function legacyRules(home: string): string[] {
-  return [...new Set(["Bash(~/.theway/bin/theway:*)", `Bash(${shownHome(home)}/bin/theway:*)`])]
-}
-
-const CHANGE_YAML_DOCS = "https://pixelfactoryio.github.io/theway/docs/installation/#changes-written-before-changeyaml"
-
-/** The line to print when active changes of any project still hold a `tasks.md` and no `change.yaml`, else `null`. */
-function reportTasksMd(home: string): string | null {
-  const store = fileStore(home)
-  let n = 0
-  for (const key of store.projectKeys()) {
-    for (const id of store.activeIds(key)) {
-      const dir = store.dirOf(key, { kind: "active", id })
-      if (isFile(join(dir, "tasks.md")) && !existsSync(join(dir, "change.yaml"))) n++
-    }
-  }
-  if (n === 1)
-    return `1 change still uses tasks.md: it reads as invalid until it has a change.yaml; see ${CHANGE_YAML_DOCS}\n`
-  if (n > 1)
-    return `${n} changes still use tasks.md: they read as invalid until each has a change.yaml; see ${CHANGE_YAML_DOCS}\n`
-  return null
 }
 
 type Settings = { permissions?: { allow?: unknown[] } } & Record<string, unknown>
@@ -259,40 +229,6 @@ function copyPlugin(home: string, written: string[]): string {
   }
   rmSync(old, { recursive: true, force: true })
   return dest
-}
-
-/** True when `path` is a regular file whose text passes `match`; false when absent, unreadable or not a regular file. */
-function legacyText(path: string, match: (text: string) => boolean): boolean {
-  try {
-    return lstatSync(path).isFile() && match(readFileSync(path, "utf-8"))
-  } catch {
-    return false
-  }
-}
-
-/** The files of the 0.2.0 launcher (`bin/theway`, `bin/theway.js`) in `~/.theway` and `home`, only those 0.2.0 wrote. */
-function legacyBinFiles(home: string): string[] {
-  const files: string[] = []
-  for (const h of new Set([defaultHome(), resolve(home)])) {
-    const bin = join(h, "bin")
-    if (
-      legacyText(join(bin, "theway"), (t) => t.startsWith("#!/bin/sh\nexec node ") && t.endsWith(`theway.js' "$@"\n`))
-    ) {
-      files.push(join(bin, "theway"))
-    }
-    if (legacyText(join(bin, "theway.js"), (t) => t.startsWith("#!/usr/bin/env node\n"))) {
-      files.push(join(bin, "theway.js"))
-    }
-  }
-  return files
-}
-
-/** Removes the 0.2.0 launcher, then each `bin/` left empty, from `~/.theway` and `home`; returns the `bin/` folders it removed files from. */
-function removeLegacyBin(home: string): string[] {
-  const files = legacyBinFiles(home)
-  for (const file of files) rmSync(file, { force: true })
-  for (const h of new Set([defaultHome(), resolve(home)])) removeIfEmpty(join(h, "bin"))
-  return [...new Set(files.map((f) => dirname(f)))]
 }
 
 /** Copies this CLI to `<dir>/theway`, executable, replacing any previous copy in one rename. */
@@ -535,7 +471,6 @@ function installTargets(cHome: string, tHome: string, dir: string, custom: boole
   // copyPlugin writes <cHome>/.theway-install-<pid> and moves the previous plugin out to <cHome>/.theway-old-<pid>.
   targets.push(nearestExisting(cHome), nearestExisting(join(cHome, "skills")))
   targets.push(...foldersIn(join(cHome, "skills", "theway")))
-  targets.push(...legacyBinFiles(tHome).map((f) => dirname(f)))
   // writeBinary creates the folder when missing, else writes and renames in it.
   targets.push(nearestExisting(dir))
   const home = resolve(tHome)
@@ -656,8 +591,6 @@ export async function install(opts: { home?: string; standards?: string }): Prom
   let shim: string | null = null
   try {
     dest = copyPlugin(cHome, written)
-    const cleared = removeLegacyBin(tHome)
-    if (cleared.length > 0) written.push(`removed the old launchers in ${cleared.join(", ")}`)
     binary = writeBinary(dir)
     written.push(`the theway binary at ${binary}`)
     if (WINDOWS) {
@@ -672,8 +605,6 @@ export async function install(opts: { home?: string; standards?: string }): Prom
       return error(stopped("the data home could not be written"))
     }
     written.push(`the data home ${tHome}`)
-    const tasksMd = reportTasksMd(tHome)
-    if (tasksMd !== null) print(tasksMd)
     if (firstInstall && opts.standards === undefined && !asked) {
       print(
         `Opt-in standards are off (${OPT_IN_KEYS.join(", ")}): set standards.<key>.enabled: true in ${config} to enable one\n`,
@@ -686,14 +617,9 @@ export async function install(opts: { home?: string; standards?: string }): Prom
 
     const perms = settings.permissions ?? {}
     const allow = perms.allow ?? []
-    // The 0.2.0 rules, the Edit rule of earlier versions, and the rules of the previous home when the home changed.
+    // The rules of the previous home when the home changed.
     const current = rules(tHome)
-    const stale = [
-      ...legacyRules(tHome),
-      editRule(tHome),
-      editRule(previous),
-      ...homeRules(previous).filter((r) => !current.includes(r)),
-    ]
+    const stale = homeRules(previous).filter((r) => !current.includes(r))
     const kept = allow.filter((r) => !(typeof r === "string" && stale.includes(r)))
     const missing = current.filter((r) => !kept.includes(r))
     if (missing.length > 0 || kept.length !== allow.length) {
@@ -764,7 +690,7 @@ export function uninstall(): number {
 
     const allow = settings?.permissions?.allow
     if (settings !== undefined && Array.isArray(allow)) {
-      const drop = homes.flatMap((h) => [...rules(h), ...legacyRules(h), editRule(h)])
+      const drop = homes.flatMap((h) => rules(h))
       const kept = allow.filter((r) => !(typeof r === "string" && drop.includes(r)))
       if (kept.length !== allow.length) {
         settings.permissions = { ...settings.permissions, allow: kept }
