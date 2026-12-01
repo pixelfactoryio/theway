@@ -4,8 +4,8 @@ use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 
 use theway::{
-    archive, authority, change, config, context, list, next_id, path, project, standards,
-    validate_id, workflow,
+    archive, authority, change, config, context, dashboard, list, next_id, path, project,
+    standards, validate_id, workflow,
 };
 
 /// A `<change-id>` value: any text but the empty one.
@@ -24,6 +24,15 @@ fn positive(value: &str) -> Result<u64, String> {
     match value.parse::<u64>() {
         Ok(n) if digits => Ok(n),
         _ => Err("must be a positive integer".to_string()),
+    }
+}
+
+/// A `--port` value: digits only, leading zeros allowed, up to 65535.
+fn port(value: &str) -> Result<u16, String> {
+    let digits = !value.is_empty() && value.chars().all(|c| c.is_ascii_digit());
+    match value.parse::<u16>() {
+        Ok(n) if digits => Ok(n),
+        _ => Err("must be an integer from 0 to 65535".to_string()),
     }
 }
 
@@ -116,6 +125,9 @@ fn cli() -> Command {
         )
         .subcommand(command("authority"))
         .subcommand(
+            command("dashboard").arg(option("port", "n").value_parser(port).default_value("4870")),
+        )
+        .subcommand(
             command("next-id")
                 .arg(Arg::new("series-id").value_name("series-id").required(true))
                 .arg(project())
@@ -177,6 +189,7 @@ fn dispatch(matches: &ArgMatches) -> i32 {
             m.get_flag("compact"),
         ),
         "authority" => authority::cmd_authority(),
+        "dashboard" => dashboard::cmd_dashboard(m.get_one::<u16>("port").copied().unwrap_or(4870)),
         "next-id" => next_id::cmd_next_id(
             text(m, "series-id").unwrap_or_default(),
             m.get_one::<u64>("count").copied().unwrap_or(1),
@@ -190,7 +203,7 @@ fn dispatch(matches: &ArgMatches) -> i32 {
 }
 
 /// The commands of the TypeScript CLI this binary does not have yet.
-const RESERVED: [&str; 3] = ["install", "uninstall", "dashboard"];
+const RESERVED: [&str; 2] = ["install", "uninstall"];
 
 /// Prints a parse error the way the plugin and the users rely on, and returns the exit code.
 fn parse_error(e: &clap::Error) -> i32 {

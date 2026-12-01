@@ -804,3 +804,16 @@ fn edited_change_text_refuses_each_case_with_its_reason_and_gives_no_text() {
     want.sort();
     assert_eq!(all, want);
 }
+
+#[test]
+fn a_task_that_starts_with_a_comment_after_its_dash_moves_and_is_removed_whole() {
+    let text = "version: theway.change/v1beta1\ndescription: Do it\ntasks:\n  - # first\n    text: a\n  - text: b\n";
+    assert_eq!(
+        edited_change_text(text, &ChangeEdit::Move { from: 0, to: 1 }),
+        Ok("version: theway.change/v1beta1\ndescription: Do it\ntasks:\n  - text: b\n  - # first\n    text: a\n".to_string())
+    );
+    assert_eq!(
+        edited_change_text(text, &ChangeEdit::Remove { index: 0 }),
+        Ok("version: theway.change/v1beta1\ndescription: Do it\ntasks:\n  - text: b\n".to_string())
+    );
+}

@@ -13,16 +13,13 @@ import {
 } from "node:fs"
 import { createServer } from "node:net"
 import { tmpdir } from "node:os"
-import { join, parse } from "node:path"
+import { basename, join, parse } from "node:path"
 import { keyOf } from "../src/core/project"
 import { DashboardSettingsSchema } from "../src/dashboard/contract"
 import { folderOf } from "../src/dashboard/projects"
-import { createApp } from "../src/dashboard/server"
-import { buildProgram } from "../src/program"
+import { dashboardOf, stopDashboards, THEWAY_BIN } from "./helpers"
 
 const REPO = join(import.meta.dirname, "..")
-const CLI = join(REPO, "dist", "theway.js")
-const TOKEN = "ab".repeat(32)
 const VERSION = (JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { version: string }).version
 const temps: string[] = []
 const locked: string[] = []
@@ -36,7 +33,8 @@ function temp(): string {
   return dir
 }
 
-afterEach(() => {
+afterEach(async () => {
+  await stopDashboards()
   for (const d of locked.splice(0)) chmodSync(d, 0o755)
   for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true })
 })
@@ -47,31 +45,61 @@ function project(home: string, key: string, active = 0): void {
   for (let i = 0; i < active; i++) mkdirSync(join(home, "projects", key, "changes", `add-c${i}`), { recursive: true })
 }
 
-const app = (home: string, start = "") => createApp(home, () => 4870, start, TOKEN)
-const get = (home: string, path: string, host = "127.0.0.1:4870", start = "") =>
-  app(home, start).request(`http://${host}${path}`, { headers: { Host: host } })
+/** A request to the dashboard of `home`, with its own Host unless `host` is given. */
+const get = async (home: string, path: string, host?: string) =>
+  (await dashboardOf(home)).request(path, host === undefined ? {} : { headers: { Host: host } })
 
 test("a Host other than 127.0.0.1:<port> or localhost:<port> gets 403 with the policy", async () => {
   const home = temp()
-  for (const host of ["evil.example:4870", "127.0.0.1:4871", "localhost", "127.0.0.1"]) {
+  const { port } = await dashboardOf(home)
+  for (const host of ["evil.example:4870", `127.0.0.1:${port + 1}`, "localhost", "127.0.0.1"]) {
     const res = await get(home, "/api/projects", host)
     expect(res.status).toBe(403)
     expect(await res.json()).toEqual({ error: "forbidden host" })
     expect(res.headers.get("content-security-policy")).toContain("default-src 'none'")
   }
-  expect((await get(home, "/", "localhost:4870")).status).toBe(200)
+  expect((await get(home, "/", `localhost:${port}`)).status).toBe(200)
 })
 
-test("on port 80 a loopback Host with no port is served, a foreign host still gets 403", async () => {
-  const on80 = createApp(temp(), () => 80, "", TOKEN)
-  const at = (host: string) => on80.request(`http://${host}/api/projects`, { headers: { Host: host } })
-  for (const host of ["127.0.0.1", "localhost", "127.0.0.1:80", "localhost:80"])
-    expect((await at(host)).status).toBe(200)
-  for (const host of ["example.com", "example.com:80"]) {
-    const res = await at(host)
-    expect(res.status).toBe(403)
-    expect(await res.json()).toEqual({ error: "forbidden host" })
-    expect(res.headers.get("content-security-policy")).toContain("default-src 'none'")
+/** The secure headers every response carries; the policy's nonce matched by `CSP`. */
+const SECURE = {
+  "content-security-policy": "CSP",
+  "cross-origin-opener-policy": "same-origin",
+  "cross-origin-resource-policy": "same-origin",
+  "origin-agent-cluster": "?1",
+  "referrer-policy": "no-referrer",
+  "x-content-type-options": "nosniff",
+  "x-dns-prefetch-control": "off",
+  "x-download-options": "noopen",
+  "x-frame-options": "SAMEORIGIN",
+  "x-permitted-cross-domain-policies": "none",
+  "x-xss-protection": "0",
+}
+
+const CSP =
+  /^default-src 'none'; script-src 'self'; style-src 'self' 'nonce-[^']+'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'$/
+
+test("the response headers are hono's secure headers, per route", async () => {
+  const home = temp()
+  const json = "application/json; charset=utf-8"
+  const cases: [string, string | undefined, Record<string, string>][] = [
+    ["/", undefined, { "content-type": "text/html; charset=utf-8", "cache-control": "no-store" }],
+    ["/app.js", undefined, { "content-type": "text/javascript; charset=utf-8" }],
+    ["/api/projects", undefined, { "content-type": json, "cache-control": "no-store" }],
+    // The Host guard runs before no-store.
+    ["/api/projects", "evil.example", { "content-type": json }],
+  ]
+  const ignored = ["date", "connection", "keep-alive", "content-length", "transfer-encoding"]
+  for (const [path, host, own] of cases) {
+    const res = await get(home, path, host)
+    await res.arrayBuffer()
+    const headers: Record<string, string> = {}
+    res.headers.forEach((value, name) => {
+      if (!ignored.includes(name)) headers[name] = value
+    })
+    expect(CSP.test(headers["content-security-policy"] ?? "")).toBe(true)
+    headers["content-security-policy"] = "CSP"
+    expect([path, host, headers]).toEqual([path, host, { ...SECURE, ...own }])
   }
 })
 
@@ -83,43 +111,38 @@ test("an unknown path gets 404 not found", async () => {
 
 test("each request answered 400 or more logs one line with its undecoded path; a 2xx logs nothing", async () => {
   const home = temp()
-  const lines: string[] = []
-  const logged = createApp(
-    home,
-    () => 4870,
-    "",
-    TOKEN,
-    (m) => lines.push(m),
-  )
-  const at = (path: string, host = "127.0.0.1:4870") =>
-    logged.request(`http://${host}${path}`, { headers: { Host: host } })
+  const dashboard = await dashboardOf(home)
+  const at = (path: string, host?: string) =>
+    dashboard.request(path, host === undefined ? {} : { headers: { Host: host } })
 
   expect((await at("/api/projects")).status).toBe(200)
+  let lines = await dashboard.logged()
   expect(lines).toEqual([])
 
   expect((await at("/nope")).status).toBe(404)
+  lines = await dashboard.logged()
   expect(lines).toHaveLength(1)
   expect(lines[0]).toMatch(/^GET \/nope 404 \d+ms$/)
 
-  lines.length = 0
   expect((await at("/%1B[2J")).status).toBe(404)
+  lines = await dashboard.logged()
   expect(lines).toHaveLength(1)
   expect(lines[0]).toMatch(/^GET \/%1B\[2J 404 \d+ms$/)
   expect(lines[0]).not.toContain("\x1b")
 
-  lines.length = 0
   expect((await at("/", "example.com")).status).toBe(403)
+  lines = await dashboard.logged()
   expect(lines).toHaveLength(1)
   expect(lines[0]).toMatch(/^GET \/ 403 \d+ms$/)
 
-  lines.length = 0
   const icon = await at("/favicon.ico")
   expect(icon.status).toBe(204)
-  expect(lines).toEqual([])
+  expect(await dashboard.logged()).toEqual([])
 })
 
 test("the page carries the policy, its nonce, the token and the version", async () => {
-  const res = await get(temp(), "/")
+  const home = temp()
+  const res = await get(home, "/")
   expect(res.headers.get("content-type")).toBe("text/html; charset=utf-8")
   const policy = res.headers.get("content-security-policy") ?? ""
   const directives = Object.fromEntries(
@@ -133,7 +156,7 @@ test("the page carries the policy, its nonce, the token and the version", async 
   expect(nonce).toBeDefined()
   const html = await res.text()
   expect(html).toContain(`<meta name="theway-nonce" content="${nonce}">`)
-  expect(html).toContain(`<meta name="theway-token" content="${TOKEN}">`)
+  expect(html).toContain(`<meta name="theway-token" content="${(await dashboardOf(home)).token}">`)
   expect(html).toContain(`<meta name="theway-version" content="${VERSION}">`)
   expect(html).toContain('<script type="module" src="/app.js"></script>')
   expect(html).toContain('<link rel="stylesheet" href="/app.css">')
@@ -233,7 +256,8 @@ test("GET /api/projects lists the projects by key with their label, active count
   mkdirSync(join(home, "projects", ".hidden"), { recursive: true })
   mkdirSync(join(home, "projects", "not_a_key"), { recursive: true })
 
-  const res = await get(home, "/api/projects", "127.0.0.1:4870", keyOf(theway))
+  // Started in `theway`: its key is the start project, and its root is recorded.
+  const res = await (await dashboardOf(home, { cwd: theway })).request("/api/projects")
   expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8")
   const body = (await res.json()) as {
     projects: { key: string; label: string; active: number; path: string | null }[]
@@ -263,7 +287,7 @@ test("GET /api/projects lists the projects by key with their label, active count
 
   // Read on every request; a start the home does not have is null.
   project(home, "-added", 0)
-  const next = (await (await get(home, "/api/projects", "127.0.0.1:4870", "-elsewhere")).json()) as typeof body
+  const next = (await (await get(home, "/api/projects")).json()) as typeof body
   expect(next.start).toBeNull()
   expect(next.projects.map((p) => p.key)).toContain("-added")
 })
@@ -312,15 +336,10 @@ test("one project's fallback label is its key without the leading -", async () =
 const EMPTY_SETTINGS = { pinned: [], groups: [], recent: [], dismissed: [] }
 
 /** A `PUT /api/dashboard` with this server's Origin, the token and a JSON body. */
-const putSettings = (home: string, body: unknown) =>
-  app(home).request("http://127.0.0.1:4870/api/dashboard", {
+const putSettings = async (home: string, body: unknown) =>
+  (await dashboardOf(home)).request("/api/dashboard", {
     method: "PUT",
-    headers: {
-      Host: "127.0.0.1:4870",
-      Origin: "http://127.0.0.1:4870",
-      "X-Theway-Token": TOKEN,
-      "Content-Type": "application/json",
-    },
+    headers: { "Content-Type": "application/json" },
     body: typeof body === "string" ? body : JSON.stringify(body),
   })
 
@@ -370,6 +389,7 @@ test("PUT /api/dashboard refuses a body that breaks a rule of the schema with 40
     ["duplicate group id", { ...SETTINGS, groups: [group("g", ["-a"]), group("g", ["-b"])] }],
     ["duplicate pinned id", { ...SETTINGS, pinned: ["project:-a", "project:-a"] }],
     ["entry of no kind", { ...SETTINGS, recent: ["-a"] }],
+    ["entry id over 80 UTF-16 units", { ...SETTINGS, pinned: [`group:${"\u{1F600}".repeat(41)}`] }],
     ["missing field", { pinned: [], groups: [], recent: [] }],
     ["wrong type", { ...SETTINGS, dismissed: [1] }],
     ["array body", []],
@@ -384,25 +404,25 @@ test("PUT /api/dashboard refuses a body that breaks a rule of the schema with 40
   expect(readdirSync(home)).toEqual([])
 })
 
+test("PUT /api/dashboard takes a group entry whose id is 80 UTF-16 units", async () => {
+  const home = temp()
+  const body = { ...EMPTY_SETTINGS, recent: [`group:${"\u{1F600}".repeat(40)}`] }
+  expect(DashboardSettingsSchema.safeParse(body).success).toBe(true)
+  const res = await putSettings(home, body)
+  expect([res.status, await res.json()]).toEqual([200, body])
+})
+
 test("a dashboard.json that is not JSON or breaks a rule reads as the empty settings, with a warning", async () => {
   const home = temp()
   const path = join(home, "dashboard.json")
+  const dashboard = await dashboardOf(home)
   for (const text of ["{not json", JSON.stringify({ ...SETTINGS, recent: "x" })]) {
     writeFileSync(path, text)
-    const chunks: string[] = []
-    const write = process.stderr.write
-    process.stderr.write = ((chunk: string | Uint8Array) => {
-      chunks.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf-8"))
-      return true
-    }) as typeof process.stderr.write
-    let res: Response
-    try {
-      res = await get(home, "/api/dashboard")
-    } finally {
-      process.stderr.write = write
-    }
+    const res = await get(home, "/api/dashboard")
     expect([res.status, await res.json()]).toEqual([200, EMPTY_SETTINGS])
-    expect(chunks).toEqual([`theway: warning: ${path} is not valid dashboard settings; the sidebar starts empty\n`])
+    expect(await dashboard.logged()).toEqual([
+      `warning: ${path} is not valid dashboard settings; the sidebar starts empty`,
+    ])
   }
 })
 
@@ -441,7 +461,7 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
 
 /** Starts `theway dashboard` with `args`; resolves once it printed a line or exited. */
 function start(home: string, ...args: string[]) {
-  const child = spawn("node", [CLI, "dashboard", ...args], {
+  const child = spawn(THEWAY_BIN, ["dashboard", ...args], {
     env: { ...process.env, THEWAY_HOME: home },
     stdio: ["ignore", "pipe", "pipe"],
   })
@@ -485,7 +505,7 @@ test("dashboard whose derived key is claimed by another root warns and has no st
   writeFileSync(join(home, "projects", key, "root"), `${first}\n`)
   const env: Record<string, string | undefined> = { ...process.env, THEWAY_HOME: home }
   for (const k of Object.keys(env)) if (k.startsWith("GIT_")) delete env[k]
-  const child = spawn("node", [CLI, "dashboard", "--port", "0"], {
+  const child = spawn(THEWAY_BIN, ["dashboard", "--port", "0"], {
     cwd: second,
     env,
     stdio: ["ignore", "pipe", "pipe"],
@@ -517,23 +537,47 @@ test("dashboard whose derived key is claimed by another root warns and has no st
   if (process.platform !== "win32") expect(code).toBe(0)
 })
 
-test("dashboard defaults to port 4870", () => {
-  const dashboard = buildProgram().commands.find((c) => c.name() === "dashboard")
-  const port = dashboard?.options.find((o) => o.long === "--port")
-  expect(port?.defaultValue).toBe(4870)
+test("dashboard defaults to port 4870", async () => {
+  const child = spawn(THEWAY_BIN, ["dashboard"], {
+    cwd: temp(),
+    env: { ...process.env, THEWAY_HOME: temp() },
+    stdio: ["ignore", "pipe", "pipe"],
+  })
+  let stdout = ""
+  let stderr = ""
+  const exited = new Promise<void>((done) => child.on("exit", () => done()))
+  try {
+    await new Promise<void>((done) => {
+      const check = () => (stdout.includes("\n") || stderr.includes("\n") ? done() : undefined)
+      child.stdout.on("data", (d) => {
+        stdout += d
+        check()
+      })
+      child.stderr.on("data", (d) => {
+        stderr += d
+        check()
+      })
+      child.on("exit", () => done())
+    })
+    // Either it serves on 4870, or 4870 is taken on this machine and it says so.
+    const served = stdout === "theway dashboard: http://127.0.0.1:4870/\n"
+    const taken = stderr === "theway: port 4870 is in use; pass --port <n>\n"
+    expect([stdout, stderr, served || taken]).toEqual([stdout, stderr, true])
+  } finally {
+    child.kill("SIGTERM")
+    await exited
+  }
 })
 
 test("dashboard rejects a port that is not an integer from 0 to 65535", () => {
-  for (const value of ["65536", "-1", "abc", "1.5", ""]) {
-    const res = spawnSync("node", [CLI, "dashboard", "--port", value], {
+  for (const value of ["65536", "-1", "abc", "1.5", "", "+80"]) {
+    const res = spawnSync(THEWAY_BIN, ["dashboard", "--port", value], {
       encoding: "utf-8",
       env: { ...process.env, THEWAY_HOME: temp() },
     })
-    expect([res.status, res.stdout, res.stderr]).toEqual([
-      1,
-      "",
-      `error: option '--port <n>' argument '${value}' is invalid. must be an integer from 0 to 65535\n`,
-    ])
+    expect([value, res.status, res.stdout]).toEqual([value, 1, ""])
+    expect(res.stderr).toContain(`invalid value '${value}' for '--port <n>'`)
+    expect(res.stderr).toContain("must be an integer from 0 to 65535")
   }
 })
 
@@ -552,9 +596,9 @@ test("dashboard on a port in use prints the message to stderr and exits 1", asyn
 
 test("the built CLI serves the page with no file beside it", async () => {
   const dir = temp()
-  const copy = join(dir, "theway.js")
-  copyFileSync(CLI, copy)
-  const child = spawn("node", [copy, "dashboard", "--port", "0"], {
+  const copy = join(dir, basename(THEWAY_BIN))
+  copyFileSync(THEWAY_BIN, copy)
+  const child = spawn(copy, ["dashboard", "--port", "0"], {
     cwd: dir,
     env: { ...process.env, THEWAY_HOME: temp() },
     stdio: ["ignore", "pipe", "pipe"],

@@ -102,7 +102,11 @@ pub fn key_text(key: &Value) -> String {
 
 /// The resolved value of a scalar event: a quoted scalar is a string, a plain one is read by the core schema, and
 /// one with a tag outside the core schema is its text.
-fn scalar_value(v: Cow<'_, str>, style: ScalarStyle, tag: Option<&Cow<'_, Tag>>) -> Value {
+pub(crate) fn scalar_value(
+    v: Cow<'_, str>,
+    style: ScalarStyle,
+    tag: Option<&Cow<'_, Tag>>,
+) -> Value {
     if let Some(t) = tag
         && !t.is_yaml_core_schema()
     {

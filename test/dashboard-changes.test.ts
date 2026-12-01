@@ -4,13 +4,13 @@ import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, utimesSync, wri
 import { tmpdir } from "node:os"
 import { join, sep } from "node:path"
 import { tildePath } from "../src/dashboard/changes"
-import { createApp } from "../src/dashboard/server"
+import { dashboardOf, stopDashboards } from "./helpers"
 
-const TOKEN = "ab".repeat(32)
 const KEY = "-p"
 const temps: string[] = []
 
-afterEach(() => {
+afterEach(async () => {
+  await stopDashboards()
   for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
@@ -37,11 +37,13 @@ function change(h: string, name: string, changeYaml: string | null, files: Recor
 
 const sha = (text: string): string => createHash("sha256").update(text).digest("hex")
 
-const app = (h: string) => createApp(h, () => 4870, "", TOKEN)
 async function get(h: string, path: string): Promise<{ status: number; body: Record<string, unknown> }> {
-  const res = await app(h).request(`http://127.0.0.1:4870${path}`, { headers: { Host: "127.0.0.1:4870" } })
+  const res = await (await dashboardOf(h)).request(path)
   return { status: res.status, body: (await res.json()) as Record<string, unknown> }
 }
+
+/** A modification time as the binary writes a change's `updated`: whole seconds, no fraction. */
+const seconds = (d: Date): string => new Date(Math.floor(d.getTime() / 1000) * 1000).toISOString().replace(".000Z", "Z")
 
 test("GET …/changes lists the active changes by ID with their status, and the archived ones newest first", async () => {
   const h = home()
@@ -67,7 +69,7 @@ test("GET …/changes lists the active changes by ID with their status, and the 
     done: 1,
     total: 3,
     issues: [],
-    updated: when.toISOString(),
+    updated: seconds(when),
   })
   expect(active[0]).toMatchObject({ status: "not-started", done: 0, total: 1 })
   expect(active[2]).toMatchObject({ status: "ready", done: 2, total: 2 })
@@ -81,7 +83,7 @@ test("GET …/changes lists the active changes by ID with their status, and the 
   expect(active[4]).toMatchObject({
     status: "invalid",
     issues: ["not found"],
-    updated: statSync(bare).mtime.toISOString(),
+    updated: seconds(statSync(bare).mtime),
   })
   const archived = body.archived as { updated: string }[]
   expect(archived).toMatchObject([
@@ -89,7 +91,7 @@ test("GET …/changes lists the active changes by ID with their status, and the 
     { dir: "2026-01-02-add-x-01", id: "add-x-01", date: "2026-01-02" },
   ])
   // No `change.yaml`: the folder's own modification time.
-  expect(archived[0]?.updated).toBe(statSync(join(changes(h), "archive", "2026-03-04-add-y")).mtime.toISOString())
+  expect(archived[0]?.updated).toBe(seconds(statSync(join(changes(h), "archive", "2026-03-04-add-y")).mtime))
 })
 
 test("GET …/changes orders one day's archives by when their change.yaml was last written, newest first", async () => {
@@ -108,7 +110,7 @@ test("GET …/changes orders one day's archives by when their change.yaml was la
   const { body } = await get(h, `/api/projects/${KEY}/changes`)
   const archived = body.archived as { id: string; updated: string }[]
   expect(archived.map((a) => a.id)).toEqual(["add-x-01", "add-m", "add-a", "add-z", "add-old"])
-  expect(archived[0]?.updated).toBe("2026-11-16T11:00:00.000Z")
+  expect(archived[0]?.updated).toBe("2026-11-16T11:00:00Z")
 })
 
 test("GET …/changes/:id gives the change, its tasks, its Markdown files in order, its folder and its series", async () => {
@@ -144,7 +146,7 @@ test("GET …/changes/:id gives the change, its tasks, its Markdown files in ord
       { text: "Task 1", done: true },
       { text: "Task 2", done: false },
     ],
-    updated: when.toISOString(),
+    updated: seconds(when),
     folder: dir,
     files: ["spec.md", "design.md", "notes.md", "alpha.md", "Beta.md", "zeta.md"].map((name) => ({
       name,
@@ -216,7 +218,7 @@ test("GET …/changes/archive/:dir gives an archived change; one with only a tas
     done: 2,
     total: 2,
     issues: [],
-    updated: statSync(join(valid, "change.yaml")).mtime.toISOString(),
+    updated: seconds(statSync(join(valid, "change.yaml")).mtime),
     folder: valid,
     files: [{ name: "spec.md", text: "S" }],
     series: {
@@ -248,7 +250,7 @@ test("GET …/changes/archive/:dir gives an archived change; one with only a tas
     issues: ["not found"],
     tasks: [],
     // No `change.yaml`: the folder's own modification time.
-    updated: statSync(old).mtime.toISOString(),
+    updated: seconds(statSync(old).mtime),
     folder: old,
     files: [{ name: "tasks.md", text: "- [x] done\n" }],
     series: null,

@@ -3,16 +3,13 @@ import { createHash } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
-import { createApp, MAX_BODY } from "../src/dashboard/server"
-import { put } from "./helpers"
+import { dashboardOf, put, stopDashboards } from "./helpers"
 
-const TOKEN = "cd".repeat(32)
-const PORT = 4870
-const ORIGIN = `http://127.0.0.1:${PORT}`
 const KEY = "-p"
 const temps: string[] = []
 
-afterEach(() => {
+afterEach(async () => {
+  await stopDashboards()
   for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
@@ -41,19 +38,12 @@ async function call(
   body?: unknown,
   headers: Record<string, string | undefined> = {},
 ): Promise<Res> {
-  const all: Record<string, string> = {}
-  for (const [k, v] of Object.entries({
-    Host: `127.0.0.1:${PORT}`,
-    Origin: ORIGIN,
-    "X-Theway-Token": TOKEN,
-    "Content-Type": "application/json",
-    ...headers,
-  })) {
-    if (v !== undefined) all[k] = v
+  const init: { method: string; headers: Record<string, string | undefined>; body?: string } = {
+    method,
+    headers: { "Content-Type": "application/json", ...headers },
   }
-  const init: RequestInit = { method, headers: all }
   if (body !== undefined) init.body = typeof body === "string" ? body : JSON.stringify(body)
-  const res = await createApp(h, () => PORT, "", TOKEN).request(`${ORIGIN}${path}`, init)
+  const res = await (await dashboardOf(h)).request(path, init)
   return { status: res.status, body: (await res.json()) as Record<string, unknown> }
 }
 
@@ -61,18 +51,19 @@ const get = (h: string, path: string) => call(h, "GET", path)
 
 test("a write without this server's Origin or the token gets 403, the same body for either", async () => {
   const h = home()
+  const { port } = await dashboardOf(h)
   const ok = { kind: "workflows", project: null, name: "agents", text: "x" }
   for (const headers of [
     { Origin: undefined },
     { Origin: "http://evil.example" },
-    { Origin: `http://127.0.0.1:${PORT + 1}` },
+    { Origin: `http://127.0.0.1:${port + 1}` },
     { "X-Theway-Token": undefined },
     { "X-Theway-Token": "ab".repeat(32) },
     { "X-Theway-Token": "" },
   ]) {
     expect(await call(h, "POST", "/api/check", ok, headers)).toEqual({ status: 403, body: { error: "forbidden" } })
   }
-  expect((await call(h, "POST", "/api/check", ok, { Origin: `http://localhost:${PORT}` })).status).toBe(200)
+  expect((await call(h, "POST", "/api/check", ok, { Origin: `http://localhost:${port}` })).status).toBe(200)
   // Every method but a read is guarded, a PUT and an unknown route included.
   expect(
     await call(h, "PUT", "/api/workflows/global/agents", { text: "x", base: null }, { "X-Theway-Token": undefined }),
@@ -104,11 +95,11 @@ test("a media type other than application/json gets 415, parameters and case all
 
 test("a body over 1048576 bytes is refused with 413", async () => {
   const h = home()
-  const text = "x".repeat(MAX_BODY)
-  // In process there is no socket: the answer always arrives, so a reset is not possible here.
+  const text = "x".repeat(1048576)
+  // The server reads the rest of the body before it answers, so the answer always arrives.
   const res = await call(h, "POST", "/api/check", { kind: "workflows", project: null, name: "agents", text })
   expect(res).toEqual({ status: 413, body: { error: "body too large" } })
-  const under = "x".repeat(MAX_BODY - 200)
+  const under = "x".repeat(1048576 - 200)
   expect(
     (await call(h, "POST", "/api/check", { kind: "workflows", project: null, name: "agents", text: under })).status,
   ).toBe(200)
@@ -449,7 +440,8 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
         base: sha(flow("Agents")),
       })
       expect(res.status).toBe(500)
-      expect(res.body.error as string).toStartWith("cannot write: EACCES")
+      expect(res.body.error as string).toStartWith("cannot write: ")
+      expect(res.body.error as string).toContain("Permission denied")
     } finally {
       chmodSync(folder, 0o755)
     }
@@ -457,33 +449,3 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     expect(readdirSync(dir).sort()).toEqual(seeded)
   },
 )
-
-test("an error thrown past a route answers a JSON 500 and one escaped theway line", async () => {
-  const chunks: string[] = []
-  const app = createApp(
-    home(),
-    () => PORT,
-    "",
-    TOKEN,
-    (m) => chunks.push(`theway: ${m}\n`),
-  )
-  app.get("/api/boom", () => {
-    throw new Error("first\nsecond")
-  })
-  const write = process.stderr.write
-  process.stderr.write = ((chunk: string | Uint8Array) => {
-    chunks.push(typeof chunk === "string" ? chunk : Buffer.from(chunk).toString("utf-8"))
-    return true
-  }) as typeof process.stderr.write
-  let res: Response
-  try {
-    res = await app.request(`${ORIGIN}/api/boom`, { headers: { Host: `127.0.0.1:${PORT}` } })
-  } finally {
-    process.stderr.write = write
-  }
-  expect(res.status).toBe(500)
-  expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8")
-  expect(res.headers.get("cache-control")).toBe("no-store")
-  expect(await res.json()).toEqual({ error: "first\nsecond" })
-  expect(chunks.join("")).toMatch(/^theway: GET \/api\/boom: first\\nsecond\ntheway: GET \/api\/boom 500 \d+ms\n$/)
-})

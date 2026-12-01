@@ -1,4 +1,13 @@
-//! Exports the version of the repository's `package.json` as `THEWAY_VERSION`.
+//! Exports the version of the repository's `package.json` as `THEWAY_VERSION`, and checks that the files the
+//! dashboard embeds exist.
+
+/// The files `src/dashboard/server.rs` embeds, relative to this crate: the built client and the two fonts.
+const EMBEDDED: [&str; 4] = [
+    "../src/dashboard/generated/app.js.txt",
+    "../src/dashboard/generated/app.css.txt",
+    "../node_modules/@fontsource-variable/geist-mono/files/geist-mono-latin-wght-normal.woff2",
+    "../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
+];
 
 fn main() {
     println!("cargo:rerun-if-changed=../package.json");
@@ -8,4 +17,10 @@ fn main() {
         .as_str()
         .expect("package.json has a version");
     println!("cargo:rustc-env=THEWAY_VERSION={version}");
+    for path in EMBEDDED {
+        println!("cargo:rerun-if-changed={path}");
+        if !std::path::Path::new(path).is_file() {
+            panic!("missing {path}: run `bun run build`");
+        }
+    }
 }

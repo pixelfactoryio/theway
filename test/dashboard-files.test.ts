@@ -6,14 +6,13 @@ import { join } from "node:path"
 import type { PromptRow } from "../src/dashboard/contract"
 import { lineOfPath } from "../src/dashboard/files"
 import { workflowView } from "../src/dashboard/workflow/view"
-import { createApp } from "../src/dashboard/server"
-import { put } from "./helpers"
+import { dashboardOf, put, stopDashboards } from "./helpers"
 
-const TOKEN = "ab".repeat(32)
 const KEY = "-p"
 const temps: string[] = []
 
-afterEach(() => {
+afterEach(async () => {
+  await stopDashboards()
   for (const d of temps.splice(0)) {
     try {
       chmodSync(d, 0o755)
@@ -67,9 +66,8 @@ function home(): string {
   return dir
 }
 
-const app = (h: string) => createApp(h, () => 4870, "", TOKEN)
 async function get(h: string, path: string): Promise<{ status: number; body: Record<string, unknown> }> {
-  const res = await app(h).request(`http://127.0.0.1:4870${path}`, { headers: { Host: "127.0.0.1:4870" } })
+  const res = await (await dashboardOf(h)).request(path)
   return { status: res.status, body: (await res.json()) as Record<string, unknown> }
 }
 
@@ -80,14 +78,11 @@ async function send(
   path: string,
   body: unknown,
 ): Promise<{ status: number; body: Record<string, unknown> }> {
-  const res = await app(h).request(`http://127.0.0.1:4870${path}`, {
+  const res = await (
+    await dashboardOf(h)
+  ).request(path, {
     method,
-    headers: {
-      Host: "127.0.0.1:4870",
-      Origin: "http://127.0.0.1:4870",
-      "X-Theway-Token": TOKEN,
-      "Content-Type": "application/json",
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   })
   return { status: res.status, body: (await res.json()) as Record<string, unknown> }
