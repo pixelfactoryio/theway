@@ -15,7 +15,7 @@ import {
   ReactFlow,
   ReactFlowProvider,
   useReactFlow,
-  useStore,
+  useViewportStore,
 } from "@xyflow/react"
 import {
   ArrowDownIcon,
@@ -565,7 +565,11 @@ function Flow({
     panBy(dx, dy)
   }
 
-  const size = useStore((s) => ({ width: s.width, height: s.height }), sameSize)
+  // One number per selector: the store compares results with `Object.is`, so an object built in a selector would
+  // re-render the canvas on every store update.
+  const width = useViewportStore((s) => s.width)
+  const height = useViewportStore((s) => s.height)
+  const size = { width, height }
   // Opened at 100% once per mount, once React Flow's viewport is ready and the pane has its size; later resizes do
   // not move the view.
   const [ready, setReady] = useState(false)
@@ -577,8 +581,10 @@ function Flow({
     show((b) => openView(b, scale))
   }, [ready, sized, show, scale])
 
-  const zoom = useStore((s) => s.transform[2])
-  const view = useStore((s) => ({ x: s.transform[0], y: s.transform[1], zoom: s.transform[2] }), sameView)
+  const x = useViewportStore((s) => s.transform[0])
+  const y = useViewportStore((s) => s.transform[1])
+  const zoom = useViewportStore((s) => s.transform[2])
+  const view = { x, y, zoom }
   const zoomBy = (delta: number) => void flow.zoomTo(zoomStep(zoom, delta))
   // The minimap stands at the bottom right while part of the drawing is out of view, only where it covers no card.
   const minimap = overflows(layout.bounds, view, size) && minimapClears(layout.bounds, view, size, scale)
@@ -688,11 +694,6 @@ function Flow({
 const selectedNode = (n: LayoutNode, selection: Selection | null): boolean =>
   (n.kind === "inputs" && sameSelection(selection, { kind: "inputs" })) ||
   ((n.kind === "step" || n.kind === "on-fail") && sameSelection(selection, { kind: n.kind, index: n.index }))
-
-const sameView = (a: { x: number; y: number; zoom: number }, b: { x: number; y: number; zoom: number }) =>
-  a.x === b.x && a.y === b.y && a.zoom === b.zoom
-const sameSize = (a: { width: number; height: number }, b: { width: number; height: number }) =>
-  a.width === b.width && a.height === b.height
 
 function ToolbarButton({
   tip,
