@@ -742,3 +742,54 @@ fn a_step_that_starts_with_a_comment_after_its_dash_moves_and_is_removed_whole()
         "version: theway.workflow/v1beta1\nsteps: [] # the steps\n"
     );
 }
+
+#[test]
+fn a_boolean_or_a_number_set_on_a_key_with_no_value_is_written_after_a_space() {
+    assert_eq!(
+        set_default("description: x\ndefault:\nsteps: []\n", true),
+        "description: x\ndefault: true\nsteps: []\n"
+    );
+    assert_eq!(
+        set_tries(
+            "version: theway.workflow/v1beta1\nsteps:\n  - uses: prompts/plain.md\n    tries:\n",
+            0,
+            Some(3.0)
+        ),
+        "version: theway.workflow/v1beta1\nsteps:\n  - uses: prompts/plain.md\n    tries: 3\n"
+    );
+    let required = set_input_field(
+        "inputs:\n  a:\n    required:\nsteps: []\n",
+        "a",
+        InputKey::Required,
+        &FieldValue::Bool(true),
+    );
+    assert_eq!(required, "inputs:\n  a:\n    required: true\nsteps: []\n");
+    assert_eq!(value(&required)["inputs"]["a"], json!({ "required": true }));
+}
+
+#[test]
+fn renaming_an_input_rewrites_its_references_in_block_scalars_too() {
+    let text = "version: theway.workflow/v1beta1
+inputs:
+  a:
+    description: A
+steps:
+  - uses: prompts/implement.md
+    with:
+      x: >-
+        see ${{ inputs.a }}
+      z: |
+        line ${{ inputs.a }}
+      y: ${{ inputs.a }}
+";
+    let renamed = rename_input(text, "a", "b");
+    assert_eq!(
+        renamed,
+        text.replace("inputs.a", "inputs.b")
+            .replace("  a:\n", "  b:\n")
+    );
+    let with = &value(&renamed)["steps"][0]["with"];
+    assert_eq!(with["x"], json!("see ${{ inputs.b }}"));
+    assert_eq!(with["z"], json!("line ${{ inputs.b }}\n"));
+    assert_eq!(with["y"], json!("${{ inputs.b }}"));
+}

@@ -129,11 +129,12 @@ fn set_str(map: &Mapping, key: &str, value: &str) {
     map.set(key, scalar_of(value, flow));
 }
 
-/// Sets `key` of `map` to a boolean or a number written as `raw`: an existing scalar is replaced in place, its trailing
-/// comment kept; a new key goes at the map's end.
+/// Sets `key` of `map` to a boolean or a number written as `raw`: an existing scalar that is written is replaced in
+/// place, its trailing comment kept; a key with no value written is set whole, and a new key goes at the map's end.
 fn set_raw(map: &Mapping, key: &str, raw: &str) {
     if let Some(YamlNode::Scalar(s)) = map.get(key)
         && !s.is_block()
+        && !s.value().is_empty()
     {
         s.set_value(raw);
         return;
@@ -707,11 +708,12 @@ pub fn add_input(text: &str) -> String {
 }
 
 /// Each string value of a `with` map with `${{ inputs.<from> }}` written `${{ inputs.<to> }}`, spaces and quoting
-/// kept.
+/// kept; a block scalar keeps its block style.
 fn rename_refs(with: Option<YamlNode>, from: &str, to: &str) {
     let Some(w) = mapping(with) else { return };
     let flow = w.is_flow_style();
-    for (_, value) in w.iter() {
+    let pairs: Vec<(YamlNode, YamlNode)> = w.iter().collect();
+    for (key, value) in pairs {
         let YamlNode::Scalar(s) = value else { continue };
         let raw = s.value();
         let Value::Str(current) = value_of(&raw) else {
@@ -730,6 +732,15 @@ fn rename_refs(with: Option<YamlNode>, from: &str, to: &str) {
             continue;
         }
         if s.is_block() {
+            let style = if raw.starts_with('|') {
+                ScalarStyle::Literal
+            } else {
+                ScalarStyle::Folded
+            };
+            w.set(
+                key_string(&key).as_str(),
+                ScalarValue::with_style(&next, style),
+            );
             continue;
         }
         s.set_value(&styled(&raw, &next, flow));
