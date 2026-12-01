@@ -3,17 +3,14 @@ import { mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parse } from "yaml"
-import { createApp } from "../src/dashboard/server"
 import { workflowEditOf } from "../src/dashboard/workflow/view"
-import { put } from "./helpers"
+import { dashboardOf, put, stopDashboards } from "./helpers"
 
-const TOKEN = "ef".repeat(32)
-const PORT = 4870
-const ORIGIN = `http://127.0.0.1:${PORT}`
 const KEY = "-p"
 const temps: string[] = []
 
-afterEach(() => {
+afterEach(async () => {
+  await stopDashboards()
   for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
@@ -37,14 +34,11 @@ function home(): string {
 type Res = { status: number; body: Record<string, unknown> }
 
 async function post(h: string, path: string, body: unknown): Promise<Res> {
-  const res = await createApp(h, () => PORT, "", TOKEN).request(`${ORIGIN}${path}`, {
+  const res = await (
+    await dashboardOf(h)
+  ).request(path, {
     method: "POST",
-    headers: {
-      Host: `127.0.0.1:${PORT}`,
-      Origin: ORIGIN,
-      "X-Theway-Token": TOKEN,
-      "Content-Type": "application/json",
-    },
+    headers: { "Content-Type": "application/json" },
     body: JSON.stringify(body),
   })
   return { status: res.status, body: (await res.json()) as Record<string, unknown> }

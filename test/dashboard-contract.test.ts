@@ -17,16 +17,13 @@ import {
   VersionTextSchema,
   WorkflowListSchema,
 } from "../src/dashboard/contract"
-import { createApp } from "../src/dashboard/server"
-import { put } from "./helpers"
+import { dashboardOf, put, stopDashboards } from "./helpers"
 
-const TOKEN = "ef".repeat(32)
-const PORT = 4870
-const ORIGIN = `http://127.0.0.1:${PORT}`
 const KEY = "-p"
 const temps: string[] = []
 
-afterEach(() => {
+afterEach(async () => {
+  await stopDashboards()
   for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
@@ -84,17 +81,12 @@ async function send(
   path: string,
   body?: unknown,
 ): Promise<{ status: number; body: unknown }> {
-  const init: RequestInit = {
+  const init: { method: string; headers: Record<string, string>; body?: string } = {
     method,
-    headers: {
-      Host: `127.0.0.1:${PORT}`,
-      Origin: ORIGIN,
-      "X-Theway-Token": TOKEN,
-      "Content-Type": "application/json",
-    },
+    headers: { "Content-Type": "application/json" },
   }
   if (body !== undefined) init.body = JSON.stringify(body)
-  const res = await createApp(h, () => PORT, "", TOKEN).request(`${ORIGIN}${path}`, init)
+  const res = await (await dashboardOf(h)).request(path, init)
   return { status: res.status, body: await res.json() }
 }
 

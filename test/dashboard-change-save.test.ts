@@ -13,15 +13,13 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createApp } from "../src/dashboard/server"
+import { dashboardOf, stopDashboards } from "./helpers"
 
-const TOKEN = "ef".repeat(32)
-const PORT = 4870
-const ORIGIN = `http://127.0.0.1:${PORT}`
 const KEY = "-p"
 const temps: string[] = []
 
-afterEach(() => {
+afterEach(async () => {
+  await stopDashboards()
   for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
@@ -56,19 +54,11 @@ async function put(
   body: unknown,
   headers: Record<string, string | undefined> = {},
 ): Promise<Res> {
-  const all: Record<string, string> = {}
-  for (const [k, v] of Object.entries({
-    Host: `127.0.0.1:${PORT}`,
-    Origin: ORIGIN,
-    "X-Theway-Token": TOKEN,
-    "Content-Type": "application/json",
-    ...headers,
-  })) {
-    if (v !== undefined) all[k] = v
-  }
-  const res = await createApp(h, () => PORT, "", TOKEN).request(`${ORIGIN}${path}`, {
+  const res = await (
+    await dashboardOf(h)
+  ).request(path, {
     method: "PUT",
-    headers: all,
+    headers: { "Content-Type": "application/json", ...headers },
     body: JSON.stringify(body),
   })
   return { status: res.status, body: (await res.json()) as Record<string, unknown> }
