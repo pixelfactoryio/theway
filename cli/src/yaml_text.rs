@@ -65,7 +65,8 @@ pub fn num_text(n: f64) -> String {
 
 /// A number as JSON: an integer when it is finite with no fraction, `null` when it is not finite.
 pub fn num_json(n: f64) -> serde_json::Value {
-    if n.is_finite() && n.fract() == 0.0 && n.abs() < 9.007_199_254_740_992e15 {
+    // `i64::MAX as f64` is 2^63, so every whole number below it in size converts exactly.
+    if n.is_finite() && n.fract() == 0.0 && n.abs() < i64::MAX as f64 {
         serde_json::Value::from(n as i64)
     } else {
         serde_json::Number::from_f64(n).map_or(serde_json::Value::Null, serde_json::Value::Number)
@@ -402,4 +403,18 @@ pub fn stringify(v: &Value) -> String {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn num_json_writes_a_whole_number_as_an_integer_up_to_i64() {
+        assert_eq!(num_json(2.0).to_string(), "2");
+        assert_eq!(num_json(1e16).to_string(), "10000000000000000");
+        assert_eq!(num_json(-1e16).to_string(), "-10000000000000000");
+        assert_eq!(num_json(1.5).to_string(), "1.5");
+        assert_eq!(num_json(f64::INFINITY), serde_json::Value::Null);
+    }
 }
