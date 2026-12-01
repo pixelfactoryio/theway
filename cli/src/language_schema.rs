@@ -31,11 +31,42 @@ pub static REF: LazyLock<Regex> =
 static PROMPT_REF: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^prompts/([^/]+)\.md$").expect("PROMPT_REF"));
 
-/// Where a step runs: through an agent, or in the session.
-pub const RUNS_ON: [&str; 2] = ["agents", "session"];
+/// Where a step runs: in the session, or through an agent.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RunsOn {
+    Session,
+    Agents,
+}
 
-/// The types of a workflow input: free text, or a change ID.
-pub const WORKFLOW_INPUT_TYPES: [&str; 2] = ["text", "change"];
+impl RunsOn {
+    /// The value naming it in a workflow file.
+    pub fn as_str(self) -> &'static str {
+        match self {
+            RunsOn::Session => "session",
+            RunsOn::Agents => "agents",
+        }
+    }
+}
+
+/// The type of a workflow input: free text, or a change ID.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum InputKind {
+    Text,
+    Change,
+}
+
+impl InputKind {
+    /// The type a `type` value names, `None` for any other value.
+    pub fn of(v: &Value) -> Option<InputKind> {
+        match v.as_str()? {
+            "text" => Some(InputKind::Text),
+            "change" => Some(InputKind::Change),
+            _ => None,
+        }
+    }
+}
 
 /// The keys of a workflow file's root map.
 pub const WORKFLOW_KEYS: [&str; 6] = [
@@ -71,19 +102,20 @@ pub fn is_default_workflow(version: Option<&Value>, def: Option<&Value>) -> bool
     matches!(version, Some(Value::Str(v)) if v == VERSION) && matches!(def, Some(Value::Bool(true)))
 }
 
-/// Where a step runs from its `runs-on` value: the workflow's (`workflow`) when it is `None` (no `runs-on` key), the
-/// value when it is a member of `RUNS_ON`, else `None`.
-pub fn step_runs_on(value: Option<&Value>, workflow: Option<&'static str>) -> Option<&'static str> {
+/// Where a step runs from its `runs-on` value: the workflow's (`workflow`) when it is `None` (no `runs-on` key), where
+/// the value names, else `None`.
+pub fn step_runs_on(value: Option<&Value>, workflow: Option<RunsOn>) -> Option<RunsOn> {
     match value {
         None => workflow,
         Some(v) => runs_on_value(v),
     }
 }
 
-/// The member of `RUNS_ON` a value names, else `None`.
-pub fn runs_on_value(v: &Value) -> Option<&'static str> {
-    match v {
-        Value::Str(s) => RUNS_ON.iter().find(|r| *r == s).copied(),
+/// Where a value names, `None` for any other value.
+pub fn runs_on_value(v: &Value) -> Option<RunsOn> {
+    match v.as_str()? {
+        "session" => Some(RunsOn::Session),
+        "agents" => Some(RunsOn::Agents),
         _ => None,
     }
 }

@@ -1,9 +1,10 @@
-//! The ports of the `theway.workflow/v1beta1` unit tests of `test/core.test.ts`.
-
+use indexmap::IndexMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::language::{Scope, list_prompt_files, list_workflow_files, resolve_workflow_file};
+use crate::language::{
+    Scope, WorkflowError, list_prompt_files, list_workflow_files, resolve_workflow_file,
+};
 use crate::step_files::{Kind, dirs_of, file_of, searched};
 use crate::workflow::marked_path;
 
@@ -306,11 +307,11 @@ fn v1beta1_the_null_key_reads_the_global_folders_only_a_key_reads_as_before() {
     );
 
     assert_eq!(
-        resolve_workflow_file(&dir, None, "nope", &[], None),
-        Err(vec![format!(
+        resolve_workflow_file(&dir, None, "nope", &IndexMap::new(), None),
+        Err(WorkflowError::Lines(vec![format!(
             "workflows/nope.yaml: not found in {}",
             dir.join("workflows").to_string_lossy()
-        )])
+        )]))
     );
     assert_eq!(
         marked_path(None, "agents", Scope::Global),

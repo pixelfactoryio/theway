@@ -1,6 +1,7 @@
 //! The `theway.workflow/v1beta1` language: a workflow file and the prompts it names, checked and resolved.
 
-use serde_json::{Map, Value as Json, json};
+use indexmap::IndexMap;
+use serde::Serialize;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -9,9 +10,8 @@ use crate::change_text::non_empty;
 use crate::ids::{change_id_reason, is_name};
 use crate::io::{Overlay, read_text_in, shown};
 use crate::language_schema::{
-    MODELS, Matrix, ON_FAIL_KEYS, REF, RUNS_ON, STEP_KEYS, VERSION, WORKFLOW_INPUT_TYPES,
-    WORKFLOW_KEYS, is_default_workflow, is_param, matrix_of, prompt_ref, runs_on_value,
-    step_runs_on,
+    InputKind, MODELS, Matrix, ON_FAIL_KEYS, REF, RunsOn, STEP_KEYS, VERSION, WORKFLOW_KEYS,
+    is_default_workflow, is_param, matrix_of, prompt_ref, prompt_uses, runs_on_value, step_runs_on,
 };
 use crate::step_files::{Kind, dirs_of, file_of, names_in, searched};
 use crate::text::{escaped, split_header};
@@ -20,9 +20,27 @@ use crate::yaml_text::{Value, key_text, parse_yaml, scalar_text};
 /// The version of the language this one replaces.
 const V1: &str = "theway.workflow/v1";
 
-/// The error line of a `theway.workflow/v1` file at `rel`.
-pub fn v1_line(rel: &str) -> String {
-    format!("{rel}: {V1} is no longer read: rewrite it as {VERSION}")
+/// Why a workflow file does not resolve.
+#[derive(Clone, Debug, PartialEq)]
+pub enum WorkflowError {
+    /// A `theway.workflow/v1` file, at its home-relative path.
+    V1(String),
+    /// Every error line, `<rel>: <where>: <message>`, in file order.
+    Lines(Vec<String>),
+}
+
+impl WorkflowError {
+    /// The error lines.
+    pub fn lines(self) -> Vec<String> {
+        match self {
+            WorkflowError::V1(rel) => {
+                vec![format!(
+                    "{rel}: {V1} is no longer read: rewrite it as {VERSION}"
+                )]
+            }
+            WorkflowError::Lines(lines) => lines,
+        }
+    }
 }
 
 mod rule {
@@ -72,25 +90,14 @@ pub struct PromptInput {
 pub struct PromptHeader {
     pub description: String,
     pub model: Option<String>,
-    pub inputs: Vec<(String, PromptInput)>,
-}
-
-impl PromptHeader {
-    fn input(&self, name: &str) -> Option<&PromptInput> {
-        self.inputs.iter().find(|(n, _)| n == name).map(|(_, d)| d)
-    }
+    pub inputs: IndexMap<String, PromptInput>,
 }
 
 /// A declaration with its type.
 #[derive(Clone, Debug, PartialEq)]
 struct Decl {
     input: PromptInput,
-    kind: &'static str,
-}
-
-/// Ordered lookups on a list of pairs, as a JavaScript `Map` keeps them.
-fn lookup<'a, T>(pairs: &'a [(String, T)], name: &str) -> Option<&'a T> {
-    pairs.iter().find(|(n, _)| n == name).map(|(_, v)| v)
+    kind: InputKind,
 }
 
 /// The input declarations of a map at `at` (`inputs`), checked: each name a param name and each declaration a map
@@ -102,8 +109,8 @@ fn declarations(
     at: &str,
     errors: &mut Vec<String>,
     workflow: bool,
-) -> Vec<(String, Decl)> {
-    let mut out: Vec<(String, Decl)> = Vec::new();
+) -> IndexMap<String, Decl> {
+    let mut out: IndexMap<String, Decl> = IndexMap::new();
     let Some(entries) = v.entries() else {
         errors.push(format!(
             "{at}: must be a map of input name to its declaration"
@@ -128,10 +135,10 @@ fn declarations(
                 required: false,
                 default: None,
             },
-            kind: "text",
+            kind: InputKind::Text,
         };
         let Some(fields) = d.entries() else {
-            set_pair(&mut out, name, decl);
+            out.insert(name, decl);
             errors.push(format!("{place}: must be a map with a description"));
             continue;
         };
@@ -157,10 +164,7 @@ fn declarations(
                 } else {
                     errors.push(format!("{place}: default must be a string"));
                 }
-            } else if let Some(t) = value
-                .as_str()
-                .and_then(|s| WORKFLOW_INPUT_TYPES.iter().find(|x| **x == s))
-            {
+            } else if let Some(t) = InputKind::of(value) {
                 decl.kind = t;
             } else {
                 errors.push(format!("{place}: type {}", rule::TYPE));
@@ -175,23 +179,15 @@ fn declarations(
             ));
         }
         if workflow
-            && decl.kind == "change"
+            && decl.kind == InputKind::Change
             && let Some(def) = &decl.input.default
             && let Err(reason) = change_id_reason(def)
         {
             errors.push(format!("{place}: default {reason}"));
         }
-        set_pair(&mut out, name, decl);
+        out.insert(name, decl);
     }
     out
-}
-
-/// Sets `name` in an ordered list of pairs, in place when it is there, else at the end.
-fn set_pair<T>(pairs: &mut Vec<(String, T)>, name: String, value: T) {
-    match pairs.iter_mut().find(|(n, _)| *n == name) {
-        Some(slot) => slot.1 = value,
-        None => pairs.push((name, value)),
-    }
 }
 
 /// A prompt file split into its header and its body. `header` is `None` when the text does not start with a `---`
@@ -229,7 +225,7 @@ pub fn parse_prompt_file(raw: &str) -> PromptFile {
     let mut header = PromptHeader {
         description: String::new(),
         model: None,
-        inputs: Vec::new(),
+        inputs: IndexMap::new(),
     };
     for (rk, v) in root.entries().unwrap_or_default() {
         let k = key_text(rk);
@@ -246,22 +242,17 @@ pub fn parse_prompt_file(raw: &str) -> PromptFile {
             }
         } else if k == "inputs" {
             for (name, d) in declarations(v, "inputs", &mut header_errors, false) {
-                set_pair(&mut header.inputs, name, d.input);
+                header.inputs.insert(name, d.input);
             }
         } else {
             header_errors.push(format!("{}: unknown key", escaped(&k)));
         }
     }
-    let mut body = h.lines[end + 1..].join("\n");
-    loop {
-        if let Some(rest) = body.strip_prefix("\r\n") {
-            body = rest.to_string();
-        } else if let Some(rest) = body.strip_prefix('\n') {
-            body = rest.to_string();
-        } else {
-            break;
-        }
-    }
+    // `split_header` made the text LF: the body starts after its leading blank lines.
+    let body = h.lines[end + 1..]
+        .join("\n")
+        .trim_start_matches('\n')
+        .to_string();
     PromptFile {
         header: Some(header),
         header_errors,
@@ -286,29 +277,16 @@ struct Ctx<'a> {
     key: Option<&'a str>,
     overlay: Option<&'a Overlay>,
     rel: String,
-    inputs: Vec<(String, Decl)>,
+    inputs: IndexMap<String, Decl>,
     prompts: HashMap<PathBuf, Option<Rc<Prompt>>>,
 }
 
-/// Error lines grouped by the key they belong to, in the order the keys first get one.
-#[derive(Default)]
-struct ByKey(Vec<(String, Vec<String>)>);
+/// Error lines grouped by the key they belong to.
+type ByKey = IndexMap<String, Vec<String>>;
 
-impl ByKey {
-    fn lines(&mut self, k: &str) -> &mut Vec<String> {
-        let at = match self.0.iter().position(|(n, _)| n == k) {
-            Some(i) => i,
-            None => {
-                self.0.push((k.to_string(), Vec::new()));
-                self.0.len() - 1
-            }
-        };
-        &mut self.0[at].1
-    }
-
-    fn get(&self, k: &str) -> &[String] {
-        self.0.iter().find(|(n, _)| n == k).map_or(&[], |(_, l)| l)
-    }
+/// The error lines of `k`, none when it has none.
+fn lines_of<'a>(by_key: &'a ByKey, k: &str) -> &'a [String] {
+    by_key.get(k).map_or(&[], Vec::as_slice)
 }
 
 /// The prompt a `uses` value names, read and checked once per file: an error line (`<rel>: <where>: <message>`) for
@@ -324,7 +302,7 @@ fn prompt_of(
         out.push(format!("{}: {place}: {}", ctx.rel, rule::USES));
         return None;
     };
-    let uses = format!("prompts/{name}.md");
+    let uses = prompt_uses(&name);
     let Some(file) = file_of(ctx.home, ctx.key, Kind::Prompts, &name, ctx.overlay) else {
         out.push(format!(
             "{}: {place}: {uses} not found in {}",
@@ -359,7 +337,7 @@ fn prompt_of(
         out.push(format!("{uses}: body: must not be empty"));
     }
     for (kind, n) in refs_of(&parsed.body) {
-        if kind == "inputs" && header.input(&n).is_none() {
+        if kind == "inputs" && !header.inputs.contains_key(&n) {
             out.push(format!(
                 "{uses}: body: ${{{{ inputs.{n} }}}} names no input of this prompt"
             ));
@@ -397,8 +375,8 @@ fn with_of(
     matrix_key: &MatrixKey,
     on_fail: bool,
     out: &mut Vec<String>,
-) -> Vec<(String, String)> {
-    let mut set: Vec<(String, String)> = Vec::new();
+) -> IndexMap<String, String> {
+    let mut set: IndexMap<String, String> = IndexMap::new();
     let mut err = |msg: String| out.push(format!("{}: {place}: {msg}", ctx.rel));
     if let Some(v) = v
         && *v != Value::Null
@@ -410,7 +388,7 @@ fn with_of(
         for (rk, value) in entries {
             let k = key_text(rk);
             if let Some(p) = prompt
-                && p.header.input(&k).is_none()
+                && !p.header.inputs.contains_key(&k)
             {
                 err(format!("{} declares no input {}", p.uses, escaped(&k)));
             }
@@ -428,7 +406,7 @@ fn with_of(
             };
             for (kind, name) in refs_of(&text) {
                 if kind == "inputs" {
-                    if lookup(&ctx.inputs, &name).is_none() {
+                    if !ctx.inputs.contains_key(&name) {
                         err(format!(
                             "${{{{ inputs.{name} }}}} names no input of the workflow"
                         ));
@@ -445,12 +423,12 @@ fn with_of(
                     ));
                 }
             }
-            set_pair(&mut set, k, text);
+            set.insert(k, text);
         }
     }
     if let Some(p) = prompt {
         for (name, decl) in &p.header.inputs {
-            if decl.required && lookup(&set, name).is_none_or(String::is_empty) {
+            if decl.required && set.get(name).is_none_or(String::is_empty) {
                 err(format!("required input {name} is not set"));
             }
         }
@@ -462,20 +440,20 @@ fn with_of(
 struct OnFail {
     prompt: Rc<Prompt>,
     model: Option<String>,
-    set: Vec<(String, String)>,
+    set: IndexMap<String, String>,
 }
 
 /// An on-fail as checked: its prompt when it can be used, its model and its inputs as written.
-type CheckedOnFail = (Option<Rc<Prompt>>, Option<String>, Vec<(String, String)>);
+type CheckedOnFail = (Option<Rc<Prompt>>, Option<String>, IndexMap<String, String>);
 
 /// A step of the workflow, checked, with what its resolution needs.
 struct Step {
     prompt: Rc<Prompt>,
-    runs_on: &'static str,
+    runs_on: RunsOn,
     model: Option<String>,
     matrix: Option<Matrix>,
-    written: Vec<(String, Value)>,
-    set: Vec<(String, String)>,
+    written: IndexMap<String, Value>,
+    set: IndexMap<String, String>,
     on_fail: Option<OnFail>,
     tries: Option<i64>,
 }
@@ -485,7 +463,7 @@ fn check_step(
     ctx: &mut Ctx<'_>,
     raw: &Value,
     i: usize,
-    workflow_runs_on: Option<&'static str>,
+    workflow_runs_on: Option<RunsOn>,
     out: &mut Vec<String>,
 ) -> Option<Step> {
     let at = format!("steps[{i}]");
@@ -494,14 +472,14 @@ fn check_step(
         out.push(format!("{rel}: {at}: must be a map that runs a prompt"));
         return None;
     };
-    let mut by_key = ByKey::default();
+    let mut by_key = ByKey::new();
     let mut tail: Vec<String> = Vec::new();
     let has = |k: &str| raw.has(k);
 
     let prompt = if has("uses") {
         let mut lines = Vec::new();
         let p = prompt_of(ctx, raw.get("uses"), &format!("{at}.uses"), &mut lines);
-        by_key.lines("uses").extend(lines);
+        by_key.entry("uses".to_string()).or_default().extend(lines);
         p
     } else {
         None
@@ -523,7 +501,8 @@ fn check_step(
                 _ => "must be a map with exactly one key".to_string(),
             };
             by_key
-                .lines("matrix")
+                .entry("matrix".to_string())
+                .or_default()
                 .push(format!("{rel}: {at}.matrix: {message}"));
         }
     }
@@ -543,13 +522,14 @@ fn check_step(
         false,
         &mut lines,
     );
-    by_key.lines("with").extend(lines);
-    let mut written: Vec<(String, Value)> = Vec::new();
-    if let Some(w) = raw.get("with").and_then(Value::entries) {
-        for (k, v) in w {
-            set_pair(&mut written, key_text(k), v.clone());
-        }
-    }
+    by_key.entry("with".to_string()).or_default().extend(lines);
+    let written: IndexMap<String, Value> = raw
+        .get("with")
+        .and_then(Value::entries)
+        .unwrap_or_default()
+        .iter()
+        .map(|(k, v)| (key_text(k), v.clone()))
+        .collect();
 
     let mut on_fail: Option<CheckedOnFail> = None;
     let mut on_fail_model_bad = false;
@@ -605,21 +585,23 @@ fn check_step(
             );
             on_fail = Some((p, None, set));
         }
-        by_key.lines("on-fail").extend(o);
+        by_key.entry("on-fail".to_string()).or_default().extend(o);
     }
     let mut tries = None;
     if has("tries") {
         match raw.get("tries") {
             Some(Value::Int(n)) if (1..=10).contains(n) => tries = Some(*n),
             _ => by_key
-                .lines("tries")
+                .entry("tries".to_string())
+                .or_default()
                 .push(format!("{rel}: {at}.tries: {}", rule::TRIES)),
         }
     }
     let runs_on = step_runs_on(raw.get("runs-on"), workflow_runs_on);
     if has("runs-on") && runs_on.is_none() {
         by_key
-            .lines("runs-on")
+            .entry("runs-on".to_string())
+            .or_default()
             .push(format!("{rel}: {at}.runs-on: {}", rule::RUNS_ON));
     }
     let mut model = None;
@@ -630,7 +612,8 @@ fn check_step(
             None => {
                 model_bad = true;
                 by_key
-                    .lines("model")
+                    .entry("model".to_string())
+                    .or_default()
                     .push(format!("{rel}: {at}.model: {}", rule::MODEL));
             }
         }
@@ -639,7 +622,8 @@ fn check_step(
         let k = key_text(k);
         if !STEP_KEYS.contains(&k.as_str()) {
             by_key
-                .lines(&k)
+                .entry(k.clone())
+                .or_default()
                 .push(format!("{rel}: {at}.{}: unknown key", escaped(&k)));
         }
     }
@@ -655,7 +639,7 @@ fn check_step(
     if has("tries") && !has("on-fail") {
         tail.push(format!("{rel}: {at}.tries: needs on-fail"));
     }
-    if runs_on == Some("agents") {
+    if runs_on == Some(RunsOn::Agents) {
         if model.is_none() {
             model = prompt.as_ref().and_then(|p| p.header.model.clone());
         }
@@ -690,11 +674,11 @@ fn check_step(
     }
 
     for (k, _) in entries {
-        out.extend(by_key.get(&key_text(k)).iter().cloned());
+        out.extend(lines_of(&by_key, &key_text(k)).iter().cloned());
     }
     // A step with no `with` key still has its required-input lines.
     if !has("with") {
-        out.extend(by_key.get("with").iter().cloned());
+        out.extend(lines_of(&by_key, "with").iter().cloned());
     }
     out.extend(tail);
     let (prompt, runs_on) = (prompt?, runs_on?);
@@ -714,20 +698,24 @@ fn check_step(
 /// A prompt's inputs with their final values, and its body substituted with them.
 fn run(
     prompt: &Prompt,
-    set: &[(String, String)],
+    set: &IndexMap<String, String>,
     value: &dyn Fn(&str, &str) -> Option<String>,
-) -> (Vec<(String, String)>, String) {
-    let mut w: Vec<(String, String)> = Vec::new();
-    for (name, decl) in &prompt.header.inputs {
-        let text = match lookup(set, name) {
-            None => decl.default.clone().unwrap_or_default(),
-            Some(given) => substitute(given, value),
-        };
-        set_pair(&mut w, name.clone(), text);
-    }
+) -> (IndexMap<String, String>, String) {
+    let w: IndexMap<String, String> = prompt
+        .header
+        .inputs
+        .iter()
+        .map(|(name, decl)| {
+            let text = match set.get(name) {
+                None => decl.default.clone().unwrap_or_default(),
+                Some(given) => substitute(given, value),
+            };
+            (name.clone(), text)
+        })
+        .collect();
     let body = substitute(&prompt.body, &|kind, name| {
         if kind == "inputs" {
-            lookup(&w, name).cloned()
+            w.get(name).cloned()
         } else {
             None
         }
@@ -736,185 +724,149 @@ fn run(
 }
 
 /// A workflow input as declared, with its value: set when the document is resolved, else `None`.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ResolvedInput {
     pub description: String,
     pub required: bool,
     pub default: Option<String>,
-    pub kind: String,
+    #[serde(rename = "type")]
+    pub kind: InputKind,
     pub value: Option<String>,
 }
 
 /// One run of a step: its label, every prompt input with its final value, and the prompt's body substituted.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct StepRun {
     pub label: String,
-    pub with: Vec<(String, String)>,
+    pub with: IndexMap<String, String>,
     pub prompt: String,
 }
 
 /// The prompt a failed step runs before it runs again.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ResolvedOnFail {
     pub uses: String,
     pub file: String,
     pub description: String,
     pub model: Option<String>,
-    pub with: Vec<(String, String)>,
+    pub with: IndexMap<String, String>,
     pub label: String,
     pub prompt: String,
 }
 
 /// One step of a resolved workflow.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ResolvedStep {
     pub index: usize,
     pub uses: String,
     pub file: String,
     pub description: String,
-    pub runs_on: String,
+    pub runs_on: RunsOn,
     pub model: Option<String>,
     pub matrix: Option<Matrix>,
-    pub with: Vec<(String, Value)>,
+    pub with: IndexMap<String, Value>,
     pub runs: Vec<StepRun>,
     pub on_fail: Option<ResolvedOnFail>,
     pub tries: Option<i64>,
 }
 
 /// The document `theway workflow <name>` prints for a `theway.workflow/v1beta1` file.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ResolvedWorkflow {
     pub name: String,
+    /// Always `theway.workflow/v1beta1`.
+    pub version: &'static str,
     pub description: String,
     pub file: String,
     pub default: bool,
-    pub inputs: Vec<(String, ResolvedInput)>,
-    pub runs_on: String,
+    pub inputs: IndexMap<String, ResolvedInput>,
+    pub runs_on: RunsOn,
     pub resolved: bool,
     pub steps: Vec<ResolvedStep>,
 }
 
-fn opt(v: &Option<String>) -> Json {
-    v.as_ref().map_or(Json::Null, |s| Json::String(s.clone()))
+/// The document without its bulky text, for a session to pass on: no prompt text, no description, no `with` as
+/// written.
+#[derive(Serialize)]
+pub struct CompactWorkflow<'a> {
+    name: &'a str,
+    file: &'a str,
+    resolved: bool,
+    runs_on: RunsOn,
+    inputs: &'a IndexMap<String, ResolvedInput>,
+    steps: Vec<CompactStep<'a>>,
 }
 
-fn string_map(pairs: &[(String, String)]) -> Json {
-    Json::Object(
-        pairs
-            .iter()
-            .map(|(k, v)| (k.clone(), Json::String(v.clone())))
-            .collect(),
-    )
+/// A step of the compact document: its `index`, `uses`, `file`, `runs_on`, `model`, `matrix`, runs, on-fail and
+/// `tries`.
+#[derive(Serialize)]
+struct CompactStep<'a> {
+    index: usize,
+    uses: &'a str,
+    file: &'a str,
+    runs_on: RunsOn,
+    model: Option<&'a str>,
+    matrix: Option<&'a Matrix>,
+    runs: Vec<CompactRun<'a>>,
+    on_fail: Option<CompactOnFail<'a>>,
+    tries: Option<i64>,
 }
 
-fn value_json(v: &Value) -> Json {
-    serde_json::to_value(v).unwrap_or_default()
+/// A run of the compact document: its `label` and `with`.
+#[derive(Serialize)]
+struct CompactRun<'a> {
+    label: &'a str,
+    with: &'a IndexMap<String, String>,
 }
 
-fn matrix_json(m: &Option<Matrix>) -> Json {
-    m.as_ref()
-        .map_or(Json::Null, |m| json!({ "key": m.key, "values": m.values }))
-}
-
-fn tries_json(t: Option<i64>) -> Json {
-    t.map_or(Json::Null, Json::from)
+/// An on-fail of the compact document: its `uses`, `file`, `model`, `label` and `with`.
+#[derive(Serialize)]
+struct CompactOnFail<'a> {
+    uses: &'a str,
+    file: &'a str,
+    model: Option<&'a str>,
+    label: &'a str,
+    with: &'a IndexMap<String, String>,
 }
 
 impl ResolvedWorkflow {
-    fn inputs_json(&self) -> Json {
-        let mut inputs = Map::new();
-        for (n, i) in &self.inputs {
-            inputs.insert(
-                n.clone(),
-                json!({
-                    "description": i.description,
-                    "required": i.required,
-                    "default": opt(&i.default),
-                    "type": i.kind,
-                    "value": opt(&i.value),
-                }),
-            );
+    /// The document without its bulky text (see `CompactWorkflow`).
+    pub fn compact(&self) -> CompactWorkflow<'_> {
+        CompactWorkflow {
+            name: &self.name,
+            file: &self.file,
+            resolved: self.resolved,
+            runs_on: self.runs_on,
+            inputs: &self.inputs,
+            steps: self
+                .steps
+                .iter()
+                .map(|s| CompactStep {
+                    index: s.index,
+                    uses: &s.uses,
+                    file: &s.file,
+                    runs_on: s.runs_on,
+                    model: s.model.as_deref(),
+                    matrix: s.matrix.as_ref(),
+                    runs: s
+                        .runs
+                        .iter()
+                        .map(|r| CompactRun {
+                            label: &r.label,
+                            with: &r.with,
+                        })
+                        .collect(),
+                    on_fail: s.on_fail.as_ref().map(|o| CompactOnFail {
+                        uses: &o.uses,
+                        file: &o.file,
+                        model: o.model.as_deref(),
+                        label: &o.label,
+                        with: &o.with,
+                    }),
+                    tries: s.tries,
+                })
+                .collect(),
         }
-        Json::Object(inputs)
-    }
-
-    /// The document as JSON, keys in the order the TypeScript CLI wrote them.
-    pub fn to_json(&self) -> Json {
-        let steps: Vec<Json> = self
-            .steps
-            .iter()
-            .map(|s| {
-                json!({
-                    "index": s.index,
-                    "uses": s.uses,
-                    "file": s.file,
-                    "description": s.description,
-                    "runs_on": s.runs_on,
-                    "model": opt(&s.model),
-                    "matrix": matrix_json(&s.matrix),
-                    "with": Json::Object(s.with.iter().map(|(k, v)| (k.clone(), value_json(v))).collect()),
-                    "runs": s.runs.iter().map(|r| json!({ "label": r.label, "with": string_map(&r.with), "prompt": r.prompt })).collect::<Vec<_>>(),
-                    "on_fail": s.on_fail.as_ref().map_or(Json::Null, |o| json!({
-                        "uses": o.uses,
-                        "file": o.file,
-                        "description": o.description,
-                        "model": opt(&o.model),
-                        "with": string_map(&o.with),
-                        "label": o.label,
-                        "prompt": o.prompt,
-                    })),
-                    "tries": tries_json(s.tries),
-                })
-            })
-            .collect();
-        json!({
-            "name": self.name,
-            "version": VERSION,
-            "description": self.description,
-            "file": self.file,
-            "default": self.default,
-            "inputs": self.inputs_json(),
-            "runs_on": self.runs_on,
-            "resolved": self.resolved,
-            "steps": steps,
-        })
-    }
-
-    /// The document without its bulky text, for a session to pass on: no prompt text, no description, no `with` as
-    /// written. A step keeps its `uses`, `file`, `runs_on`, `model`, `matrix`, `tries` and `index`; a run its `label`
-    /// and `with`; an `on_fail` its `uses`, `file`, `model`, `label` and `with`.
-    pub fn compact_json(&self) -> Json {
-        let steps: Vec<Json> = self
-            .steps
-            .iter()
-            .map(|s| {
-                json!({
-                    "index": s.index,
-                    "uses": s.uses,
-                    "file": s.file,
-                    "runs_on": s.runs_on,
-                    "model": opt(&s.model),
-                    "matrix": matrix_json(&s.matrix),
-                    "runs": s.runs.iter().map(|r| json!({ "label": r.label, "with": string_map(&r.with) })).collect::<Vec<_>>(),
-                    "on_fail": s.on_fail.as_ref().map_or(Json::Null, |o| json!({
-                        "uses": o.uses,
-                        "file": o.file,
-                        "model": opt(&o.model),
-                        "label": o.label,
-                        "with": string_map(&o.with),
-                    })),
-                    "tries": tries_json(s.tries),
-                })
-            })
-            .collect();
-        json!({
-            "name": self.name,
-            "file": self.file,
-            "resolved": self.resolved,
-            "runs_on": self.runs_on,
-            "inputs": self.inputs_json(),
-            "steps": steps,
-        })
     }
 }
 
@@ -925,31 +877,32 @@ pub fn resolve_workflow_file(
     home: &Path,
     key: Option<&str>,
     name: &str,
-    inputs: &[(String, String)],
+    inputs: &IndexMap<String, String>,
     overlay: Option<&Overlay>,
-) -> Result<ResolvedWorkflow, Vec<String>> {
+) -> Result<ResolvedWorkflow, WorkflowError> {
     let rel = format!("workflows/{name}.yaml");
+    let line = |text: String| WorkflowError::Lines(vec![text]);
     if !is_name(name) {
-        return Err(vec![format!("{rel}: invalid workflow name")]);
+        return Err(line(format!("{rel}: invalid workflow name")));
     }
     let Some(file) = file_of(home, key, Kind::Workflows, name, overlay) else {
-        return Err(vec![format!(
+        return Err(line(format!(
             "{rel}: not found in {}",
             searched(home, key, Kind::Workflows)
-        )]);
+        )));
     };
     let text =
-        read_text_in(&file, overlay).map_err(|e| vec![format!("{rel}: cannot be read: {e}")])?;
-    let root = parse_yaml(&text).map_err(|e| vec![format!("{rel}: {}", e.reason)])?;
+        read_text_in(&file, overlay).map_err(|e| line(format!("{rel}: cannot be read: {e}")))?;
+    let root = parse_yaml(&text).map_err(|e| line(format!("{rel}: {}", e.reason)))?;
     let version = root.get("version");
     if version.and_then(Value::as_str) == Some(V1) {
-        return Err(vec![v1_line(&rel)]);
+        return Err(WorkflowError::V1(rel));
     }
     let Some(entries) = root.entries() else {
-        return Err(vec![format!("{rel}: version: must be {VERSION}")]);
+        return Err(line(format!("{rel}: version: must be {VERSION}")));
     };
     if version.and_then(Value::as_str) != Some(VERSION) {
-        return Err(vec![format!("{rel}: version: must be {VERSION}")]);
+        return Err(line(format!("{rel}: version: must be {VERSION}")));
     }
 
     let mut ctx = Ctx {
@@ -957,27 +910,30 @@ pub fn resolve_workflow_file(
         key,
         overlay,
         rel: rel.clone(),
-        inputs: Vec::new(),
+        inputs: IndexMap::new(),
         prompts: HashMap::new(),
     };
-    let mut by_key = ByKey::default();
+    let mut by_key = ByKey::new();
 
     let description = root.get("description");
     if root.has("description") && !non_empty(description) {
         by_key
-            .lines("description")
+            .entry("description".to_string())
+            .or_default()
             .push(format!("{rel}: description: {}", rule::NON_EMPTY));
     }
     if root.has("default") && !matches!(root.get("default"), Some(Value::Bool(_))) {
         by_key
-            .lines("default")
+            .entry("default".to_string())
+            .or_default()
             .push(format!("{rel}: default: {}", rule::BOOL));
     }
     if let Some(v) = root.get("inputs") {
         let mut decl = Vec::new();
         ctx.inputs = declarations(v, "inputs", &mut decl, true);
         by_key
-            .lines("inputs")
+            .entry("inputs".to_string())
+            .or_default()
             .extend(decl.into_iter().map(|l| format!("{rel}: {l}")));
     }
     let mut runs_on = None;
@@ -985,7 +941,8 @@ pub fn resolve_workflow_file(
         runs_on = runs_on_value(v);
         if runs_on.is_none() {
             by_key
-                .lines("runs-on")
+                .entry("runs-on".to_string())
+                .or_default()
                 .push(format!("{rel}: runs-on: {}", rule::RUNS_ON));
         }
     }
@@ -997,10 +954,11 @@ pub fn resolve_workflow_file(
                 for (i, raw) in items.iter().enumerate() {
                     steps.push(check_step(&mut ctx, raw, i, runs_on, &mut lines));
                 }
-                by_key.lines("steps").extend(lines);
+                by_key.entry("steps".to_string()).or_default().extend(lines);
             }
             _ => by_key
-                .lines("steps")
+                .entry("steps".to_string())
+                .or_default()
                 .push(format!("{rel}: steps: must be a non-empty list")),
         }
     }
@@ -1008,13 +966,14 @@ pub fn resolve_workflow_file(
         let k = key_text(k);
         if !WORKFLOW_KEYS.contains(&k.as_str()) {
             by_key
-                .lines(&k)
+                .entry(k.clone())
+                .or_default()
                 .push(format!("{rel}: {}: unknown key", escaped(&k)));
         }
     }
     let mut errors: Vec<String> = Vec::new();
     for (k, _) in entries {
-        errors.extend(by_key.get(&key_text(k)).iter().cloned());
+        errors.extend(lines_of(&by_key, &key_text(k)).iter().cloned());
     }
     if !root.has("description") {
         errors.push(format!("{rel}: description: {}", rule::NON_EMPTY));
@@ -1027,17 +986,16 @@ pub fn resolve_workflow_file(
     }
 
     // A required input given as `--input <name>=` counts as not given.
-    let missing = |n: &str, decl: &Decl| {
-        decl.input.required && lookup(inputs, n).is_none_or(String::is_empty)
-    };
+    let missing =
+        |n: &str, decl: &Decl| decl.input.required && inputs.get(n).is_none_or(String::is_empty);
     for (n, v) in inputs {
-        match lookup(&ctx.inputs, n) {
+        match ctx.inputs.get(n) {
             None => errors.push(format!(
                 "--input {}: {rel} declares no such input",
                 escaped(n)
             )),
             Some(decl) => {
-                if decl.kind == "change"
+                if decl.kind == InputKind::Change
                     && !missing(n, decl)
                     && let Err(reason) = change_id_reason(v)
                 {
@@ -1054,35 +1012,35 @@ pub fn resolve_workflow_file(
         }
     }
     if !errors.is_empty() {
-        return Err(errors);
+        return Err(WorkflowError::Lines(errors));
     }
 
     let resolved = ctx.inputs.iter().all(|(_, d)| !d.input.required) || !inputs.is_empty();
-    let mut values: Vec<(String, String)> = Vec::new();
-    let mut doc_inputs: Vec<(String, ResolvedInput)> = Vec::new();
+    let mut values: IndexMap<String, String> = IndexMap::new();
+    let mut doc_inputs: IndexMap<String, ResolvedInput> = IndexMap::new();
     for (n, d) in &ctx.inputs {
-        let value = lookup(inputs, n)
+        let value = inputs
+            .get(n)
             .cloned()
             .or_else(|| d.input.default.clone())
             .unwrap_or_default();
         if resolved {
-            set_pair(&mut values, n.clone(), value.clone());
+            values.insert(n.clone(), value.clone());
         }
-        set_pair(
-            &mut doc_inputs,
+        doc_inputs.insert(
             n.clone(),
             ResolvedInput {
                 description: d.input.description.clone(),
                 required: d.input.required,
                 default: d.input.default.clone(),
-                kind: d.kind.to_string(),
+                kind: d.kind,
                 value: resolved.then_some(value),
             },
         );
     }
     let input_value = |n: &str| {
         if resolved {
-            lookup(&values, n).cloned()
+            values.get(n).cloned()
         } else {
             None
         }
@@ -1142,7 +1100,7 @@ pub fn resolve_workflow_file(
                 uses: s.prompt.uses.clone(),
                 file: shown(&s.prompt.file),
                 description: s.prompt.header.description.clone(),
-                runs_on: s.runs_on.to_string(),
+                runs_on: s.runs_on,
                 model: s.model.clone(),
                 matrix: s.matrix.clone(),
                 with: s.written.clone(),
@@ -1154,11 +1112,12 @@ pub fn resolve_workflow_file(
         .collect();
     Ok(ResolvedWorkflow {
         name: name.to_string(),
+        version: VERSION,
         description: description.map(scalar_text).unwrap_or_default(),
         file: shown(&file),
         default: matches!(root.get("default"), Some(Value::Bool(true))),
         inputs: doc_inputs,
-        runs_on: runs_on.unwrap_or(RUNS_ON[0]).to_string(),
+        runs_on: runs_on.unwrap_or(RunsOn::Agents),
         resolved,
         steps: doc_steps,
     })
@@ -1227,14 +1186,15 @@ fn scoped_names(
 }
 
 /// One workflow file of a project, as `list_workflow_files` lists it: `errors` holds every error line of its resolve
-/// (empty when it resolves), `error` the first one, and `doc` the resolved document (`None` when it does not
-/// resolve).
+/// (empty when it resolves), `error` the first one, `v1` whether it is a `theway.workflow/v1` file, and `doc` the
+/// resolved document (`None` when it does not resolve).
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkflowFileItem {
     pub name: String,
     pub scope: Scope,
     pub description: Option<String>,
     pub default: bool,
+    pub v1: bool,
     pub error: Option<String>,
     pub errors: Vec<String>,
     pub doc: Option<ResolvedWorkflow>,
@@ -1280,16 +1240,18 @@ pub fn list_workflow_files(
             let default = root.as_ref().is_some_and(|r| {
                 r.is_map() && is_default_workflow(r.get("version"), r.get("default"))
             });
-            let result = resolve_workflow_file(home, key, &name, &[], overlay);
+            let result = resolve_workflow_file(home, key, &name, &IndexMap::new(), overlay);
+            let v1 = matches!(result, Err(WorkflowError::V1(_)));
             let (doc, errors) = match result {
                 Ok(doc) => (Some(doc), Vec::new()),
-                Err(errors) => (None, errors),
+                Err(e) => (None, e.lines()),
             };
             WorkflowFileItem {
                 name,
                 scope,
                 description,
                 default,
+                v1,
                 error: errors.first().cloned(),
                 errors,
                 doc,

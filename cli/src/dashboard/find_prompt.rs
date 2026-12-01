@@ -1,25 +1,14 @@
 //! The prompts of the prompts list as a workflow's view and edits read them, and finding one in a workflow's context.
 
-use serde_json::{Value as Json, json};
+use serde::Serialize;
 
 /// One input of a prompt's header, in the header's order.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct PromptInputRow {
     pub name: String,
     pub required: bool,
     pub default: Option<String>,
     pub description: String,
-}
-
-impl PromptInputRow {
-    pub fn to_json(&self) -> Json {
-        json!({
-            "name": self.name,
-            "required": self.required,
-            "default": self.default,
-            "description": self.description,
-        })
-    }
 }
 
 /// What reading a workflow needs of a prompt: its name, project and header fields.

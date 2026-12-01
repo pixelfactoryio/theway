@@ -2,6 +2,8 @@
 //! each file's route, the check of a draft and a workflow's edit. A global file is read with the global folders only;
 //! a project's file as that project resolves it.
 
+use indexmap::IndexMap;
+use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -195,18 +197,13 @@ pub fn list_workflows(ctx: &Ctx) -> Json {
 }
 
 /// One use of a prompt by a workflow file, as written.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize)]
 struct Use {
     workflow: String,
     project: Option<String>,
     step: usize,
+    #[serde(rename = "as")]
     as_: &'static str,
-}
-
-impl Use {
-    fn to_json(&self) -> Json {
-        json!({ "workflow": self.workflow, "project": self.project, "step": self.step, "as": self.as_ })
-    }
 }
 
 /// The prompts a workflow's text uses, as written: a step's `uses` (`step`), its `on-fail` or its on-fail map's
@@ -404,7 +401,7 @@ fn prompt_header(text: &str) -> Head {
 }
 
 fn inputs_json(inputs: &[PromptInputRow]) -> Json {
-    Json::Array(inputs.iter().map(PromptInputRow::to_json).collect())
+    json!(inputs)
 }
 
 /// The body of `GET /api/prompts`.
@@ -417,7 +414,7 @@ pub fn list_prompts(ctx: &Ctx) -> Json {
         .map(|(name, project)| {
             let used_by: Vec<Json> = uses
                 .get(&prompt_id(project.as_deref(), name))
-                .map(|l| l.iter().map(Use::to_json).collect())
+                .map(|l| l.iter().map(|u| json!(u)).collect())
                 .unwrap_or_default();
             let Some(bytes) = read_bytes(&abs_path(ctx, Kind::Prompts, project.as_deref(), name)) else {
                 return json!({
@@ -517,8 +514,9 @@ fn workflow_errors(
     overlay: Option<&Overlay>,
 ) -> Vec<(String, Option<usize>)> {
     let prefix = format!("workflows/{name}.yaml: ");
-    let lines: Vec<String> = match resolve_workflow_file(&ctx.home, project, name, &[], overlay) {
-        Err(errors) => errors.iter().map(|l| own(l, &prefix)).collect(),
+    let resolved = resolve_workflow_file(&ctx.home, project, name, &IndexMap::new(), overlay);
+    let lines: Vec<String> = match resolved {
+        Err(e) => e.lines().iter().map(|l| own(l, &prefix)).collect(),
         Ok(_) => Vec::new(),
     };
     let mut out: Vec<(String, Option<usize>)> = lines
@@ -624,7 +622,7 @@ pub fn prompt_file(ctx: &Ctx, project: Option<&str>, name: &str) -> Answer {
     let text = String::from_utf8_lossy(&bytes).into_owned();
     let used_by: Vec<Json> = uses_by_prompt(ctx, &prompt_files(ctx))
         .get(&prompt_id(project, name))
-        .map(|l| l.iter().map(Use::to_json).collect())
+        .map(|l| l.iter().map(|u| json!(u)).collect())
         .unwrap_or_default();
     Answer::ok(json!({
         "name": name,

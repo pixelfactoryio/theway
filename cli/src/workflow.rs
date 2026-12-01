@@ -1,34 +1,32 @@
 //! `theway workflow`: one workflow, checked and resolved, as JSON.
 
+use indexmap::IndexMap;
 use std::path::Path;
 
 use crate::error::CliError;
 use crate::io::{Env, check_name};
-use crate::language::{Scope, list_workflow_files, resolve_workflow_file, v1_line};
+use crate::language::{Scope, list_workflow_files, resolve_workflow_file};
 use crate::output::{print, warn_loud, warning};
 use crate::project::project_key;
 use crate::text::escaped;
 
-/// The `--input <name>=<value>` options in order, or the line that refuses one: a value without `=`, an empty name,
+/// The `--input <name>=<value>` options in order, or the error that refuses one: a value without `=`, an empty name,
 /// or a name given twice.
-fn parse_inputs(given: &[String]) -> Result<Vec<(String, String)>, CliError> {
-    let mut out: Vec<(String, String)> = Vec::new();
+fn parse_inputs(given: &[String]) -> Result<IndexMap<String, String>, CliError> {
+    let mut out = IndexMap::new();
     for raw in given {
-        let at = raw.find('=').unwrap_or(0);
-        if at == 0 {
+        let Some((name, value)) = raw.split_once('=').filter(|(name, _)| !name.is_empty()) else {
             return Err(CliError::Message(format!(
                 "--input {}: must be <name>=<value>",
                 escaped(raw)
             )));
-        }
-        let name = &raw[..at];
-        if out.iter().any(|(n, _)| n == name) {
+        };
+        if out.insert(name.to_string(), value.to_string()).is_some() {
             return Err(CliError::Message(format!(
                 "--input {}: given twice",
                 escaped(name)
             )));
         }
-        out.push((name.to_string(), raw[at + 1..].to_string()));
     }
     Ok(out)
 }
@@ -61,10 +59,7 @@ fn default_name(home: &Path, key: &str) -> Result<String, Vec<String>> {
         [] => {
             let v1: Vec<String> = listed
                 .iter()
-                .filter(|w| {
-                    w.error.as_deref()
-                        == Some(v1_line(&format!("workflows/{}.yaml", w.name)).as_str())
-                })
+                .filter(|w| w.v1)
                 .filter_map(|w| w.error.clone())
                 .collect();
             if !v1.is_empty() {
@@ -105,15 +100,13 @@ pub fn cmd_workflow(
         Some(n) => n.to_string(),
         None => default_name(home, &key).map_err(lines)?,
     };
-    let doc = resolve_workflow_file(home, Some(&key), &name, &inputs, None).map_err(lines)?;
+    let doc = resolve_workflow_file(home, Some(&key), &name, &inputs, None)
+        .map_err(|e| lines(e.lines()))?;
     let json = if compact {
-        doc.compact_json()
+        serde_json::to_string_pretty(&doc.compact())
     } else {
-        doc.to_json()
+        serde_json::to_string_pretty(&doc)
     };
-    print(&format!(
-        "{}\n",
-        serde_json::to_string_pretty(&json).unwrap_or_default()
-    ));
+    print(&format!("{}\n", json.unwrap_or_default()));
     Ok(())
 }

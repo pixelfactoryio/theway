@@ -1,6 +1,7 @@
 //! A project's config: the switch of each standard, from the defaults, the global and the project `config.yaml`;
 //! and `theway config`.
 
+use indexmap::IndexMap;
 use std::path::{Path, PathBuf};
 
 use crate::assets::read_manifest;
@@ -111,7 +112,7 @@ fn standards_of(home: &Path, key: &str) -> Vec<Standard> {
 /// A project's config: the switch of each standard key, in output order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
-    pub standards: Vec<(String, bool)>,
+    pub standards: IndexMap<String, bool>,
 }
 
 impl Config {
@@ -179,13 +180,13 @@ fn apply(
 fn apply_standards(
     file: &str,
     layer: &[(Value, Value)],
-    switches: &mut [(String, bool)],
+    switches: &mut IndexMap<String, bool>,
     warn: &mut dyn FnMut(&str, &str),
 ) {
     for (raw_key, value) in layer {
         let key = key_text(raw_key);
         let dotted = format!("standards.{key}");
-        let Some(into) = switches.iter_mut().find(|(k, _)| *k == key) else {
+        let Some(into) = switches.get_mut(&key) else {
             if is_fixed_key(&key) {
                 warn(file, &format!("{dotted} cannot be switched"));
             } else {
@@ -202,7 +203,7 @@ fn apply_standards(
             if leaf != "enabled" {
                 warn(file, &format!("unknown key {dotted}.{leaf}"));
             } else if let Value::Bool(b) = v {
-                into.1 = *b;
+                *into = *b;
             } else {
                 warn(file, &format!("{dotted}.enabled must be true or false"));
             }
@@ -265,11 +266,7 @@ pub fn effective_config(
 
 /// Whether a standard is on in an effective config; a key with no switch is always on.
 pub fn enabled(config: &Config, key: &str) -> bool {
-    config
-        .standards
-        .iter()
-        .find(|(k, _)| k == key)
-        .is_none_or(|(_, on)| *on)
+    config.standards.get(key).is_none_or(|on| *on)
 }
 
 /// A project's effective config as `theway config` loads it, its warnings sent to `warn`; or the message that stops

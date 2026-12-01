@@ -16,7 +16,7 @@ use crate::dashboard::edit::{
 use crate::dashboard::find_prompt::{PromptHead, PromptInputRow};
 use crate::dashboard::form::{step_form, workflow_form};
 use crate::dashboard::view::{FieldValue, InputKey};
-use crate::yaml_text::{Doc, Value, parse_yaml};
+use crate::yaml_text::{Doc, parse_yaml};
 
 fn prompt(name: &str, inputs: &[(&str, bool)]) -> PromptHead {
     PromptHead {
@@ -95,13 +95,9 @@ fn comments_of(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn to_json(v: &Value) -> Json {
-    serde_json::to_value(v).expect("JSON")
-}
-
 /// The parsed value of a text.
 fn value(text: &str) -> Json {
-    to_json(&parse_yaml(text).expect("the text parses"))
+    serde_json::to_value(parse_yaml(text).expect("the text parses")).expect("JSON")
 }
 
 fn keys(v: &Json) -> Vec<String> {

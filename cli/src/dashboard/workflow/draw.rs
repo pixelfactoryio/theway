@@ -7,7 +7,9 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use crate::dashboard::find_prompt::{PromptHead, find_prompt};
-use crate::language_schema::{VERSION, is_default_workflow, matrix_of, prompt_ref, step_runs_on};
+use crate::language_schema::{
+    RunsOn, VERSION, is_default_workflow, matrix_of, prompt_ref, step_runs_on,
+};
 use crate::yaml_text::{Doc, Node, Value, key_text};
 
 /// A line naming another file: `workflows/<name>.yaml: ` or `prompts/<name>.md: `.
@@ -278,7 +280,8 @@ pub fn draw_workflow(
             let uses = named(&doc, raw.get("uses"), "No prompt");
             let p = prompt(uses.prompt.as_deref());
             let step_runs_on_raw = raw.get("runs-on").and_then(Node::str);
-            let runs_on = step_runs_on(runs_on_input(&doc, raw).as_ref(), workflow_runs_on);
+            let runs_on = step_runs_on(runs_on_input(&doc, raw).as_ref(), workflow_runs_on)
+                .map(RunsOn::as_str);
             let step_model = raw.get("model").and_then(Node::str);
 
             let mut matrix = Json::Null;
