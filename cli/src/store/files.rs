@@ -282,6 +282,7 @@ impl ChangeStore for FileStore {
             .and_then(|m| m.modified())
             .ok()
             .and_then(|t| jiff::Timestamp::try_from(t).ok())
+            .and_then(|t| jiff::Timestamp::from_second(t.as_second()).ok())
             .unwrap_or(jiff::Timestamp::UNIX_EPOCH);
         Ok(time.to_string())
     }

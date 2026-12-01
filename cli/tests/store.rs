@@ -371,6 +371,27 @@ fn updated_is_the_mtime_of_change_yaml_else_of_the_folder() {
 }
 
 #[test]
+fn updated_drops_the_fraction_of_a_second() {
+    let (_t, h) = home();
+    let s = file_store(&h);
+    let file = changes(&h, KEY).join("add-a").join("change.yaml");
+    put(&file, "Y");
+    let when: jiff::Timestamp = "2026-11-12T10:00:00Z".parse().expect("timestamp");
+    let time = UNIX_EPOCH
+        + Duration::from_secs(when.as_second() as u64)
+        + Duration::from_nanos(613_577_683);
+    fs::set_times(
+        &file,
+        FileTimes::new().set_accessed(time).set_modified(time),
+    )
+    .expect("utimes");
+    assert_eq!(
+        s.updated(KEY, &active("add-a")).expect("updated"),
+        "2026-11-12T10:00:00Z"
+    );
+}
+
+#[test]
 fn dir_of_is_the_change_s_folder_existing_or_not_and_refuses_an_id_or_reference_that_is_not_one_segment()
  {
     let (_t, h) = home();
