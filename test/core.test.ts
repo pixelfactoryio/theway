@@ -408,6 +408,21 @@ test("theway init is an unknown command and exits 1", () => {
   expect(r.stderr).toContain("error: unknown command 'init'")
 })
 
+test("a typo of a command suggests the closest command", () => {
+  for (const [typo, closest] of [
+    ["instal", "install"],
+    ["uninstal", "uninstall"],
+    ["lst", "list"],
+  ]) {
+    const r = run(home(), typo as string)
+    expect([r.status, r.stdout, r.stderr]).toEqual([
+      1,
+      "",
+      `error: unknown command '${typo}'\n(Did you mean ${closest}?)\n`,
+    ])
+  }
+})
+
 test("list prints the active and archived changes of a project", () => {
   const dir = home()
   const spec = "# Spec Analysis: Alpha\n\n**Problem:** Alpha problem.\n"

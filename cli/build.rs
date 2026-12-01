@@ -1,5 +1,5 @@
-//! Exports the version of the repository's `package.json` as `THEWAY_VERSION`, and checks that the files the
-//! dashboard embeds exist.
+//! Exports the version of the repository's `package.json` as `THEWAY_VERSION`, checks that the files the dashboard
+//! embeds exist, and reruns when `../plugin`, which the binary embeds, changes.
 
 /// The files `src/dashboard/server.rs` embeds, relative to this crate: the built client and the two fonts.
 const EMBEDDED: [&str; 4] = [
@@ -11,6 +11,8 @@ const EMBEDDED: [&str; 4] = [
 
 fn main() {
     println!("cargo:rerun-if-changed=../package.json");
+    // rust-embed does not track added or removed files; Cargo scans the folder recursively.
+    println!("cargo:rerun-if-changed=../plugin");
     let text = std::fs::read_to_string("../package.json").expect("read ../package.json");
     let json: serde_json::Value = serde_json::from_str(&text).expect("parse ../package.json");
     let version = json["version"]

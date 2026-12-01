@@ -1,4 +1,4 @@
-//! theway's command line: every command but `install` and `uninstall`, as a library the binary and the tests call.
+//! theway's command line: every command, as a library the binary and the tests call.
 
 pub mod archive;
 pub mod authority;
@@ -9,6 +9,7 @@ pub mod config;
 pub mod context;
 pub mod dashboard;
 pub mod init;
+pub mod install;
 pub mod io;
 pub mod language;
 pub mod language_schema;

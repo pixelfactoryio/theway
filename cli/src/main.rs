@@ -4,11 +4,11 @@ use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Arg, ArgAction, ArgMatches, Command};
 
 use theway::{
-    archive, authority, change, config, context, dashboard, list, next_id, path, project,
+    archive, authority, change, config, context, dashboard, install, list, next_id, path, project,
     standards, validate_id, workflow,
 };
 
-/// A `<change-id>` value: any text but the empty one.
+/// A `<change-id>` or `--home` value: any text but the empty one.
 fn non_empty(value: &str) -> Result<String, String> {
     if value.is_empty() {
         Err("must not be empty".to_string())
@@ -125,6 +125,12 @@ fn cli() -> Command {
         )
         .subcommand(command("authority"))
         .subcommand(
+            command("install")
+                .arg(option("home", "path").value_parser(non_empty))
+                .arg(option("standards", "keys")),
+        )
+        .subcommand(command("uninstall"))
+        .subcommand(
             command("dashboard").arg(option("port", "n").value_parser(port).default_value("4870")),
         )
         .subcommand(
@@ -159,12 +165,13 @@ fn dispatch(matches: &ArgMatches) -> i32 {
     let Some((name, m)) = matches.subcommand() else {
         return 1;
     };
-    let over = text(m, "project");
+    // Read only in the arms whose command defines `--project`.
+    let over = || text(m, "project");
     let id = || text(m, "change-id").unwrap_or_default();
     match name {
-        "list" => list::cmd_list(over),
-        "archive" => archive::cmd_archive(id(), over, m.get_flag("force")),
-        "change" => change::cmd_change(id(), over),
+        "list" => list::cmd_list(over()),
+        "archive" => archive::cmd_archive(id(), over(), m.get_flag("force")),
+        "change" => change::cmd_change(id(), over()),
         "task" => match m.subcommand() {
             Some(("done", d)) => change::cmd_task_done(
                 text(d, "change-id").unwrap_or_default(),
@@ -173,27 +180,29 @@ fn dispatch(matches: &ArgMatches) -> i32 {
             ),
             _ => 1,
         },
-        "path" => path::cmd_path(text(m, "change-id"), over, m.get_flag("verbose")),
-        "project" => project::cmd_project(over),
-        "config" => config::cmd_config(over),
-        "standards" => standards::cmd_standards(text(m, "phase").unwrap_or_default(), over),
+        "path" => path::cmd_path(text(m, "change-id"), over(), m.get_flag("verbose")),
+        "project" => project::cmd_project(over()),
+        "config" => config::cmd_config(over()),
+        "standards" => standards::cmd_standards(text(m, "phase").unwrap_or_default(), over()),
         "context" => context::cmd_context(
             text(m, "phase").unwrap_or_default(),
             text(m, "change-id"),
-            over,
+            over(),
         ),
         "workflow" => workflow::cmd_workflow(
             text(m, "name"),
-            over,
+            over(),
             &texts(m, "input"),
             m.get_flag("compact"),
         ),
         "authority" => authority::cmd_authority(),
+        "install" => install::cmd_install(text(m, "home"), text(m, "standards")),
+        "uninstall" => install::cmd_uninstall(),
         "dashboard" => dashboard::cmd_dashboard(m.get_one::<u16>("port").copied().unwrap_or(4870)),
         "next-id" => next_id::cmd_next_id(
             text(m, "series-id").unwrap_or_default(),
             m.get_one::<u64>("count").copied().unwrap_or(1),
-            over,
+            over(),
         ),
         "validate-id" => {
             validate_id::cmd_validate_id(text(m, "id").unwrap_or_default(), m.get_flag("series"))
@@ -201,9 +210,6 @@ fn dispatch(matches: &ArgMatches) -> i32 {
         _ => 1,
     }
 }
-
-/// The commands of the TypeScript CLI this binary does not have yet.
-const RESERVED: [&str; 2] = ["install", "uninstall"];
 
 /// Prints a parse error the way the plugin and the users rely on, and returns the exit code.
 fn parse_error(e: &clap::Error) -> i32 {
@@ -224,11 +230,11 @@ fn parse_error(e: &clap::Error) -> i32 {
             eprintln!("error: unknown command '{name}'");
             let suggestion = match e.get(ContextKind::SuggestedSubcommand) {
                 Some(ContextValue::String(s)) => Some(s.clone()),
-                Some(ContextValue::Strings(v)) => v.first().cloned(),
+                // Clap orders the candidates by ascending similarity: the closest comes last.
+                Some(ContextValue::Strings(v)) => v.last().cloned(),
                 _ => None,
             };
-            // The commands later members add are not typos: they get no suggestion.
-            if let Some(s) = suggestion.filter(|_| !RESERVED.contains(&name.as_str())) {
+            if let Some(s) = suggestion {
                 eprintln!("(Did you mean {s}?)");
             }
             1
