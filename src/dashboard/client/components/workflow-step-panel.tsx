@@ -33,18 +33,8 @@ import { type PromptRow } from "@/lib/files"
 import { to } from "@/lib/routes"
 import { stepPromptNames } from "@/lib/step-prompts"
 import { findPrompt } from "@/lib/workflow"
-import {
-  renameMatrixKey,
-  setMatrix,
-  setMatrixValues,
-  setOnFail,
-  setOnFailModel,
-  setOnFailWith,
-  setStepKey,
-  setStepWith,
-  setTries,
-} from "@/lib/workflow-edit"
-import { keyError, type MatrixForm, matrixLines, stepForm, type WithForm } from "@/lib/workflow-form"
+import type { PromptKey } from "../../contract"
+import { keyError, type MatrixForm, matrixLines, type StepForm, type WithForm } from "@/lib/workflow-form"
 import { placeLine } from "@/lib/workflow-place"
 
 const MODEL_OPTIONS: Option[] = MODELS.map((m) => ({ value: m, label: m }))
@@ -66,14 +56,14 @@ function WithFields({
   prompt: PromptRow
   form: WithForm
   lines: Map<string, string[]>
-  onWrite: (name: string, value: string, required: boolean, mode: HistoryMode) => boolean
+  onWrite: (name: string, value: string, required: boolean, mode: HistoryMode) => unknown
 }) {
   return (
     <>
       {prompt.inputs.map((input) => {
         const id = `${idPrefix}-${input.name}`
         // A key that is absent is an empty field; a map or a list (null) is disabled.
-        const held = form.editable ? form.values.get(input.name) : null
+        const held = form.editable ? form.values.find((w) => w.key === input.name)?.value : null
         const v = held === undefined ? "" : held
         const errors = lines.get(`${labelPrefix}${input.name}`)
         return (
@@ -132,7 +122,7 @@ function UsesValue({ uses, prompt }: { uses: string | null; prompt: PromptRow | 
  * Remove step.
  */
 export function StepEditPanel({
-  text,
+  form,
   index,
   total,
   lines,
@@ -144,7 +134,8 @@ export function StepEditPanel({
   onChange,
   onRemove,
 }: {
-  text: string
+  /** The step as the server reads it; `null` when the draft has no such step. */
+  form: StepForm | null
   index: number
   total: number
   lines: readonly string[]
@@ -158,7 +149,6 @@ export function StepEditPanel({
 }) {
   const uid = useId()
   const onFailRef = useRef<HTMLDivElement>(null)
-  const form = stepForm(text, index, prompts, project)
   useEffect(() => {
     if (onFailCard) onFailRef.current?.scrollIntoView({ block: "start" })
   }, [onFailCard, index])
@@ -199,9 +189,13 @@ export function StepEditPanel({
 
   const runsAgents = (form.runsOn === "agents" || form.runsOn === "session" ? form.runsOn : workflowRunsOn) === "agents"
   const showModel = runsAgents || form.model !== null
-  const withPrompt = form.prompt !== null && form.prompt.inputs.length > 0 ? form.prompt : null
+  // The prompts the form names, as the prompts list has them.
+  const row = (key: PromptKey | null): PromptRow | null =>
+    key === null ? null : (prompts.find((p) => p.name === key.name && p.project === key.project) ?? null)
+  const prompt = row(form.prompt)
+  const withPrompt = prompt !== null && prompt.inputs.length > 0 ? prompt : null
   const onFail = form.onFail
-  const onFailPrompt = onFail?.prompt ?? null
+  const onFailPrompt = row(onFail?.prompt ?? null)
   const showOnFailModel = onFail !== null && (runsAgents || onFail.model !== null)
   const showTries = onFail !== null || form.tries !== null
   const shown = (field: string): boolean => {
@@ -217,7 +211,6 @@ export function StepEditPanel({
   }
   const { fields, alert } = byField(places, shown)
   const id = (k: string) => `${uid}-${k}`
-  const prompt = form.prompt
   const name = prompt?.name ?? (form.uses === null ? "No prompt" : form.uses)
   const promptModel = (p: PromptRow | null) => `Prompt's (${p?.model ?? "none"})`
   const workflowRunsOnLabel = `Workflow's (${workflowRunsOn === "agents" || workflowRunsOn === "session" ? workflowRunsOn : "Not set"})`
@@ -240,7 +233,7 @@ export function StepEditPanel({
           value={form.runsOn}
           first={workflowRunsOnLabel}
           options={RUNS_ON_OPTIONS}
-          onChange={(v) => write((t) => setStepKey(t, index, "runs-on", v))}
+          onChange={(v) => void write({ kind: "step-key", index, key: "runs-on", value: v })}
         />
       </PanelField>
       {showModel ? (
@@ -250,7 +243,7 @@ export function StepEditPanel({
             value={form.model}
             first={promptModel(prompt)}
             options={MODEL_OPTIONS}
-            onChange={(v) => write((t) => setStepKey(t, index, "model", v))}
+            onChange={(v) => void write({ kind: "step-key", index, key: "model", value: v })}
           />
         </PanelField>
       ) : null}
@@ -263,7 +256,7 @@ export function StepEditPanel({
             prompt={withPrompt}
             form={form.with}
             lines={fields}
-            onWrite={(k, v, required, mode) => write((t) => setStepWith(t, index, k, v, required), mode)}
+            onWrite={(k, v, required, mode) => write({ kind: "step-with", index, name: k, value: v, required }, mode)}
           />
         </>
       ) : null}
@@ -278,7 +271,7 @@ export function StepEditPanel({
             onChange={(v) => {
               const p = v === null ? null : findPrompt(prompts, project, v)
               if (v !== null && (p === null || !p.header)) return
-              write((t) => setOnFail(t, index, p))
+              void write({ kind: "on-fail", index, prompt: p === null ? null : { name: p.name, project: p.project } })
             }}
           />
         </PanelField>
@@ -292,7 +285,9 @@ export function StepEditPanel({
                   prompt={onFailPrompt}
                   form={onFail.with}
                   lines={fields}
-                  onWrite={(k, v, required, mode) => write((t) => setOnFailWith(t, index, k, v, required), mode)}
+                  onWrite={(k, v, required, mode) =>
+                    write({ kind: "on-fail-with", index, name: k, value: v, required }, mode)
+                  }
                 />
               </>
             )
@@ -304,7 +299,7 @@ export function StepEditPanel({
               value={onFail?.model ?? null}
               first={promptModel(onFailPrompt)}
               options={MODEL_OPTIONS}
-              onChange={(v) => write((t) => setOnFailModel(t, index, v))}
+              onChange={(v) => void write({ kind: "on-fail-model", index, value: v })}
             />
           </PanelField>
         ) : null}
@@ -319,7 +314,7 @@ export function StepEditPanel({
               disabled={form.tries === "bad"}
               className="w-28"
               onValueChange={(v) => {
-                write((t) => setTries(t, index, v))
+                void write({ kind: "tries", index, tries: v })
               }}
             >
               <NumberFieldGroup aria-invalid={fields.has("tries") || undefined} className="rounded-md">
@@ -357,7 +352,12 @@ function MatrixGroup({
   return (
     <>
       <PanelField yamlKey="matrix" htmlFor={`${id}-on`} errors={on ? undefined : lines}>
-        <Switch id={`${id}-on`} size="sm" checked={on} onCheckedChange={(v) => write((t) => setMatrix(t, index, v))} />
+        <Switch
+          id={`${id}-on`}
+          size="sm"
+          checked={on}
+          onCheckedChange={(v) => void write({ kind: "matrix", index, on: v })}
+        />
       </PanelField>
       {on ? (
         <>
@@ -367,7 +367,7 @@ function MatrixGroup({
               value={editable ? matrix.key : null}
               siblings={[]}
               onTyped={setKeyTyped}
-              onWrite={(v, mode) => write((t) => renameMatrixKey(t, index, v), mode)}
+              onWrite={(v, mode) => write({ kind: "matrix-key", index, name: v }, mode)}
             />
             {keyErr !== null ? <FieldError className="text-xs font-normal">{keyErr}</FieldError> : null}
           </PanelField>
@@ -378,7 +378,7 @@ function MatrixGroup({
               rows={Math.max(2, editable ? matrix.values.length : 2)}
               value={editable ? matrix.values.join("\n") : null}
               className="font-mono text-xs md:text-xs"
-              onWrite={(v, mode) => write((t) => setMatrixValues(t, index, matrixLines(v)), mode)}
+              onWrite={(v, mode) => write({ kind: "matrix-values", index, values: matrixLines(v) }, mode)}
             />
             <FieldNote>{editable ? "One value per line." : "Edit this matrix on the YAML tab."}</FieldNote>
           </PanelField>

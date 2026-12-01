@@ -1,7 +1,14 @@
 import { type QueryClient, type QueryKey, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useMemo } from "react"
 
-import { type DashboardSettings, DashboardSettingsSchema } from "../../contract"
+import {
+  ChangeCheckSchema,
+  type DashboardSettings,
+  DashboardSettingsSchema,
+  NewFileTextSchema,
+  type WorkflowEdit,
+  WorkflowEditedSchema,
+} from "../../contract"
 import { failureOf, getJson, type Sent, sendJson } from "@/data/api"
 import { type ChangeList, ChangeDetailSchema, ChangeListSchema } from "@/lib/changes"
 import {
@@ -44,6 +51,9 @@ export const apiPath = {
   prompts: "/api/prompts",
   file: fileOf,
   check: "/api/check",
+  editWorkflow: "/api/workflows/edit",
+  newFileText: "/api/new-file-text",
+  checkChange: "/api/changes/check",
   history: (kind: FileKind, project: string | null, name: string): string => historyOf(fileOf(kind, project, name)),
   version: (kind: FileKind, project: string | null, name: string, id: string): string =>
     versionOf(fileOf(kind, project, name), id),
@@ -197,6 +207,17 @@ export function writes(client: QueryClient) {
     /** `POST /api/check`: the lines of `text` as the file `name`. */
     checkFile: (kind: FileKind, project: string | null, name: string, text: string) =>
       sendJson("POST", apiPath.check, { kind, project, name, text }, CheckBodySchema),
+
+    /** `POST /api/workflows/edit`: `text`, a draft of the workflow `name`, with `edit` applied; its lines and view. */
+    editWorkflow: (project: string | null, name: string, text: string, edit: WorkflowEdit) =>
+      sendJson("POST", apiPath.editWorkflow, { project, name, text, edit }, WorkflowEditedSchema),
+
+    /** `POST /api/new-file-text`: the text an Empty new file of `kind` starts with. */
+    newFileText: (kind: FileKind, description: string) =>
+      sendJson("POST", apiPath.newFileText, { kind, description }, NewFileTextSchema),
+
+    /** `POST /api/changes/check`: the lines of a `change.yaml` text. */
+    checkChange: (text: string) => sendJson("POST", apiPath.checkChange, { text }, ChangeCheckSchema),
 
     /** `PUT` of a workflow or prompt file against its version `base`. */
     saveFile: async (kind: FileKind, project: string | null, name: string, text: string, base: string) => {

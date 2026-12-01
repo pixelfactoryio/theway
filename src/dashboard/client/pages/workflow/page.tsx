@@ -21,7 +21,7 @@ import { StepPrompt, StepPromptUses, useSaveKey } from "@/components/step-prompt
 import { CopyPath } from "@/components/title-block"
 import { Button } from "@/components/ui/button"
 import { type CanvasEdits, WorkflowCanvas } from "@/components/workflow-canvas"
-import { applyEdit, type HistoryMode, type Write } from "@/components/workflow-fields"
+import type { Write } from "@/components/workflow-fields"
 import { WorkflowEditPanel } from "@/components/workflow-panel"
 import { StepPanel, WorkflowPanel } from "@/components/workflow-read-panels"
 import { StepEditPanel } from "@/components/workflow-step-panel"
@@ -32,9 +32,7 @@ import { appliesTo, type PromptRow } from "@/lib/files"
 import { to } from "@/lib/routes"
 import {
   type Drawing,
-  drawWorkflow,
   findPrompt,
-  isDefaultText,
   sameSelection,
   type Selection,
   selectionOf,
@@ -42,7 +40,6 @@ import {
   selectionSearch,
   stepsRunOn,
 } from "@/lib/workflow"
-import { addStep, changeStepPrompt, hasAnchors, moveStep, removeStep } from "@/lib/workflow-edit"
 import { PageLoadError } from "@/shell/load-error"
 import { StateBlock, StateNotice } from "@/shell/state"
 import { type Crumb, PageBody, PageHeader } from "@/shell/top-bar"
@@ -121,24 +118,30 @@ export function WorkflowPage({ project, name, tab }: { project: string | null; n
   const data = file.data
   const text = draft.text
   const errors = draft.errors
-  const drawn = useMemo(
-    () =>
-      text === null || prompts.data === undefined
-        ? null
-        : drawWorkflow(
-            text,
-            errors.map((e) => e.text),
-            prompts.data.prompts,
-            project,
-          ),
-    [text, errors, prompts.data, project],
-  )
-  const drawing = drawn !== null && "drawing" in drawn ? drawn.drawing : null
+  // The server's view of the draft: its text's once checked, the last one checked until then.
+  const view = draft.view
+  const drawn: { drawing: Drawing } | { reason: string } | null =
+    view === null ? null : view.drawing !== null ? { drawing: view.drawing } : { reason: view.reason ?? "" }
+  const drawing = view?.drawing ?? null
   // From the text, not the drawing: a default file that cannot be drawn still carries its badge.
-  const isDefault = useMemo(() => text !== null && isDefaultText(text), [text])
+  const isDefault = view?.default ?? false
+
+  // The Editor tab shows the draft's own view: a text typed on the YAML tab is checked at once when the tab opens.
+  const { flush, recheck, current } = draft
+  useEffect(() => {
+    if (!yamlTab && !history && !current) flush()
+  }, [yamlTab, history, current, flush])
+  // The cards show the prompts' descriptions and models: a change of the prompts checks the draft again.
+  const shownPrompts = useRef(prompts.data)
+  useEffect(() => {
+    if (prompts.data === undefined || prompts.data === shownPrompts.current) return
+    const first = shownPrompts.current === undefined
+    shownPrompts.current = prompts.data
+    if (!first) recheck()
+  }, [prompts.data, recheck])
 
   const [picker, setPicker] = useState<Picker | null>(null)
-  const anchors = useMemo(() => text !== null && hasAnchors(text), [text])
+  const anchors = view?.anchors ?? false
   // Only the Editor tab edits: the YAML tab keeps the read-only panel.
   const editable = drawing !== null && !anchors && !yamlTab && !history
 
@@ -175,12 +178,7 @@ export function WorkflowPage({ project, name, tab }: { project: string | null; n
     [text, setOpen, setPicker],
   )
 
-  const store = draft.store
-  const write: Write = useCallback(
-    (edit: (text: string) => string, mode: HistoryMode = "full") =>
-      store === null ? false : applyEdit(store, edit, mode),
-    [store],
-  )
+  const write: Write = draft.edit
 
   const lines = useMemo(
     () =>
@@ -245,12 +243,14 @@ export function WorkflowPage({ project, name, tab }: { project: string | null; n
     const p = picker
     if (p === null || text === null) return
     setPicker(null)
+    const key = { name: prompt.name, project: prompt.project }
     if (p.mode === "add") {
-      if (write((t) => addStep(t, p.at, prompt))) {
+      void write({ kind: "add-step", at: p.at, prompt: key }).then((done) => {
+        if (!done) return
         setSelection({ kind: "step", index: p.at })
         setOpen(true)
-      }
-    } else write((t) => changeStepPrompt(t, p.index, prompt))
+      })
+    } else void write({ kind: "step-prompt", index: p.index, prompt: key })
   }
   const edits: CanvasEdits | null = editable
     ? {
@@ -260,14 +260,18 @@ export function WorkflowPage({ project, name, tab }: { project: string | null; n
           openPicker({ mode: "add", at })
         },
         onMove: (index, delta) => {
-          if (write((t) => moveStep(t, index, delta))) select({ kind: "step", index: index + delta })
+          void write({ kind: "move-step", index, delta }).then((done) => {
+            if (done) select({ kind: "step", index: index + delta })
+          })
         },
         onRemove: (index) => {
-          if (!write((t) => removeStep(t, index))) return
-          setSelection((s) => {
-            if (s === null || s.kind === "inputs") return s
-            if (s.index === index) return null
-            return s.index > index ? { ...s, index: s.index - 1 } : s
+          void write({ kind: "remove-step", index }).then((done) => {
+            if (!done) return
+            setSelection((s) => {
+              if (s === null || s.kind === "inputs") return s
+              if (s.index === index) return null
+              return s.index > index ? { ...s, index: s.index - 1 } : s
+            })
           })
         },
       }
@@ -283,10 +287,10 @@ export function WorkflowPage({ project, name, tab }: { project: string | null; n
         onChoose={choose}
         onClose={() => setPicker(null)}
       />
-    ) : editable && step !== null && drawing !== null && text !== null ? (
+    ) : editable && step !== null && drawing !== null && view !== null ? (
       <StepEditPanel
         key={step.index}
-        text={text}
+        form={view.steps[step.index] ?? null}
         index={step.index}
         total={drawing.steps.length}
         lines={lineTexts}
@@ -298,8 +302,8 @@ export function WorkflowPage({ project, name, tab }: { project: string | null; n
         onChange={() => openPicker({ mode: "change", index: step.index })}
         onRemove={() => removeSelected(step.index)}
       />
-    ) : editable && text !== null ? (
-      <WorkflowEditPanel text={text} lines={lineTexts} write={write} />
+    ) : editable && view?.form != null ? (
+      <WorkflowEditPanel form={view.form} lines={lineTexts} write={write} />
     ) : step !== null && drawing !== null ? (
       <StepPanel
         step={step}

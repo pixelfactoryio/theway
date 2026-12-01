@@ -13,7 +13,8 @@ import { isDir, isFile, removeIfEmpty, writeAtomic } from "./io"
 import { parsePromptFile } from "./language"
 import { VERSION } from "./language-schema"
 import { sha256 } from "./store/files"
-import { byText, parseYaml } from "./text"
+import { byText } from "./text"
+import { parseYaml } from "./yaml-text"
 
 /**
  * The folders install ships, relative to the source and the home, with the extension of their files and, for a folder

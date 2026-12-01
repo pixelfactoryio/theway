@@ -4,7 +4,7 @@ import { FileCodeIcon } from "lucide-react"
 import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useLocation } from "wouter"
 
-import { CHANGE_FILE, changeTextErrors } from "../../../../core/change-text"
+import { CHANGE_FILE } from "../../../../core/change-names"
 import { ChangeDialogs } from "@/components/change-dialogs"
 import { ChangeDescription, ChangeHeading, UNREADABLE } from "@/components/change-header"
 import { ChangePanel, ChangeStatus } from "@/components/change-panel"
@@ -17,9 +17,10 @@ import { formattingKeymap } from "@/components/markdown-editor"
 import { useSaveKey } from "@/components/step-prompt"
 import { TaskList } from "@/components/task-list"
 import { Button } from "@/components/ui/button"
-import { getJson } from "@/data/api"
+import { failureOf, getJson } from "@/data/api"
 import { apiPath, queryKeys, useLabel, useWrites } from "@/data/queries"
 import type { SyncedFile } from "@/drafts/draft-set"
+import type { Outcome } from "@/drafts/draft-set"
 import { useDrafts } from "@/drafts/use-drafts"
 import { alertLines } from "@/lib/alert-lines"
 import { changeCommands } from "@/lib/copy-targets"
@@ -113,14 +114,30 @@ export function ActiveChange({ projectKey, data, tab }: { projectKey: string; da
       queryClient.setQueryData(queryKeys.change(path), fresh)
       return loaded
     },
-    errorCount: (file, text) => (file === CHANGE_FILE ? changeTextErrors(text).length : 0),
+    // `change.yaml` is checked by the server; the Markdown files have no lines.
+    check: async (file, text): Promise<Outcome> => {
+      if (file !== CHANGE_FILE) return { ok: true, errors: [], header: null, view: null }
+      const r = await writes.checkChange(text)
+      return r.status === 200 && r.body !== null
+        ? { ok: true, errors: r.body.errors, header: null, view: null }
+        : { ok: false, error: failureOf(r) }
+    },
+    errorCount: async (file, text) => {
+      if (file !== CHANGE_FILE) return 0
+      const d = drafts.get(file)
+      if (d !== undefined && d.result.text === text && d.checkFailure === null) return d.result.errors.length
+      const outcome = await drafts.runCheck(file, text)
+      return outcome.ok ? outcome.errors.length : 0
+    },
     leaves: (target) => leavesChange({ key: projectKey, id: data.id }, target),
     order,
   })
 
-  // The `change.yaml` draft's errors, marked on its lines as it is typed.
-  const yamlText = useSyncExternalStore(drafts.subscribe, () => drafts.text(CHANGE_FILE))
-  const errors = useMemo(() => (yamlText === null ? [] : changeTextErrors(yamlText)), [yamlText])
+  // The `change.yaml` draft's errors, marked on its lines: the last check's, made 400ms after the last keystroke.
+  const errors = useSyncExternalStore(drafts.subscribe, () => {
+    const d = drafts.get(CHANGE_FILE)
+    return d === undefined || d.checkFailure !== null ? NO_ERRORS : d.result.errors
+  })
   const code = useRef<CodeViewHandle>(null)
   const [view, setView] = useState<FileView>("source")
 

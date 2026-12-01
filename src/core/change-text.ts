@@ -1,6 +1,6 @@
 /**
- * The text of a `change.yaml`: its check, the lines of its issues, the status of a change, and the edits the dashboard
- * and `theway task done` make to it. No module this one imports reads the disk, so the client bundle imports it too.
+ * The text of a `change.yaml`: its check, the lines of its issues, the status of a change, and the edits `theway task
+ * done` makes to it. No module this one imports reads the disk.
  */
 import {
   Document,
@@ -17,13 +17,12 @@ import {
   type YAMLMap,
   type YAMLSeq,
 } from "yaml"
-import { escaped, parseYaml, pathSegments, yamlErrorLine } from "./text"
+import { escaped, pathSegments } from "./text"
+import { parseYaml, yamlErrorLine } from "./yaml-text"
+
+export { CHANGE_FILE, MEMBER } from "./change-names"
 
 export const CHANGE_VERSION = "theway.change/v1beta1"
-export const CHANGE_FILE = "change.yaml"
-
-/** A series member's ID: the series ID, `-`, then a two-digit ordinal. */
-export const MEMBER = /^(.+)-(\d{2})$/
 
 export const ROOT_KEYS = ["version", "description", "tasks"]
 export const TASK_KEYS = ["text", "done"]

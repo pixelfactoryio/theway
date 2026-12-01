@@ -3,7 +3,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExter
 
 import type { Sent } from "@/data/api"
 import { DraftSet, type Loaded, type Outcome, type SyncedFile } from "@/drafts/draft-set"
-import type { FileError } from "@/lib/files"
+import type { FileError, WorkflowView } from "@/lib/files"
 import { setLeaveGuard, useBeforeUnload } from "@/shell/guard"
 
 /** The confirmation open on the page. */
@@ -20,7 +20,7 @@ export type DraftsOptions = {
   put: (name: string, text: string, base: string) => Promise<Sent<{ version: string }>>
   check?: (name: string, text: string) => Promise<Outcome>
   /** Loads the file `name` again: its text, version and lines, or why it could not. */
-  refetch: (name: string) => Promise<(Loaded & { errors?: FileError[] }) | string>
+  refetch: (name: string) => Promise<(Loaded & { errors?: FileError[]; view?: WorkflowView }) | string>
   /** The number of errors of `text`, the draft of `name`: Save with `ask` asks first when it is above 0. */
   errorCount: (name: string, text: string) => number | Promise<number>
   /** Whether an address path leaves the page. */

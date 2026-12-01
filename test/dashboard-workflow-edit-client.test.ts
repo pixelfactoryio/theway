@@ -26,8 +26,9 @@ import {
   setStepWith,
   setTries,
   setWorkflowKey,
-} from "../src/dashboard/client/lib/workflow-edit"
-import { keyError, matrixLines, stepForm, workflowForm } from "../src/dashboard/client/lib/workflow-form"
+} from "../src/dashboard/workflow/edit"
+import { stepForm, workflowForm } from "../src/dashboard/workflow/form"
+import { keyError, matrixLines } from "../src/dashboard/client/lib/workflow-form"
 import { placeLine } from "../src/dashboard/client/lib/workflow-place"
 import { pickerGroups, stepPromptNames } from "../src/dashboard/client/lib/step-prompts"
 
@@ -445,7 +446,7 @@ test("the step form reads each key, and marks what its controls cannot show", ()
   const f = stepForm(SOURCE, 1, prompts, null)
   if (f === null || !f.valid) throw new Error("no form")
   expect(f.uses).toBe("prompts/review.md")
-  expect(f.prompt?.name).toBe("review")
+  expect(f.prompt).toEqual({ name: "review", project: null })
   expect(f.matrix).toEqual({ state: "edit", key: "lens", values: ["a", "b"] })
   expect(f.onFail).toMatchObject({ value: "fix", model: null })
   expect(f.tries).toBe(2)
@@ -457,10 +458,10 @@ test("the step form reads each key, and marks what its controls cannot show", ()
   expect([g.uses, g.prompt, g.runsOn, g.matrix, g.tries]).toEqual(["{a: 1}", null, "nowhere", { state: "other" }, 0])
   expect(g.with).toEqual({
     editable: true,
-    values: new Map([
-      ["a", null],
-      ["n", "3"],
-    ]),
+    values: [
+      { key: "a", value: null },
+      { key: "n", value: "3" },
+    ],
   })
   expect(stepForm(odd, 5, prompts, null)).toBeNull()
   const w = workflowForm(

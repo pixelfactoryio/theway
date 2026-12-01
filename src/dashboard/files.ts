@@ -19,11 +19,27 @@ import { warnQuiet } from "../core/output"
 import { projectDir } from "../core/project"
 import { EXT, type Kind } from "../core/step-files"
 import { sha256 } from "../core/store/files"
-import { byFile, parseYaml, pathSegments, splitHeader, yamlErrorLine } from "../core/text"
+import { byFile, pathSegments, splitHeader } from "../core/text"
+import { parseYaml, yamlErrorLine } from "../core/yaml-text"
 import { joinAnd, markedPath } from "../core/workflow"
 import { tildePath } from "./changes"
 import { type DashboardContext, knownProject, UNKNOWN_PROJECT } from "./context"
-import type { CheckBody, FileBody, FileError, PromptList, PromptRow, Use, WorkflowList, WorkflowRow } from "./contract"
+import type {
+  CheckBody,
+  FileBody,
+  FileError,
+  PromptHeader,
+  PromptList,
+  PromptRow,
+  Use,
+  WorkflowEdit,
+  WorkflowEdited,
+  WorkflowList,
+  WorkflowRow,
+  WorkflowView,
+} from "./contract"
+import { applyWorkflowEdit } from "./workflow/edit"
+import { workflowView } from "./workflow/view"
 import type { Answer } from "./write"
 
 const AS_ORDER: Use["as"][] = ["step", "on-fail", "value"]
@@ -360,11 +376,31 @@ function promptHeader(text: string): Pick<PromptRow, "header" | "description" | 
   }
 }
 
+/** Every prompt of every scope with its header fields: what a workflow's view and edits read of the prompts. */
+function promptHeaders(ctx: DashboardContext): PromptHeader[] {
+  return promptFiles(ctx).map(({ name, project }) => {
+    const bytes = readBytes(absPath(ctx, "prompts", project, name))
+    const { description, model, inputs } =
+      bytes === null ? { description: null, model: null, inputs: [] } : promptHeader(bytes.toString("utf-8"))
+    return { name, project, description, model, inputs }
+  })
+}
+
+/** The view of the workflow `name` of `project` holding `text`, with its check lines `errors`. */
+const viewOf = (ctx: DashboardContext, project: string | null, text: string, errors: FileError[]): WorkflowView =>
+  workflowView(
+    text,
+    errors.map((e) => e.text),
+    promptHeaders(ctx),
+    project,
+  )
+
 /** `GET /api/workflows/global/:name` and `…/projects/:key/:name`. */
 export function workflowFile(ctx: DashboardContext, project: string | null, name: string): Answer<FileBody> {
   const read = readListed(ctx, "workflows", project, name)
   if ("status" in read) return read
   const text = read.bytes.toString("utf-8")
+  const errors = workflowErrors(ctx, project, name, text)
   return {
     status: 200,
     body: {
@@ -373,7 +409,8 @@ export function workflowFile(ctx: DashboardContext, project: string | null, name
       path: relPath("workflows", project, name),
       text,
       version: sha256(read.bytes),
-      errors: workflowErrors(ctx, project, name, text),
+      errors,
+      view: viewOf(ctx, project, text, errors),
     },
   }
 }
@@ -412,6 +449,28 @@ export function checkDraft(
   const refusal = refused(ctx, project, name)
   if (refusal !== null) return refusal
   const overlay: Overlay = new Map([[absPath(ctx, kind, project, name), text]])
-  if (kind === "workflows") return { status: 200, body: { errors: workflowErrors(ctx, project, name, text, overlay) } }
+  if (kind === "workflows") {
+    const errors = workflowErrors(ctx, project, name, text, overlay)
+    return { status: 200, body: { errors, view: viewOf(ctx, project, text, errors) } }
+  }
   return { status: 200, body: { errors: promptErrors(ctx, project, name, text, overlay), ...promptHeader(text) } }
+}
+
+/**
+ * `POST /api/workflows/edit`: `text`, a draft of the workflow `name` of `project`, with `edit` applied (`text` itself
+ * when the edit cannot apply), and the lines and view of the result, checked as `checkDraft` checks; nothing is written.
+ */
+export function editWorkflow(
+  ctx: DashboardContext,
+  project: string | null,
+  name: string,
+  text: string,
+  edit: WorkflowEdit,
+): Answer<WorkflowEdited> {
+  const refusal = refused(ctx, project, name)
+  if (refusal !== null) return refusal
+  const edited = applyWorkflowEdit(text, edit, promptHeaders(ctx))
+  const overlay: Overlay = new Map([[absPath(ctx, "workflows", project, name), edited]])
+  const errors = workflowErrors(ctx, project, name, edited, overlay)
+  return { status: 200, body: { text: edited, errors, view: viewOf(ctx, project, edited, errors) } }
 }

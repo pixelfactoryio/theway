@@ -3,7 +3,8 @@ import { effectiveConfig, enabled, type Loaded } from "./config"
 import { thewayHome } from "./io"
 import { error, print, warning, warnQuiet } from "./output"
 import { projectKeyOrExit } from "./project"
-import { escaped, parseYaml } from "./text"
+import { escaped } from "./text"
+import { parseYaml } from "./yaml-text"
 
 const PHASES = ["engineering", "develop", "document"] as const
 export type Phase = (typeof PHASES)[number]

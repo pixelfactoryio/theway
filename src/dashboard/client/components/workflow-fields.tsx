@@ -1,7 +1,7 @@
-import { isolateHistory } from "@codemirror/commands"
 import { cn } from "cn"
 import { type ReactNode, useEffect, useRef, useState } from "react"
 
+import type { WorkflowEdit } from "../../contract"
 import { MarkdownField } from "@/components/markdown-field"
 import { PROPERTY_ROW } from "@/components/property-card"
 import { StatusMark } from "@/components/status"
@@ -10,7 +10,6 @@ import { Input } from "@/components/ui/input"
 import { Label } from "@/components/ui/label"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Textarea } from "@/components/ui/textarea"
-import type { DraftStore } from "@/drafts/draft-store"
 import { keyError, RUNS_ON_ORDER, type TextValue } from "@/lib/workflow-form"
 import { keyLabel } from "@/lib/workflow"
 import type { Place } from "@/lib/workflow-place"
@@ -18,24 +17,8 @@ import type { Place } from "@/lib/workflow-place"
 /** How an edit joins the undo history: its own step (`full`), the first keystroke of a field (`before`), or typing (`null`). */
 export type HistoryMode = "full" | "before" | null
 
-/** An edit of the draft's text; true when it changed the draft. */
-export type Write = (edit: (text: string) => string, mode?: HistoryMode) => boolean
-
-/**
- * Applies an edit to the draft: its text read as `state.sliceDoc()`, the new text dispatched as one whole-text
- * replacement with its history annotation. An edit that gives the text back dispatches nothing.
- */
-export function applyEdit(store: DraftStore, edit: (text: string) => string, mode: HistoryMode = "full"): boolean {
-  const state = store.state
-  const text = state.sliceDoc()
-  const next = edit(text)
-  if (next === text) return false
-  store.dispatch({
-    changes: { from: 0, to: state.doc.length, insert: next },
-    annotations: mode === null ? [] : [isolateHistory.of(mode)],
-  })
-  return true
-}
+/** An edit of the workflow's draft, made by the server; resolves true when it changed the draft. */
+export type Write = (edit: WorkflowEdit, mode?: HistoryMode) => Promise<boolean>
 
 /** The FieldDescription of a control that cannot show its value. */
 export const ON_YAML = "Edit this value on the YAML tab."
@@ -82,8 +65,9 @@ export function FieldNote({ children }: { children: ReactNode }) {
 
 /**
  * A text control bound to the draft: while it has focus it shows what was typed, else the draft's value (and again
- * the draft's value whenever the draft changes by another way). The first keystroke after it takes focus starts a new
- * undo step; the next ones join it as typing does. `null` disables it.
+ * the draft's value whenever the draft changes by another way: to a value it did not write since it took focus, as the
+ * server's answers to its writes arrive after the next keystrokes). The first keystroke after it takes focus starts a
+ * new undo step; the next ones join it as typing does. `null` disables it.
  */
 export function DraftText({
   id,
@@ -98,7 +82,7 @@ export function DraftText({
 }: {
   id: string
   value: TextValue
-  onWrite: (value: string, mode: HistoryMode) => boolean
+  onWrite: (value: string, mode: HistoryMode) => unknown
   multiline?: boolean
   rows?: number
   label?: string
@@ -108,13 +92,10 @@ export function DraftText({
 }) {
   const [typed, setTyped] = useState<string | null>(null)
   const fresh = useRef(false)
-  const self = useRef(false)
+  const written = useRef(new Set<string>())
   // A change of the draft by another way shows the draft's value, even while focused.
   useEffect(() => {
-    if (self.current) {
-      self.current = false
-      return
-    }
+    if (value !== null && written.current.has(value)) return
     setTyped((t) => (t === null ? null : (value ?? "")))
   }, [value])
   const shown = typed ?? value ?? ""
@@ -128,6 +109,7 @@ export function DraftText({
     onFocus: () => {
       setTyped(value ?? "")
       fresh.current = true
+      written.current.clear()
     },
     onBlur: () => setTyped(null),
     onChange: (e: { target: { value: string } }) => {
@@ -135,7 +117,8 @@ export function DraftText({
       setTyped(next)
       const mode = fresh.current ? "before" : null
       fresh.current = false
-      if (onWrite(next, mode)) self.current = true
+      written.current.add(next)
+      onWrite(next, mode)
     },
   }
   return multiline ? (
@@ -156,7 +139,7 @@ export function DraftMarkdown({
   label,
 }: {
   value: TextValue
-  onWrite: (value: string, mode: HistoryMode) => boolean
+  onWrite: (value: string, mode: HistoryMode) => unknown
   label: string
 }) {
   const fresh = useRef(false)
@@ -293,7 +276,8 @@ export function byField(places: readonly { line: string; place: Place }[], shown
 
 /**
  * A key field (an input's name, the matrix Key): it writes only a non-empty name no sibling has; otherwise the file
- * keeps the last written name, and `onTyped` lets the caller show why.
+ * keeps the last written name, and `onTyped` lets the caller show why. Like `DraftText`, it shows the draft's value
+ * again when the draft changes to a value it did not write since it took focus.
  */
 export function KeyText({
   id,
@@ -309,17 +293,14 @@ export function KeyText({
   siblings: readonly string[]
   label?: string
   onTyped: (typed: string | null) => void
-  onWrite: (value: string, mode: HistoryMode) => boolean
+  onWrite: (value: string, mode: HistoryMode) => unknown
   className?: string
 }) {
   const [typed, setTyped] = useState<string | null>(null)
   const fresh = useRef(false)
-  const self = useRef(false)
+  const written = useRef(new Set<string>())
   useEffect(() => {
-    if (self.current) {
-      self.current = false
-      return
-    }
+    if (value !== null && written.current.has(value)) return
     setTyped((t) => (t === null ? null : (value ?? "")))
     onTyped(null)
   }, [value, onTyped])
@@ -335,6 +316,7 @@ export function KeyText({
       onFocus={() => {
         setTyped(value ?? "")
         fresh.current = true
+        written.current.clear()
       }}
       onBlur={() => {
         setTyped(null)
@@ -347,7 +329,8 @@ export function KeyText({
         if (keyError(next, siblings) !== null) return
         const mode = fresh.current ? "before" : null
         fresh.current = false
-        if (onWrite(next, mode)) self.current = true
+        written.current.add(next)
+        onWrite(next, mode)
       }}
     />
   )

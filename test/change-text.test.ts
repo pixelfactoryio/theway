@@ -27,9 +27,11 @@ const modulesOf = (text: string): string[] => [...text.matchAll(FROM)].map((m) =
 /** The module names a source imports, `import type` and re-exports included. */
 const importsOf = (file: string): string[] => modulesOf(readFileSync(file, "utf-8"))
 
-test("change-text imports only yaml and ./text, and neither has an import from node:", () => {
-  expect(importsOf(join(CORE, "change-text.ts")).sort()).toEqual(["./text", "yaml"])
-  expect(importsOf(join(CORE, "text.ts"))).toEqual(["yaml"])
+test("change-text imports only yaml and modules with no import from node:", () => {
+  expect(importsOf(join(CORE, "change-text.ts")).sort()).toEqual(["./change-names", "./text", "./yaml-text", "yaml"])
+  expect(importsOf(join(CORE, "yaml-text.ts"))).toEqual(["yaml"])
+  expect(importsOf(join(CORE, "text.ts"))).toEqual([])
+  expect(importsOf(join(CORE, "change-names.ts"))).toEqual([])
   // `import type` lines count too.
   expect(modulesOf('import type { A } from "node:fs";\nimport { b } from "./x";\n')).toEqual(["node:fs", "./x"])
   expect(modulesOf('import type { A } from "node:fs"\nimport { b } from "./x"\n')).toEqual(["node:fs", "./x"])

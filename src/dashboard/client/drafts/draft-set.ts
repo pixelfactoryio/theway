@@ -2,16 +2,21 @@ import type { EditorState, Text } from "@codemirror/state"
 
 import { failureOf, type Sent } from "@/data/api"
 import { DraftStore } from "@/drafts/draft-store"
-import type { CheckResult, FileError, HeaderFields } from "@/lib/files"
+import type { CheckResult, FileError, HeaderFields, WorkflowView } from "@/lib/files"
 
-/** A check's answer: the lines of the text and, for a prompt, its header fields; or why the check could not run. */
-export type Outcome = { ok: true; errors: FileError[]; header: HeaderFields | null } | { ok: false; error: string }
+/**
+ * A check's answer: the lines of the text, for a prompt its header fields, for a workflow its view; or why the check
+ * could not run.
+ */
+export type Outcome =
+  | { ok: true; errors: FileError[]; header: HeaderFields | null; view: WorkflowView | null }
+  | { ok: false; error: string }
 
 /** A file as the page loaded it, or last saved it. */
 export type Loaded = { text: string; version: string }
 
-/** A file of the route as `sync` takes it: its text, its version and, when the route checks it, its lines. */
-export type SyncedFile = Loaded & { name: string; errors?: FileError[] }
+/** A file of the route as `sync` takes it: its text, its version and, when the route checks it, its lines and view. */
+export type SyncedFile = Loaded & { name: string; errors?: FileError[]; view?: WorkflowView }
 
 /** One file's draft: its state, what was loaded, its save's outcome and, when the set checks, its check's. */
 export type Draft = {
@@ -48,7 +53,15 @@ export type DraftSetOptions = {
   checkDelay?: number
 }
 
-const linesOf = (text: string, errors: FileError[] = []): CheckResult => ({ text, errors, header: null })
+const linesOf = (text: string, errors: FileError[] = [], view: WorkflowView | null = null): CheckResult => ({
+  text,
+  errors,
+  header: null,
+  view,
+})
+
+/** How many answers each draft keeps by text, so Undo and Redo show a text's answer without a new check. */
+const KEPT = 100
 
 /**
  * The drafts of a page, one per file, each a CodeMirror state kept while the page is open. A draft is replaced only by
@@ -67,6 +80,8 @@ export class DraftSet {
   private readonly inFlight = new Map<string, Map<string, Promise<Outcome>>>()
   /** The text each draft held when `edited` last saw it. */
   private readonly seen = new Map<string, string>()
+  /** The answers of each draft's recent texts, oldest first. */
+  private readonly answers = new Map<string, Map<string, Outcome>>()
 
   constructor(private readonly options: DraftSetOptions) {
     this.checkDelay = options.checkDelay ?? 400
@@ -95,7 +110,7 @@ export class DraftSet {
       if (d === undefined) {
         const store = new DraftStore(this.options.stateOf(f.name, f.text))
         store.subscribe(() => this.emit())
-        const lines = linesOf(f.text, f.errors)
+        const lines = linesOf(f.text, f.errors, f.view)
         this.drafts.set(f.name, {
           name: f.name,
           store,
@@ -112,7 +127,7 @@ export class DraftSet {
         })
         changed = true
       } else if (!this.isDirty(f.name) && (d.loaded.text !== f.text || d.loaded.version !== f.version)) {
-        const lines = linesOf(f.text, f.errors)
+        const lines = linesOf(f.text, f.errors, f.view)
         d.loaded = { text: f.text, version: f.version }
         d.loadedResult = lines
         d.result = lines
@@ -190,6 +205,11 @@ export class DraftSet {
     }
     this.clearTimer(name)
     if (this.checked(d, text)) return
+    const kept = this.answers.get(name)?.get(text)
+    if (kept !== undefined) {
+      this.apply(name, text, kept)
+      return
+    }
     const id = setTimeout(() => {
       this.timers.delete(name)
       const now = this.drafts.get(name)
@@ -201,7 +221,7 @@ export class DraftSet {
   /** The check of `text` for the draft `name`: the one in flight for that text, else a new one. */
   runCheck(name: string, text: string): Promise<Outcome> {
     const check = this.options.check
-    if (check === undefined) return Promise.resolve({ ok: true, errors: [], header: null })
+    if (check === undefined) return Promise.resolve({ ok: true, errors: [], header: null, view: null })
     let running = this.inFlight.get(name)
     if (running === undefined) {
       running = new Map()
@@ -213,9 +233,42 @@ export class DraftSet {
     running.set(text, p)
     void p.then((outcome) => {
       running.delete(text)
+      this.keep(name, text, outcome)
       this.apply(name, text, outcome)
     })
     return p
+  }
+
+  /** Keeps a text's answer, dropping the oldest past `KEPT`; a failed check is not kept. */
+  private keep(name: string, text: string, outcome: Outcome): void {
+    if (!outcome.ok) return
+    let kept = this.answers.get(name)
+    if (kept === undefined) {
+      kept = new Map()
+      this.answers.set(name, kept)
+    }
+    kept.delete(text)
+    kept.set(text, outcome)
+    if (kept.size > KEPT) kept.delete(kept.keys().next().value as string)
+  }
+
+  /**
+   * Takes an answer for `text` that the server gave without a check (an edit's): kept, and applied while the draft
+   * holds `text`.
+   */
+  known(name: string, text: string, outcome: Outcome): void {
+    this.keep(name, text, outcome)
+    this.apply(name, text, outcome)
+  }
+
+  /** Checks the draft's text now when no answer holds it, instead of after the delay. */
+  flush(name: string): void {
+    const d = this.drafts.get(name)
+    if (d === undefined || this.options.check === undefined) return
+    const text = d.store.state.sliceDoc()
+    if (this.checked(d, text)) return
+    this.clearTimer(name)
+    void this.runCheck(name, text)
   }
 
   /** Applies a check answer only while the draft still holds the text it checked. */
@@ -224,7 +277,7 @@ export class DraftSet {
     if (d === undefined || d.store.state.sliceDoc() !== checked) return
     if (!outcome.ok) d.checkFailure = outcome.error
     else {
-      d.result = { text: checked, errors: outcome.errors, header: outcome.header }
+      d.result = { text: checked, errors: outcome.errors, header: outcome.header, view: outcome.view }
       d.checkFailure = null
       d.details = checked !== d.loaded.text ? outcome.header : null
     }
@@ -280,11 +333,11 @@ export class DraftSet {
   }
 
   /** Takes the file as loaded again and drops its draft; the other drafts are left as they are. */
-  reload(name: string, fresh: Loaded & { errors?: FileError[] }): void {
+  reload(name: string, fresh: Loaded & { errors?: FileError[]; view?: WorkflowView }): void {
     const d = this.drafts.get(name)
     if (d === undefined) return
     d.loaded = { text: fresh.text, version: fresh.version }
-    d.loadedResult = linesOf(fresh.text, fresh.errors)
+    d.loadedResult = linesOf(fresh.text, fresh.errors, fresh.view)
     d.conflict = false
     d.saveFailure = null
     this.reset(d, fresh.text)

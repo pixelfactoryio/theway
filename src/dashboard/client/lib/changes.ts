@@ -1,6 +1,6 @@
 /** The changes of a project as the Changes page and the change page show them. Pure: no React, no DOM. */
 import type { ActiveChange, Status } from "../../contract"
-import { MEMBER } from "../../../core/change-text"
+import { MEMBER } from "../../../core/change-names"
 import { byText } from "../../../core/text"
 import { localTime } from "./edit"
 import { fileMatches } from "./files"

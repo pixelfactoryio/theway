@@ -149,13 +149,14 @@ test("check gives the file route's lines for the draft and writes nothing; 404 f
   const other = home()
   put(join(other, "workflows", "agents.yaml"), draft)
   const route = await get(other, "/api/workflows/global/agents")
-  expect(checked).toEqual({ status: 200, body: { errors: route.body.errors } })
+  expect(checked).toEqual({ status: 200, body: { errors: route.body.errors, view: route.body.view } })
   expect((checked.body.errors as unknown[]).length).toBeGreaterThan(0)
   expect(readFileSync(join(h, "workflows", "agents.yaml"), "utf-8")).toBe(before)
 
   // A project's draft is read in its project's context.
   const own = await call(h, "POST", "/api/check", { kind: "workflows", project: KEY, name: "mine", text: flow("Mine") })
-  expect(own).toEqual({ status: 200, body: { errors: [] } })
+  expect(own.status).toBe(200)
+  expect(own.body.errors).toEqual([])
   expect(existsSync(join(h, "projects", KEY, "workflows"))).toBe(false)
 
   expect(
@@ -229,18 +230,16 @@ test("a second default: both global files carry the line on their default key, i
     name: "other",
     text: flow("Other"),
   })
-  expect(cleared.body).toEqual({ errors: [] })
+  expect(cleared.body.errors).toEqual([])
   const added = await call(h, "POST", "/api/check", {
     kind: "workflows",
     project: null,
     name: "third",
     text: flow("Third", "default: true\n"),
   })
-  expect(added.body).toEqual({
-    errors: [
-      { text: "workflows/agents.yaml, workflows/other.yaml and workflows/third.yaml both set default: true", line: 4 },
-    ],
-  })
+  expect(added.body.errors).toEqual([
+    { text: "workflows/agents.yaml, workflows/other.yaml and workflows/third.yaml both set default: true", line: 4 },
+  ])
 })
 
 test("a second default: with a project's file and a global file, only the project's file carries it, naming both", async () => {
@@ -261,14 +260,14 @@ test("a second default: with a project's file and a global file, only the projec
     name: "mine",
     text: flow("Mine", "default: true\n"),
   })
-  expect(checked.body).toEqual({ errors: [{ text: line, line: 4 }] })
+  expect(checked.body.errors).toEqual([{ text: line, line: 4 }])
   const global = await call(h, "POST", "/api/check", {
     kind: "workflows",
     project: null,
     name: "agents",
     text: flow("Agents", "default: true\n"),
   })
-  expect(global.body).toEqual({ errors: [] })
+  expect(global.body.errors).toEqual([])
 })
 
 const history = (h: string, project: string | null, kind: string, name: string): string =>

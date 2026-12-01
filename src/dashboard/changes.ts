@@ -2,7 +2,7 @@
 import { homedir } from "node:os"
 import { sep } from "node:path"
 import { CHANGE_FILE, checkRead } from "../core/change"
-import { changeStatus, MEMBER } from "../core/change-text"
+import { changeStatus, changeTextErrors, MEMBER } from "../core/change-text"
 import type { ArchiveEntry, ChangeRef } from "../core/store"
 import type { DashboardContext } from "./context"
 import type { ActiveChange, ArchivedChange, ChangeDetail, ChangeList, ChangeTask, SeriesMember } from "./contract"
@@ -162,7 +162,9 @@ export function changeDetail(
   let changeFile: ChangeDetail["changeFile"] = null
   if (archive === null) {
     const read = ctx.store.readFile(key, change, CHANGE_FILE)
-    changeFile = read === null ? null : { text: read.bytes.toString("utf-8"), version: read.version }
+    const text = read?.bytes.toString("utf-8")
+    changeFile =
+      read === null || text === undefined ? null : { text, version: read.version, errors: changeTextErrors(text) }
   }
   return {
     id,

@@ -31,7 +31,8 @@ import {
 import { isMap, nonEmpty } from "./change-text"
 import { changeIdReason } from "./path"
 import { dirsOf, EXT, fileOf, namesIn, searched } from "./step-files"
-import { byText, escaped, parseYaml, splitHeader } from "./text"
+import { byText, escaped, splitHeader } from "./text"
+import { parseYaml } from "./yaml-text"
 
 /** The version of the language this one replaces. */
 const V1 = "theway.workflow/v1"
