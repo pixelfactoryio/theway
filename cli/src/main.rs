@@ -59,6 +59,7 @@ fn change_id() -> Arg {
 /// The theway command line: every subcommand with its arguments and flags.
 fn cli() -> Command {
     command("theway")
+        .bin_name("theway")
         .version(env!("THEWAY_VERSION"))
         .subcommand_required(true)
         .arg_required_else_help(true)
