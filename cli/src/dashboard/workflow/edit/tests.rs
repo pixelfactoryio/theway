@@ -13,8 +13,8 @@ use crate::dashboard::edit::{
     set_step_with, set_tries, set_workflow_key,
 };
 use crate::dashboard::find_prompt::{PromptHead, PromptInputRow};
-use crate::dashboard::form::{step_form, workflow_form};
 use crate::dashboard::view::{FieldValue, InputKey};
+use crate::dashboard::workflow::form::{step_form, workflow_form};
 use crate::yaml_text::{Doc, parse_yaml};
 
 fn prompt(name: &str, inputs: &[(&str, bool)]) -> PromptHead {

@@ -2,11 +2,10 @@
 //! `theway task done` makes to it. No file system access.
 
 use std::str::FromStr;
-use yaml_edit::{Mapping, ScalarStyle, ScalarValue, YamlFile, YamlNode};
+use yaml_edit::{YamlFile, YamlNode};
 
 use crate::text::{Segment, escaped, path_segments};
-use crate::yaml_splice::{comment_ranges, moved, removed};
-use crate::yaml_text::{Doc, Node, NodeKind, Value, json_string, key_text, quoted_unless_plain};
+use crate::yaml_text::{Doc, Node, NodeKind, Value, key_text};
 
 pub const CHANGE_VERSION: &str = "theway.change/v1beta1";
 
@@ -315,99 +314,18 @@ pub fn change_text_errors(text: &str) -> Vec<TextError> {
 /// One edit of a `change.yaml` text; tasks are named by their 0-based position.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChangeEdit {
-    Done {
-        index: i64,
-        done: bool,
-    },
-    Text {
-        index: i64,
-        text: String,
-    },
-    Description {
-        text: String,
-    },
-    Add {
-        index: i64,
-        text: String,
-        done: bool,
-    },
-    Move {
-        from: i64,
-        to: i64,
-    },
-    Remove {
-        index: i64,
-    },
+    Done { index: i64, done: bool },
 }
 
-/// The reasons `edited_change_text` refuses an edit.
+/// The reasons `edited_checked` refuses an edit.
 pub mod refusal {
     pub const POSITION: &str = "no task at that position";
-    pub const EMPTY: &str = "text is empty";
-    pub const ONE_LINE: &str = "description must be one line";
-    pub const LAST_TASK: &str = "a change keeps at least one task";
     pub const CHECK: &str = "change.yaml does not pass the check";
 }
 
-/// Whether a line holds only white space.
-fn blank(line: &str) -> bool {
-    line.chars().all(char::is_whitespace)
-}
-
-/// A task's text without the blank lines at its start and end.
-fn task_text(text: &str) -> String {
-    let mut lines: Vec<&str> = text.split('\n').collect();
-    while lines.first().is_some_and(|l| blank(l)) {
-        lines.remove(0);
-    }
-    while lines.last().is_some_and(|l| blank(l)) {
-        lines.pop();
-    }
-    lines.join("\n")
-}
-
-/// Whether `text`'s first line break is `\r\n`.
-fn crlf(text: &str) -> bool {
-    matches!(text.find('\n'), Some(at) if at > 0 && text.as_bytes()[at - 1] == b'\r')
-}
-
-/// Sets the value of `key` in `map` to the one-line or multi-line `value`, writing an existing scalar in its style.
-fn set_text(map: &Mapping, key: &str, value: &str, flow: bool) {
-    let one_line = !value.contains(['\n', '\r']);
-    if one_line && let Some(YamlNode::Scalar(s)) = map.get(key) {
-        let raw = s.value();
-        if s.is_block() {
-            let style = if raw.starts_with('|') {
-                ScalarStyle::Literal
-            } else {
-                ScalarStyle::Folded
-            };
-            map.set(key, ScalarValue::with_style(value, style));
-        } else if raw.starts_with('\'') {
-            s.set_value(&format!("'{}'", value.replace('\'', "''")));
-        } else if raw.starts_with('"') {
-            s.set_value(&json_string(value));
-        } else {
-            s.set_value(&quoted_unless_plain(value, flow));
-        }
-        return;
-    }
-    map.set(key, value);
-    if one_line && let Some(YamlNode::Scalar(s)) = map.get(key) {
-        s.set_value(&quoted_unless_plain(value, flow));
-    }
-}
-
-/// `text` with one edit applied, or the reason it is refused. The edit changes the nodes it names and keeps every
-/// other byte as written; a move or a remove in a block list moves or removes the item's lines with the comments
-/// directly above it. An edit that changes no value returns the source text. The source and the result must pass
-/// the check.
-pub fn edited_change_text(text: &str, edit: &ChangeEdit) -> Result<String, &'static str> {
-    let change = check_change_text(text).map_err(|_| refusal::CHECK)?;
-    edited_checked(text, &change, edit).map(|(edited, _)| edited)
-}
-
-/// `text`, whose check gave `change`, with one edit applied (see `edited_change_text`), and the check of the result.
+/// `text`, whose check gave `change`, with one edit applied, and the check of the result. The edit changes the node
+/// it names and keeps every other byte as written; an edit that changes no value returns the source text. The result
+/// must pass the check.
 pub fn edited_checked(
     text: &str,
     change: &Change,
@@ -420,139 +338,29 @@ pub fn edited_checked(
     let root = doc.as_mapping().ok_or(CHECK)?;
     let seq = root.get_sequence("tasks").ok_or(CHECK)?;
     let n = seq.len() as i64;
-    let valid = |i: i64, end: i64| i >= 0 && i < end;
-    let task = |i: i64| {
-        seq.get(i as usize)
-            .and_then(|node| node.as_mapping().cloned())
-    };
-    let lb = if crlf(text) { "\r\n" } else { "\n" };
 
-    let printed = match edit {
-        ChangeEdit::Done { index, done } => {
-            if !valid(*index, n) {
-                return Err(POSITION);
-            }
-            let t = task(*index).ok_or(CHECK)?;
-            let current = t.get("done");
-            if *done {
-                match current {
-                    Some(YamlNode::Scalar(s)) if s.as_bool() == Some(true) => {
-                        return unchanged();
-                    }
-                    Some(YamlNode::Scalar(s)) => s.set_value("true"),
-                    _ => t.set("done", true),
-                }
-            } else {
-                if current.is_none() {
-                    return unchanged();
-                }
-                t.remove("done");
-            }
-            file.to_string()
+    let ChangeEdit::Done { index, done } = *edit;
+    if index < 0 || index >= n {
+        return Err(POSITION);
+    }
+    let t = seq
+        .get(index as usize)
+        .and_then(|node| node.as_mapping().cloned())
+        .ok_or(CHECK)?;
+    let current = t.get("done");
+    if done {
+        match current {
+            Some(YamlNode::Scalar(s)) if s.as_bool() == Some(true) => return unchanged(),
+            Some(YamlNode::Scalar(s)) => s.set_value("true"),
+            _ => t.set("done", true),
         }
-        ChangeEdit::Text {
-            index,
-            text: wanted,
-        } => {
-            if !valid(*index, n) {
-                return Err(POSITION);
-            }
-            let value = task_text(wanted);
-            if value.trim().is_empty() {
-                return Err(EMPTY);
-            }
-            let t = task(*index).ok_or(CHECK)?;
-            let current = change.tasks.get(*index as usize).map(|x| x.text.as_str());
-            if current == Some(value.as_str()) {
-                return unchanged();
-            }
-            set_text(&t, "text", &value, seq.is_flow_style() || t.is_flow_style());
-            file.to_string()
+    } else {
+        if current.is_none() {
+            return unchanged();
         }
-        ChangeEdit::Description { text: wanted } => {
-            if wanted.contains(['\r', '\n']) {
-                return Err(ONE_LINE);
-            }
-            if wanted.trim().is_empty() {
-                return Err(EMPTY);
-            }
-            if change.description == *wanted {
-                return unchanged();
-            }
-            set_text(&root, "description", wanted, root.is_flow_style());
-            file.to_string()
-        }
-        ChangeEdit::Add {
-            index,
-            text: wanted,
-            done,
-        } => {
-            if !valid(*index, n + 1) {
-                return Err(POSITION);
-            }
-            let value = task_text(wanted);
-            if value.trim().is_empty() {
-                return Err(EMPTY);
-            }
-            let flow = seq.is_flow_style();
-            let item = if flow {
-                Mapping::new_flow()
-            } else {
-                Mapping::new()
-            };
-            item.set("text", value.as_str());
-            if *done {
-                item.set("done", true);
-            }
-            seq.insert(*index as usize, &item);
-            if !value.contains(['\n', '\r']) {
-                let added = task(*index).ok_or(CHECK)?;
-                if let Some(YamlNode::Scalar(s)) = added.get("text") {
-                    s.set_value(&quoted_unless_plain(&value, flow));
-                }
-            }
-            file.to_string()
-        }
-        ChangeEdit::Move { from, to } => {
-            if !valid(*from, n) || !valid(*to, n) {
-                return Err(POSITION);
-            }
-            if from == to {
-                return unchanged();
-            }
-            let (from, to) = (*from as usize, *to as usize);
-            if seq.is_flow_style() {
-                let item = seq.get(from).ok_or(CHECK)?;
-                if from < to {
-                    seq.insert(to + 1, &item);
-                    seq.remove(from);
-                } else {
-                    seq.insert(to, &item);
-                    seq.remove(from + 1);
-                }
-                file.to_string()
-            } else {
-                let comments = comment_ranges(&file);
-                moved(text, &seq, &comments, from, to, lb).ok_or(CHECK)?
-            }
-        }
-        ChangeEdit::Remove { index } => {
-            if !valid(*index, n) {
-                return Err(POSITION);
-            }
-            if n == 1 {
-                return Err(LAST_TASK);
-            }
-            let index = *index as usize;
-            if seq.is_flow_style() {
-                seq.remove(index);
-                file.to_string()
-            } else {
-                let comments = comment_ranges(&file);
-                removed(text, &seq, &comments, index).ok_or(CHECK)?
-            }
-        }
-    };
+        t.remove("done");
+    }
+    let printed = file.to_string();
     if printed == text {
         return unchanged();
     }
