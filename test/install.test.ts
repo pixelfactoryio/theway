@@ -18,10 +18,10 @@ import {
   writeFileSync,
 } from "node:fs"
 import { homedir, tmpdir } from "node:os"
-import { delimiter, dirname, join, parse, resolve } from "node:path"
+import { basename, delimiter, dirname, join, parse, resolve } from "node:path"
 import { OPT_IN_KEYS } from "../src/core/config"
 import { expandHome, OPT_IN_HINTS, rulePath } from "../src/install"
-import { put } from "./helpers"
+import { put, THEWAY_BIN } from "./helpers"
 
 const REPO = join(import.meta.dirname, "..")
 const CLI = join(REPO, "dist", "theway.js")
@@ -39,8 +39,9 @@ const SHIPPED_FILES = (
     .filter((n) => n.endsWith(ext))
     .map((n) => `${d}/${n}`),
 )
-const NODE_DIR = dirname(spawnSync("node", ["-p", "process.execPath"], { encoding: "utf-8" }).stdout.trim())
-const BASE_PATH = [NODE_DIR, "/usr/bin", "/bin"].join(delimiter)
+const WINDOWS = process.platform === "win32"
+const BASE_PATH = WINDOWS ? "C:\\Windows\\System32" : ["/usr/bin", "/bin"].join(delimiter)
+const MARKER = "theway-cli-binary:pixelfactoryio/theway"
 
 type Env = {
   root: string
@@ -70,8 +71,8 @@ function setup({ defaultHome = false }: { defaultHome?: boolean } = {}): Env {
   }
 }
 
-const bin = (env: Env) => join(env.installDir ?? join(env.home, ".local", "bin"), "theway")
-/** The shim install writes beside the binary on Windows. */
+const bin = (env: Env) => join(env.installDir ?? join(env.home, ".local", "bin"), WINDOWS ? "theway.exe" : "theway")
+/** The shim a Node-era install wrote beside its copy on Windows. */
 const shim = (env: Env) => join(dirname(bin(env)), "theway.cmd")
 const pointer = (env: Env) => join(env.home, ".config", "theway", "home")
 
@@ -88,22 +89,13 @@ function vars(env: Env, home = env.home): Record<string, string> {
 }
 
 function run(env: Env, ...args: string[]) {
-  return spawnSync("node", [CLI, ...args], { encoding: "utf-8", env: vars(env) })
+  return spawnSync(THEWAY_BIN, args, { encoding: "utf-8", env: vars(env) })
 }
 
-/** Runs the installed binary itself (its shim on Windows), from `env.root`, without THEWAY_HOME. */
+/** Runs the installed binary itself, from `env.root`, without THEWAY_HOME. */
 function runInstalled(env: Env, ...args: string[]) {
   const rest = vars(env)
   delete rest.THEWAY_HOME
-  if (process.platform === "win32") {
-    // Node spawns neither the extensionless file nor a .cmd without a shell; cmd.exe and the shim's node need these.
-    for (const name of ["SystemRoot", "PATHEXT", "ComSpec"]) {
-      const value = process.env[name]
-      if (value !== undefined) rest[name] = value
-    }
-    const line = [shim(env), ...args].map((a) => `"${a}"`).join(" ")
-    return spawnSync(line, { encoding: "utf-8", env: rest, cwd: env.root, shell: true })
-  }
   return spawnSync(bin(env), args, { encoding: "utf-8", env: rest, cwd: env.root })
 }
 
@@ -135,6 +127,11 @@ test("install copies the plugin into CLAUDE_CONFIG_DIR/skills/theway and initial
   expect(existsSync(old)).toBe(false)
   expect(existsSync(join(env.claude, "skills", "theway", "commands", "workflow.md"))).toBe(true)
   expect(existsSync(join(env.theway, "bin"))).toBe(false)
+  const installed = join(env.claude, "skills", "theway")
+  const source = join(REPO, "plugin")
+  const files = [".claude-plugin", "commands", "workflows"].flatMap((d) => walk(source, d)).sort()
+  expect(walk(installed).sort()).toEqual(files)
+  for (const rel of files) expect(readFileSync(join(installed, rel)).equals(readFileSync(join(source, rel)))).toBe(true)
 })
 
 test("install with the default home writes no pointer, the binary in ~/.local/bin and the two rules", () => {
@@ -236,17 +233,17 @@ test("install refuses to replace a theway in the install dir that it did not wri
 test("install replaces the theway binary a previous install wrote", () => {
   const env = setup()
   expect(run(env, "install").status).toBe(0)
-  writeFileSync(bin(env), `${readFileSync(bin(env), "utf-8")}\n// older copy\n`)
+  writeFileSync(bin(env), Buffer.concat([readFileSync(bin(env)), Buffer.from("older copy")]))
   expect(run(env, "install").status).toBe(0)
-  expect(readFileSync(bin(env), "utf-8")).toBe(readFileSync(CLI, "utf-8"))
+  expect(readFileSync(bin(env))).toEqual(readFileSync(THEWAY_BIN))
 })
 
 test("install writes the binary to THEWAY_INSTALL_DIR", () => {
   const env = setup()
   env.installDir = join(env.root, "tools")
   expect(run(env, "install").status).toBe(0)
-  accessSync(join(env.installDir, "theway"), constants.X_OK)
-  expect(existsSync(join(env.home, ".local", "bin", "theway"))).toBe(false)
+  accessSync(bin(env), constants.X_OK)
+  expect(existsSync(join(env.home, ".local", "bin", basename(bin(env))))).toBe(false)
 })
 
 test("install prints the export PATH line and exits 0 when the install dir is not on PATH", () => {
@@ -277,7 +274,7 @@ test("install warns naming another theway that comes first on PATH", () => {
   env.path = [dirname(other), dirname(bin(env)), BASE_PATH].join(delimiter)
   const res = run(env, "install")
   expect(res.status).toBe(0)
-  expect(res.stderr).toContain(`theway: warning: ${other} comes before ${windows ? shim(env) : bin(env)} on PATH`)
+  expect(res.stderr).toContain(`theway: warning: ${other} comes before ${bin(env)} on PATH`)
 })
 
 test("install keeps an existing config.yaml and writes config.default.yaml", () => {
@@ -301,18 +298,48 @@ test("install merges the rules once and keeps existing settings", () => {
 
 test("install writes ~/.theway rules when HOME has a trailing slash", () => {
   const env = setup({ defaultHome: true })
-  const res = spawnSync("node", [CLI, "install"], { encoding: "utf-8", env: vars(env, `${env.home}/`) })
+  const res = spawnSync(THEWAY_BIN, ["install"], { encoding: "utf-8", env: vars(env, `${env.home}/`) })
   expect(res.status).toBe(0)
   expect(allow(env)).toEqual(["Bash(theway:*)", "Read(~/.theway/**)"])
   expect(existsSync(pointer(env))).toBe(false)
 })
 
-test("the installed copy refuses install and points to npx", () => {
+test("install run from the installed copy succeeds and leaves the binary untouched", () => {
   const env = setup()
   expect(run(env, "install").status).toBe(0)
+  const other = join(env.root, "other", WINDOWS ? "theway.cmd" : "theway")
+  put(other, WINDOWS ? "@echo other\r\n" : "#!/bin/sh\necho other\n")
+  chmodSync(other, 0o755)
+  env.path = [dirname(bin(env)), dirname(other), BASE_PATH].join(delimiter)
+  const before = statSync(bin(env))
   const res = runInstalled(env, "install")
-  expect(res.status).toBe(1)
-  expect(res.stderr).toContain("npx --yes @pixelfactoryio/theway@latest install")
+  expect(res.status).toBe(0)
+  expect(res.stderr).toBe("")
+  const after = statSync(bin(env))
+  expect(after.mtimeMs).toBe(before.mtimeMs)
+  expect(after.ino).toBe(before.ino)
+  expect(readFileSync(bin(env))).toEqual(readFileSync(THEWAY_BIN))
+})
+
+test("the theway binary carries its marker", () => {
+  expect(readFileSync(THEWAY_BIN).includes(MARKER)).toBe(true)
+})
+
+test("install replaces a Node-era copy", () => {
+  const env = setup()
+  const dir = dirname(bin(env))
+  const nodeEra = join(dir, "theway")
+  put(nodeEra, `#!/usr/bin/env node\n// ${MARKER}\n`)
+  chmodSync(nodeEra, 0o755)
+  if (WINDOWS) put(shim(env), SHIM_TEXT)
+  expect(run(env, "install").status).toBe(0)
+  if (WINDOWS) {
+    expect(existsSync(nodeEra)).toBe(false)
+    expect(existsSync(shim(env))).toBe(false)
+    expect(existsSync(bin(env))).toBe(true)
+  } else {
+    expect(readFileSync(bin(env))).toEqual(readFileSync(THEWAY_BIN))
+  }
 })
 
 test("uninstall removes the plugin, the binary, the pointer and the rules, and keeps the home", () => {
@@ -560,7 +587,7 @@ test("install writes commits.md and git-host.md, keeps an edited one with its .d
   const env = setup()
   expect(run(env, "install").status).toBe(0)
   const workflow = () =>
-    spawnSync("node", [CLI, "workflow", "--project", "theway", "agents"], { encoding: "utf-8", env: vars(env) })
+    spawnSync(THEWAY_BIN, ["workflow", "--project", "theway", "agents"], { encoding: "utf-8", env: vars(env) })
   expect(workflow().status).toBe(0)
   for (const f of ["commits.md", "git-host.md"])
     expect(readFileSync(join(env.theway, "standards", f), "utf-8")).toBe(shipped(`standards/${f}`))
@@ -1102,13 +1129,13 @@ test("rulePath is /<abs> on POSIX and //<drive>/<rest> on Windows", () => {
 const SHIM_TEXT = '@rem theway-cli-binary:pixelfactoryio/theway\r\n@node "%~dp0theway" %*\r\n'
 
 test.skipIf(process.platform !== "win32")(
-  "install writes theway.cmd beside the binary and the installed copy runs through it",
+  "install writes theway.exe and no theway.cmd, and the installed copy runs",
   () => {
     const env = setup()
     const res = run(env, "install")
     expect(res.status).toBe(0)
-    expect(readFileSync(shim(env), "utf-8")).toBe(SHIM_TEXT)
-    expect(res.stdout).toContain(`, ${bin(env)}, ${shim(env)} and ${env.theway}. `)
+    expect(existsSync(shim(env))).toBe(false)
+    expect(res.stdout).toContain(`, ${bin(env)} and ${env.theway}. `)
     const path = runInstalled(env, "path", "--verbose")
     expect([path.status, path.stdout, path.stderr]).toEqual([
       0,
@@ -1119,42 +1146,54 @@ test.skipIf(process.platform !== "win32")(
 )
 
 test.skipIf(process.platform !== "win32")(
-  "install refuses a theway.cmd in the install dir that it did not write, and changes nothing",
+  "install leaves a theway.cmd it did not write and installs theway.exe",
   () => {
     const env = setup({ defaultHome: true })
     put(shim(env), "@echo another tool\r\n")
     const res = run(env, "install")
+    expect(res.status).toBe(0)
+    expect(readFileSync(shim(env), "utf-8")).toBe("@echo another tool\r\n")
+    expect(existsSync(bin(env))).toBe(true)
+  },
+)
+
+test.skipIf(process.platform !== "win32")(
+  "install refuses a theway.exe in the install dir that it did not write, and changes nothing",
+  () => {
+    const env = setup({ defaultHome: true })
+    put(bin(env), "@echo another tool\r\n")
+    const res = run(env, "install")
     expect(res.status).toBe(1)
     expect(res.stderr).toBe(
-      `theway: ${shim(env)} exists and is not a theway binary; nothing was changed. Remove it, or set THEWAY_INSTALL_DIR to another folder\n`,
+      `theway: ${bin(env)} exists and is not a theway binary; nothing was changed. Remove it, or set THEWAY_INSTALL_DIR to another folder\n`,
     )
-    expect(readFileSync(shim(env), "utf-8")).toBe("@echo another tool\r\n")
-    expect(existsSync(bin(env))).toBe(false)
+    expect(readFileSync(bin(env), "utf-8")).toBe("@echo another tool\r\n")
+    expect(existsSync(shim(env))).toBe(false)
     expect(existsSync(join(env.claude, "skills", "theway"))).toBe(false)
     expect(existsSync(join(env.claude, "settings.json"))).toBe(false)
     expect(existsSync(env.theway)).toBe(false)
   },
 )
 
-test.skipIf(process.platform !== "win32")("uninstall removes the theway.cmd install wrote and keeps another", () => {
-  const env = setup({ defaultHome: true })
-  expect(run(env, "install").status).toBe(0)
-  const res = run(env, "uninstall")
-  expect(res.status).toBe(0)
-  expect(res.stdout).toBe(
-    `Removed theway from ${env.claude} and ${bin(env)} and ${shim(env)}. ${env.theway} was kept.\n`,
-  )
-  expect(existsSync(bin(env))).toBe(false)
-  expect(existsSync(shim(env))).toBe(false)
+test.skipIf(process.platform !== "win32")(
+  "uninstall removes theway.exe and keeps a theway.cmd it did not write",
+  () => {
+    const env = setup({ defaultHome: true })
+    expect(run(env, "install").status).toBe(0)
+    const res = run(env, "uninstall")
+    expect(res.status).toBe(0)
+    expect(res.stdout).toBe(`Removed theway from ${env.claude} and ${bin(env)}. ${env.theway} was kept.\n`)
+    expect(existsSync(bin(env))).toBe(false)
 
-  expect(run(env, "install").status).toBe(0)
-  writeFileSync(shim(env), "@echo another tool\r\n")
-  const again = run(env, "uninstall")
-  expect(again.status).toBe(0)
-  expect(again.stdout).toBe(`Removed theway from ${env.claude} and ${bin(env)}. ${env.theway} was kept.\n`)
-  expect(existsSync(bin(env))).toBe(false)
-  expect(readFileSync(shim(env), "utf-8")).toBe("@echo another tool\r\n")
-})
+    expect(run(env, "install").status).toBe(0)
+    writeFileSync(shim(env), "@echo another tool\r\n")
+    const again = run(env, "uninstall")
+    expect(again.status).toBe(0)
+    expect(again.stdout).toBe(`Removed theway from ${env.claude} and ${bin(env)}. ${env.theway} was kept.\n`)
+    expect(existsSync(bin(env))).toBe(false)
+    expect(readFileSync(shim(env), "utf-8")).toBe("@echo another tool\r\n")
+  },
+)
 
 test.skipIf(process.platform !== "win32")(
   "install does not warn about a theway.cmd in node_modules\\.bin, and warns about one elsewhere on PATH",
@@ -1170,9 +1209,32 @@ test.skipIf(process.platform !== "win32")(
     env.path = [npm, dirname(other), dirname(bin(env)), BASE_PATH].join(delimiter)
     const warned = run(env, "install")
     expect(warned.status).toBe(0)
-    expect(warned.stderr).toContain(`theway: warning: ${other} comes before ${shim(env)} on PATH`)
+    expect(warned.stderr).toContain(`theway: warning: ${other} comes before ${bin(env)} on PATH`)
   },
 )
+
+test.skipIf(process.platform !== "win32")("uninstall removes a Node-era theway and theway.cmd", () => {
+  const env = setup({ defaultHome: true })
+  expect(run(env, "install").status).toBe(0)
+  const nodeEra = join(dirname(bin(env)), "theway")
+  put(nodeEra, `#!/usr/bin/env node\n// ${MARKER}\n`)
+  put(shim(env), SHIM_TEXT)
+  const res = run(env, "uninstall")
+  expect(res.status).toBe(0)
+  expect(res.stdout).toBe(
+    `Removed theway from ${env.claude} and ${bin(env)} and ${nodeEra} and ${shim(env)}. ${env.theway} was kept.\n`,
+  )
+})
+
+test.skipIf(process.platform !== "win32")("uninstall run from the installed theway.exe keeps it and says so", () => {
+  const env = setup({ defaultHome: true })
+  expect(run(env, "install").status).toBe(0)
+  const res = runInstalled(env, "uninstall")
+  expect(res.status).toBe(0)
+  expect(res.stdout).toBe(`Removed theway from ${env.claude}. ${env.theway} was kept.\n`)
+  expect(res.stderr).toBe(`theway: ${bin(env)} is running and was kept; delete it by hand\n`)
+  expect(existsSync(bin(env))).toBe(true)
+})
 
 const refusedHome = (home: string, reason: string) =>
   `theway: refusing data home ${home}: ${reason}; set THEWAY_HOME or --home to a dedicated folder\n`
@@ -1346,7 +1408,7 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     try {
       const res = run(env, "install")
       expect(res.status).toBe(1)
-      expect(res.stderr).toStartWith(`theway: cannot write ${plugin}: EACCES`)
+      expect(res.stderr).toStartWith(`theway: cannot write ${plugin}: Permission denied`)
       expect(res.stderr).toEndWith("; nothing was changed\n")
       expect(res.stderr.split("\n").length).toBe(2)
       expect(statSync(bin(env)).mtimeMs).toBe(binTime)
@@ -1403,7 +1465,7 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     try {
       const res = run(env, "install")
       expect(res.status).toBe(1)
-      expect(res.stderr).toStartWith(`theway: cannot read ${settings}: EACCES`)
+      expect(res.stderr).toStartWith(`theway: cannot read ${settings}: Permission denied`)
       expect(res.stderr).toEndWith("; nothing was changed\n")
       expect(res.stderr.split("\n").length).toBe(2)
       nothingWritten(env)
@@ -1424,11 +1486,7 @@ test("uninstall reports what it removed when a later step fails", () => {
   const res = run(env, "uninstall")
   expect(res.status).toBe(1)
   expect(res.stderr).toStartWith("theway: uninstall stopped: ")
-  expect(res.stderr).toEndWith(
-    `; already removed: the plugin in ${plugin}, the theway binary at ${bin(env)}${
-      process.platform === "win32" ? `, the theway shim at ${shim(env)}` : ""
-    }\n`,
-  )
+  expect(res.stderr).toEndWith(`; already removed: the plugin in ${plugin}, the theway binary at ${bin(env)}\n`)
   expect(existsSync(plugin)).toBe(false)
   expect(existsSync(bin(env))).toBe(false)
 })
