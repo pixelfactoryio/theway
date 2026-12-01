@@ -15,6 +15,12 @@ export const PARAM = /^[a-z][a-z0-9_]*$/
 /** The `version` of a workflow file in this language. */
 export const VERSION = "theway.workflow/v1beta1" as const
 
+/**
+ * A reference theway may replace: `${{ inputs.<name> }}` or `${{ matrix.<key> }}`, with an optional space inside each
+ * brace pair. Any other `${{ … }}` text is plain text.
+ */
+export const REF = /\$\{\{ ?(inputs|matrix)\.([^\s}]+) ?\}\}/g
+
 /** A `uses`, `on-fail` or value naming a prompt: `prompts/<name>.md`. */
 export const PROMPT_REF = /^prompts\/([^/]+)\.md$/
 

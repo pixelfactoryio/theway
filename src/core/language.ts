@@ -17,6 +17,7 @@ import {
   type ResolvedOnFail,
   type ResolvedStep,
   type ResolvedWorkflow,
+  REF,
   RUNS_ON,
   type RunsOn,
   STEP_KEYS,
@@ -50,12 +51,6 @@ const RULE = {
   tries: "must be an integer from 1 to 10",
   type: `must be ${WORKFLOW_INPUT_TYPES.join(" or ")}`,
 }
-
-/**
- * A reference theway may replace: `${{ inputs.<name> }}` or `${{ matrix.<key> }}`, with an optional space inside each
- * brace pair. Any other `${{ … }}` text is plain text.
- */
-const REF = /\$\{\{ ?(inputs|matrix)\.([^\s}]+) ?\}\}/g
 
 const isModel = (v: unknown): v is string => (MODELS as readonly unknown[]).includes(v)
 const isRunsOn = (v: unknown): v is RunsOn => (RUNS_ON as readonly unknown[]).includes(v)
