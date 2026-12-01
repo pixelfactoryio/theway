@@ -389,6 +389,7 @@ test("PUT /api/dashboard refuses a body that breaks a rule of the schema with 40
     ["duplicate group id", { ...SETTINGS, groups: [group("g", ["-a"]), group("g", ["-b"])] }],
     ["duplicate pinned id", { ...SETTINGS, pinned: ["project:-a", "project:-a"] }],
     ["entry of no kind", { ...SETTINGS, recent: ["-a"] }],
+    ["entry id over 80 UTF-16 units", { ...SETTINGS, pinned: [`group:${"\u{1F600}".repeat(41)}`] }],
     ["missing field", { pinned: [], groups: [], recent: [] }],
     ["wrong type", { ...SETTINGS, dismissed: [1] }],
     ["array body", []],
@@ -401,6 +402,14 @@ test("PUT /api/dashboard refuses a body that breaks a rule of the schema with 40
   const res = await putSettings(home, "{not json")
   expect([res.status, await res.json()]).toEqual([400, { error: "invalid body" }])
   expect(readdirSync(home)).toEqual([])
+})
+
+test("PUT /api/dashboard takes a group entry whose id is 80 UTF-16 units", async () => {
+  const home = temp()
+  const body = { ...EMPTY_SETTINGS, recent: [`group:${"\u{1F600}".repeat(40)}`] }
+  expect(DashboardSettingsSchema.safeParse(body).success).toBe(true)
+  const res = await putSettings(home, body)
+  expect([res.status, await res.json()]).toEqual([200, body])
 })
 
 test("a dashboard.json that is not JSON or breaks a rule reads as the empty settings, with a warning", async () => {

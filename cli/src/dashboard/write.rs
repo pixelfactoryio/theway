@@ -311,11 +311,20 @@ fn empty_settings() -> Json {
     json!({ "pinned": [], "groups": [], "recent": [], "dismissed": [] })
 }
 
-/// An entry of `pinned` and `recent`: `project:<key>` or `group:<id>`, as `DashboardSettingsSchema` has it.
+/// An entry of `pinned` and `recent`: `project:<key>` or `group:<id>`; the id's 1 to 80 characters are checked by
+/// `sidebar_id`.
 static SIDEBAR_ID: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:project:[^\n\r\x{2028}\x{2029}]+|group:[^\n\r\x{2028}\x{2029}]{1,80})$")
+    Regex::new(r"^(?:project:[^\n\r\x{2028}\x{2029}]+|group:([^\n\r\x{2028}\x{2029}]+))$")
         .expect("SIDEBAR_ID")
 });
+
+/// Whether `s` is an entry of `pinned` and `recent`, as `DashboardSettingsSchema` has it: a group id of 1 to 80
+/// characters as JavaScript counts them, in UTF-16 code units.
+fn sidebar_id(s: &str) -> bool {
+    SIDEBAR_ID
+        .captures(s)
+        .is_some_and(|c| c.get(1).is_none_or(|id| js_len(id.as_str()) <= 80))
+}
 
 /// A text's length as JavaScript counts it, in UTF-16 code units.
 fn js_len(s: &str) -> usize {
@@ -354,7 +363,7 @@ fn strings(
 /// characters, names of 1 to 80 once trimmed; no id twice; a project key in one group at most.
 pub fn settings_of(body: &Json) -> Option<Json> {
     let o = exactly(body, &["pinned", "groups", "recent", "dismissed"])?;
-    let entry = |s: &str| SIDEBAR_ID.is_match(s);
+    let entry = sidebar_id;
     let pinned = strings(o.get("pinned"), 50, entry, true)?;
     let recent = strings(o.get("recent"), 10, entry, true)?;
     let dismissed = strings(o.get("dismissed"), 200, |_| true, false)?;
