@@ -85,12 +85,12 @@ fn date_of(id: &str) -> Option<jiff::Timestamp> {
 }
 
 /// Keeps `text` as the newest version of the file and returns its path. The time is now, or 1ms after the newest
-/// version when that is not earlier, so the names keep the order of the saves.
+/// version when now falls in the same millisecond or earlier, so the names keep the order of the saves.
 fn keep_version(dir: &Path, text: &[u8]) -> Result<PathBuf, PathError> {
     fs::create_dir_all(dir).map_err(|e| PathError::new(dir, e))?;
     let mut at = jiff::Timestamp::now();
     if let Some(newest) = version_ids(dir).first().and_then(|id| date_of(id))
-        && newest >= at
+        && newest.as_millisecond() >= at.as_millisecond()
     {
         at = newest + jiff::SignedDuration::from_millis(1);
     }
@@ -445,3 +445,6 @@ pub fn write_settings(ctx: &Ctx, settings: Json) -> Answer {
         Err(e) => cannot_write(&e),
     }
 }
+
+#[cfg(test)]
+mod tests;
