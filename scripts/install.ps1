@@ -35,9 +35,16 @@ if ($PSVersionTable.PSVersion.Major -lt 6) {
 }
 
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ('theway-' + [System.Guid]::NewGuid().ToString('N'))
-New-Item -ItemType Directory -Path $tmp -ErrorAction Stop | Out-Null
 $savedProgress = $ProgressPreference
 try {
+  try {
+    New-Item -ItemType Directory -Path $tmp -ErrorAction Stop | Out-Null
+  } catch {
+    [Console]::Error.WriteLine("theway: could not create $tmp")
+    $global:LASTEXITCODE = 1
+    return
+  }
+
   # The progress bar slows Invoke-WebRequest down on Windows PowerShell 5.1.
   $ProgressPreference = 'SilentlyContinue'
 
@@ -68,9 +75,22 @@ try {
     return
   }
 
-  Expand-Archive -LiteralPath (Join-Path $tmp $archive) -DestinationPath $tmp -ErrorAction Stop
+  try {
+    Expand-Archive -LiteralPath (Join-Path $tmp $archive) -DestinationPath $tmp -ErrorAction Stop
+  } catch {
+    [Console]::Error.WriteLine("theway: could not extract $archive")
+    $global:LASTEXITCODE = 1
+    return
+  }
 
-  & (Join-Path $tmp 'theway.exe') install @installArgs
+  # Only a binary that fails to start is caught, so the install's own exit code stays in $LASTEXITCODE.
+  try {
+    & (Join-Path $tmp 'theway.exe') install @installArgs
+  } catch [System.Management.Automation.ApplicationFailedException] {
+    [Console]::Error.WriteLine("theway: theway.exe failed to start")
+    $global:LASTEXITCODE = 1
+    return
+  }
 } finally {
   $ProgressPreference = $savedProgress
   Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
