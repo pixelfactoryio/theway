@@ -35,7 +35,6 @@ const ENTRIES: Entry[] = [
     files: REPOSITORY,
     allow: [
       // The install retires the moved files by name, and its tests check it.
-      { file: "src/core/init.ts" },
       { file: "test/install.test.ts" },
       { file: "test/lint.test.ts" },
     ],

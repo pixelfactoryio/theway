@@ -1,0 +1,139 @@
+{
+  "drawing": {
+    "inputs": [
+      "change"
+    ],
+    "errors": [],
+    "steps": [
+      {
+        "index": 0,
+        "valid": true,
+        "name": "implement",
+        "code": false,
+        "description": "Implement the change",
+        "badge": "agents · opus",
+        "target": "agents",
+        "matrix": null,
+        "errors": [],
+        "onFail": null,
+        "tries": null,
+        "fields": {
+          "uses": {
+            "prompt": "implement"
+          },
+          "runsOn": null,
+          "model": null,
+          "with": [
+            {
+              "key": "change",
+              "value": "${{ inputs.change }}"
+            }
+          ],
+          "matrix": null,
+          "onFail": null,
+          "tries": null
+        }
+      },
+      {
+        "index": 1,
+        "valid": true,
+        "name": "review",
+        "code": false,
+        "description": "Review it",
+        "badge": "session",
+        "target": "session",
+        "matrix": null,
+        "errors": [],
+        "onFail": null,
+        "tries": null,
+        "fields": {
+          "uses": {
+            "prompt": "review"
+          },
+          "runsOn": "session",
+          "model": null,
+          "with": null,
+          "matrix": null,
+          "onFail": null,
+          "tries": null
+        }
+      }
+    ],
+    "description": "Implement then review",
+    "runsOn": "agents",
+    "default": false,
+    "inputFields": [
+      {
+        "name": "change",
+        "type": "text",
+        "required": true,
+        "default": null,
+        "description": "The change"
+      }
+    ]
+  },
+  "reason": null,
+  "default": false,
+  "anchors": false,
+  "form": {
+    "description": "Implement then review",
+    "runsOn": "agents",
+    "default": false,
+    "inputsEditable": true,
+    "inputs": [
+      {
+        "name": "change",
+        "editable": true,
+        "type": "text",
+        "description": "The change",
+        "required": true,
+        "default": ""
+      }
+    ]
+  },
+  "steps": [
+    {
+      "valid": true,
+      "uses": "prompts/implement.md",
+      "prompt": {
+        "name": "implement",
+        "project": null
+      },
+      "runsOn": null,
+      "model": null,
+      "with": {
+        "editable": true,
+        "values": [
+          {
+            "key": "change",
+            "value": "${{ inputs.change }}"
+          }
+        ]
+      },
+      "matrix": {
+        "state": "off"
+      },
+      "onFail": null,
+      "tries": null
+    },
+    {
+      "valid": true,
+      "uses": "prompts/review.md",
+      "prompt": {
+        "name": "review",
+        "project": null
+      },
+      "runsOn": "session",
+      "model": null,
+      "with": {
+        "editable": true,
+        "values": []
+      },
+      "matrix": {
+        "state": "off"
+      },
+      "onFail": null,
+      "tries": null
+    }
+  ]
+}

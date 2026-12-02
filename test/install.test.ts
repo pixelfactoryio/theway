@@ -18,14 +18,11 @@ import {
   symlinkSync,
   writeFileSync,
 } from "node:fs"
-import { homedir, tmpdir } from "node:os"
+import { tmpdir } from "node:os"
 import { basename, delimiter, dirname, join, parse, resolve } from "node:path"
-import { OPT_IN_KEYS } from "../src/core/config"
-import { expandHome, OPT_IN_HINTS, rulePath } from "../src/install"
 import { escapeRegExp, put, THEWAY_BIN } from "./helpers"
 
 const REPO = join(import.meta.dirname, "..")
-const CLI = join(REPO, "dist", "theway.js")
 const SHIPPED = join(REPO, "plugin", "home")
 const SHIPPED_CONFIG = join(SHIPPED, "config.yaml")
 const SHIPPED_FILES = (
@@ -73,6 +70,14 @@ function setup({ defaultHome = false }: { defaultHome?: boolean } = {}): Env {
 }
 
 const bin = (env: Env) => join(env.installDir ?? join(env.home, ".local", "bin"), WINDOWS ? "theway.exe" : "theway")
+
+/**
+ * An absolute path as install writes it in a permission rule: `/<abs>` on POSIX; on Windows `//<drive>/<rest>`, the
+ * drive letter lowercased, its colon dropped and every `\` turned into `/` (`C:\Users\a\theway` is `//c/Users/a/theway`).
+ */
+const rulePath = (abs: string): string =>
+  WINDOWS ? `//${abs.slice(0, 1).toLowerCase()}${abs.slice(2).replaceAll("\\", "/")}` : `/${abs}`
+
 /** The shim a Node-era install wrote beside its copy on Windows. */
 const shim = (env: Env) => join(dirname(bin(env)), "theway.cmd")
 const pointer = (env: Env) => join(env.home, ".config", "theway", "home")
@@ -1120,13 +1125,6 @@ test("install --home set to HOME is refused with the --home message and writes n
   expect(existsSync(join(env.home, "config.yaml"))).toBe(false)
 })
 
-test("rulePath is /<abs> on POSIX and //<drive>/<rest> on Windows", () => {
-  expect(rulePath("/data/tw", "linux")).toBe("//data/tw")
-  expect(rulePath("/data/tw", "darwin")).toBe("//data/tw")
-  expect(rulePath("C:\\Users\\a\\theway", "win32")).toBe("//c/Users/a/theway")
-  expect(rulePath("D:\\tw", "win32")).toBe("//d/tw")
-})
-
 const SHIM_TEXT = '@rem theway-cli-binary:pixelfactoryio/theway\r\n@node "%~dp0theway" %*\r\n'
 
 test.skipIf(process.platform !== "win32")(
@@ -1326,10 +1324,6 @@ test.skipIf(process.platform !== "win32")(
   },
 )
 
-test.skipIf(process.platform !== "win32")("expandHome expands ~\\ under the user's home", () => {
-  expect(expandHome("~\\x")).toBe(join(homedir(), "x"))
-})
-
 test("install --standards sre,quality turns on exactly those two keys and keeps config.default.yaml shipped", () => {
   const env = setup()
   const res = run(env, "install", "--standards", "sre,quality")
@@ -1435,20 +1429,7 @@ test("install --standards bogus on an existing home gives the unknown-standard m
   expect(existsSync(bin(env))).toBe(false)
 })
 
-test("the standards prompt hints are the comments above each opt-in key of the shipped config", () => {
-  expect(Object.keys(OPT_IN_HINTS)).toEqual(OPT_IN_KEYS)
-  const lines = readFileSync(SHIPPED_CONFIG, "utf-8").split("\n")
-  for (const key of OPT_IN_KEYS) {
-    const i = lines.indexOf(`  ${key}:`)
-    expect(i).toBeGreaterThan(0)
-    expect(lines[i - 1]).toBe(`  # ${OPT_IN_HINTS[key]}`)
-    expect(lines[i + 1]).toBe("    enabled: false")
-  }
-})
-
-test("dist/theway.js bundles @clack/prompts instead of importing it", () => {
-  const text = readFileSync(CLI, "utf-8")
-  expect(text).not.toMatch(/(\bfrom\s*|\bimport\s*\(?\s*|\brequire\s*\(\s*)["']@clack\//)
+test("package.json has no dependencies", () => {
   const pkg = JSON.parse(readFileSync(join(REPO, "package.json"), "utf-8"))
   expect(pkg.dependencies).toBeUndefined()
 })

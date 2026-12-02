@@ -18,9 +18,10 @@ import {
   workflowCount,
   workflowValues,
 } from "../src/dashboard/client/lib/files"
+import type { RunsOn } from "../src/core/language-schema"
 import { NONE } from "../src/dashboard/client/lib/list-filter"
-import { drawWorkflow, isDefaultText } from "../src/dashboard/workflow/draw"
 import {
+  type Drawing,
   findPrompt,
   keyLabel,
   type Selection,
@@ -146,241 +147,35 @@ test("the preview is the text after the header, without a BOM or CRLF; the separ
   ])
 })
 
-const WORKFLOW = `# The workflow
-version: theway.workflow/v1beta1 # a comment
-description: Implement and review
-runs-on: agents
-inputs:
-  change:
-    description: The change
-    required: true
-    type: change
-  mode:
-    description: How
-    default: fast
-steps:
-  # first
-  - uses: prompts/implement.md
-  - uses: prompts/review.md
-    runs-on: session
-    matrix:
-      lens: [a, b, c]
-    on-fail:
-      uses: prompts/fix.md
-      with:
-        why: \${{ inputs.change }}
-    tries: 2
-  - uses: prompts/review.md
-    model: opus
-`
+/** The drawing of steps a, b (with an on-fail) and c, from `test/fixtures/workflow-drawings.json`. */
+const DRAWING = Object.values(
+  JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "workflow-drawings.json"), "utf-8")) as Record<
+    string,
+    Drawing
+  >,
+).find((d) => d.steps.length === 3) as Drawing
 
-test("a workflow with comments is drawn: Inputs, steps with their badges, matrix and on-fail", () => {
-  const r = drawWorkflow(WORKFLOW, [], PROMPTS, null)
-  if (!("drawing" in r)) throw new Error(r.reason)
-  const d = r.drawing
-  expect(d.inputs).toEqual(["change", "mode"])
-  expect(d.inputFields).toEqual([
-    { name: "change", type: "change", required: true, default: null, description: "The change" },
-    { name: "mode", type: "text", required: false, default: "fast", description: "How" },
-  ])
-  expect([d.description, d.runsOn, d.default]).toEqual(["Implement and review", "agents", false])
-  expect(d.steps.map((s) => [s.name, s.description, s.badge, s.target, s.matrix, s.tries])).toEqual([
-    ["implement", "Implement it", "agents · opus", "agents", null, null],
-    ["review", "Review it", "session", "session", "matrix · 3", "2"],
-    ["review", "Review it", "agents · opus", "agents", null, null],
-  ])
-  const onFail = d.steps[1]?.onFail
-  expect(onFail).toMatchObject({
-    name: "fix",
-    code: false,
-    description: "Fix it",
-    badge: "session",
-    uses: { prompt: "fix" },
-  })
-  expect(onFail?.with).toEqual([{ key: "why", value: "${{ inputs.change }}" }])
-  expect(d.steps[1]?.fields.matrix).toEqual({ key: "lens", values: ["a", "b", "c"] })
-  // A project's workflow takes its project's own prompt.
-  const own = drawWorkflow(WORKFLOW, [], PROMPTS, "-p")
-  expect("drawing" in own && own.drawing.steps[1]?.description).toBe("Own review")
+/** `DRAWING` with each step running where `targets` says. */
+const runningOn = (...targets: (RunsOn | null)[]): Drawing => ({
+  ...DRAWING,
+  steps: DRAWING.steps.map((s, i) => ({ ...s, target: targets[i] ?? null })),
 })
 
 test("Details says where the steps run as the list does: one place, mixed, or none without steps", () => {
-  const on = (text: string) => {
-    const r = drawWorkflow(text, [], PROMPTS, null)
-    if (!("drawing" in r)) throw new Error(r.reason)
-    return stepsRunOn(r.drawing)
-  }
-  const head = "version: theway.workflow/v1beta1\nruns-on: agents\n"
-  // The file's `runs-on` is agents; one step runs in the session.
-  expect(on(WORKFLOW)).toBe("mixed")
-  expect(on(`${head}steps:\n  - uses: prompts/implement.md\n  - uses: prompts/review.md\n`)).toBe("agents")
-  expect(on(`${head}steps:\n  - uses: prompts/implement.md\n    runs-on: session\n`)).toBe("session")
-  expect(on(`${head}steps:\n`)).toBeNull()
-  expect(on(`${head}steps:\n  - uses: prompts/implement.md\n    runs-on: elsewhere\n`)).toBeNull()
+  expect(stepsRunOn(runningOn("agents", "session", "agents"))).toBe("mixed")
+  expect(stepsRunOn(runningOn("agents", "agents", "agents"))).toBe("agents")
+  expect(stepsRunOn(runningOn("session", "session", "session"))).toBe("session")
+  expect(stepsRunOn({ ...DRAWING, steps: [] })).toBeNull()
+  expect(stepsRunOn(runningOn("agents", null, "agents"))).toBeNull()
 })
 
-test("lines go to their card, steps[N] being 0-based; the workflow's own lines to the Inputs card", () => {
-  const lines = [
-    "description: x",
-    "steps[0].uses: prompts/x.md not found",
-    "steps[1].on-fail.with: required input why is not set",
-    "steps[1].tries: must be an integer from 1 to 10",
-    "prompts/review.md: model: must be one of opus, sonnet, haiku",
-  ]
-  const r = drawWorkflow(WORKFLOW, lines, PROMPTS, null)
-  if (!("drawing" in r)) throw new Error(r.reason)
-  expect(r.drawing.errors).toEqual(["description: x"])
-  expect(r.drawing.steps.map((s) => s.errors.length)).toEqual([1, 1, 0])
-  expect(r.drawing.steps[1]?.onFail?.errors).toEqual(["steps[1].on-fail.with: required input why is not set"])
-  expect(selectionOf({ text: "steps[1].on-fail.with: x", line: null }, r.drawing)).toEqual({
-    kind: "on-fail",
-    index: 1,
-  })
-  expect(selectionOf({ text: "steps[0].uses: x", line: null }, r.drawing)).toEqual({ kind: "step", index: 0 })
-  expect(selectionOf({ text: "inputs.change: x", line: 6 }, r.drawing)).toEqual({ kind: "inputs" })
-  expect(selectionOf({ text: "description: x", line: null }, r.drawing)).toBeNull()
-  expect(selectionOf({ text: "prompts/review.md: model: x", line: null }, r.drawing)).toBeNull()
-})
-
-test("a workflow that does not resolve is still drawn, malformed shapes included", () => {
-  const text = [
-    "version: theway.workflow/v1beta1",
-    "inputs: [a]",
-    "runs-on: nowhere",
-    "steps:",
-    "  - 42",
-    "  - uses: {x: 1}",
-    "    matrix: nope",
-    "    with: [a]",
-    "    on-fail: 7",
-    "  - with: {a: b}",
-    "    runs-on: agents",
-    "  - uses: prompts/implement.md",
-    "    matrix: {a: [x], b: [y]}",
-    "    on-fail: {model: opus}",
-    "",
-  ].join("\n")
-  const r = drawWorkflow(text, [], PROMPTS, null)
-  if (!("drawing" in r)) throw new Error(r.reason)
-  const [invalid, odd, missing, two] = r.drawing.steps
-  expect(r.drawing.inputs).toEqual([])
-  expect(invalid).toMatchObject({ valid: false, name: "Step 1", badge: null, target: null, matrix: null, onFail: null })
-  expect(odd).toMatchObject({
-    name: "{x: 1}",
-    code: true,
-    description: null,
-    badge: null,
-    target: null,
-    matrix: "matrix",
-  })
-  expect(odd?.fields.with).toEqual({ source: "[a]" })
-  expect(odd?.fields.matrix).toEqual({ source: "nope" })
-  expect(odd?.onFail).toMatchObject({ name: "7", code: true })
-  expect(missing).toMatchObject({ name: "No prompt", code: false, badge: "agents", target: "agents" })
-  expect(two).toMatchObject({ matrix: "matrix", badge: null })
-  expect(two?.onFail).toMatchObject({ name: "{model: opus}", code: true })
-  // steps missing or empty: the Inputs card alone.
-  const bare = drawWorkflow("version: theway.workflow/v1beta1\nsteps: []\n", [], PROMPTS, null)
-  expect("drawing" in bare && bare.drawing.steps).toEqual([])
-  // `steps:` with no value parses as a null scalar: the Inputs card alone too.
-  for (const empty of ["steps:\n", "steps: ~\n", "steps: null\n"]) {
-    const r = drawWorkflow(
-      `version: theway.workflow/v1beta1\n${empty}`,
-      ["steps: must be a non-empty list"],
-      PROMPTS,
-      null,
-    )
-    expect("drawing" in r && r.drawing.steps).toEqual([])
-  }
-})
-
-test("an invalid step runs-on gives no badge on the step nor its on-fail; a rejected matrix draws as its source", () => {
-  const text = [
-    "version: theway.workflow/v1beta1",
-    "runs-on: agents",
-    "steps:",
-    "  - uses: prompts/implement.md",
-    "    runs-on: bogus",
-    "    tries: 2",
-    "    on-fail: prompts/review.md",
-    "  - uses: prompts/implement.md",
-    "    runs-on: [agents]",
-    "  - uses: prompts/implement.md",
-    "    ? runs-on",
-    "  - uses: prompts/implement.md",
-    "    matrix: {lens: [1]}",
-    "  - uses: prompts/implement.md",
-    "    matrix:",
-    "      ? [a]",
-    "      : [x]",
-    "",
-  ].join("\n")
-  const r = drawWorkflow(text, [], PROMPTS, null)
-  if (!("drawing" in r)) throw new Error(r.reason)
-  const [bogus, list, keyOnly, ...matrices] = r.drawing.steps
-  expect(bogus).toMatchObject({ badge: null, target: null })
-  expect(bogus?.fields.runsOn).toBe("bogus")
-  expect(bogus?.onFail).toMatchObject({ name: "review", badge: null })
-  expect([list, keyOnly].map((s) => [s?.badge, s?.target])).toEqual([
-    [null, null],
-    [null, null],
-  ])
-  expect(matrices.map((s) => [s.matrix, s.fields.matrix])).toEqual([
-    ["matrix", { source: "{lens: [1]}" }],
-    // A key that is not a scalar is named as the resolver names it.
-    ["matrix · 1", { key: "a", values: ["x"] }],
-  ])
-})
-
-test("an aliased runs-on draws as the resolver resolves it; a matrix with too many aliases draws as its source", () => {
-  const tens = (s: string) => `[${Array(10).fill(s).join(", ")}]`
-  const text = [
-    "version: theway.workflow/v1beta1",
-    "description: &r agents",
-    "runs-on: &s session",
-    "x: &a [1, 1, 1, 1, 1, 1, 1, 1, 1, 1]",
-    `y: &b ${tens("*a")}`,
-    "steps:",
-    "  - uses: prompts/implement.md",
-    "    runs-on: *r",
-    "  - uses: prompts/implement.md",
-    "  - uses: prompts/implement.md",
-    "    matrix:",
-    `      ? ${tens("*b")}`,
-    "      : [x]",
-    "  - uses: prompts/implement.md",
-    "    matrix:",
-    `      lens: ${tens("*b")}`,
-    "",
-  ].join("\n")
-  const r = drawWorkflow(text, [], PROMPTS, null)
-  if (!("drawing" in r)) throw new Error(r.reason)
-  const [aliased, inherited, bombKey, bombValue] = r.drawing.steps
-  expect([aliased, inherited].map((s) => [s?.badge, s?.target])).toEqual([
-    ["agents · opus", "agents"],
-    ["session", "session"],
-  ])
-  expect([bombKey, bombValue].map((s) => s?.matrix)).toEqual(["matrix", "matrix"])
-  expect(bombKey?.fields.matrix).toEqual({ source: `? ${tens("*b")}\n      : [x]\n` })
-})
-
-test("a file is the default from its text, whatever its steps", () => {
-  expect(isDefaultText("version: theway.workflow/v1beta1\ndefault: true\nsteps: 5\n")).toBe(true)
-  expect(isDefaultText("version: theway.workflow/v1beta1\ndefault: false\nsteps: []\n")).toBe(false)
-  expect(isDefaultText("version: theway.workflow/v1\ndefault: true\n")).toBe(false)
-  expect(isDefaultText("version: theway.workflow/v1beta1\ndefault: true\nsteps: [\n")).toBe(false)
-  expect(isDefaultText("- a\n")).toBe(false)
-})
-
-test("a file that cannot be drawn gives its first line as the reason", () => {
-  expect(drawWorkflow("steps: [\n  - a\n", ["invalid YAML: bad"], PROMPTS, null)).toEqual({
-    reason: "invalid YAML: bad",
-  })
-  expect(drawWorkflow("- a\n", [], PROMPTS, null)).toEqual({ reason: "version: must be theway.workflow/v1beta1" })
-  expect(drawWorkflow("version: theway.workflow/v1\n", ["version: x"], PROMPTS, null)).toEqual({ reason: "version: x" })
-  expect(drawWorkflow("version: theway.workflow/v1beta1\nsteps: {a: 1}\n", [], PROMPTS, null)).toEqual({
-    reason: "steps: must be a non-empty list",
-  })
+test("a steps[N] line selects step N's card, its on-fail card for steps[N].on-fail; a placed workflow line the Inputs card", () => {
+  expect(selectionOf({ text: "steps[1].on-fail.with: x", line: null }, DRAWING)).toEqual({ kind: "on-fail", index: 1 })
+  expect(selectionOf({ text: "steps[0].uses: x", line: null }, DRAWING)).toEqual({ kind: "step", index: 0 })
+  expect(selectionOf({ text: "steps[9].uses: x", line: null }, DRAWING)).toBeNull()
+  expect(selectionOf({ text: "inputs.change: x", line: 6 }, DRAWING)).toEqual({ kind: "inputs" })
+  expect(selectionOf({ text: "description: x", line: null }, DRAWING)).toBeNull()
+  expect(selectionOf({ text: "prompts/review.md: model: x", line: null }, DRAWING)).toBeNull()
 })
 
 test("the prompt of a step is its project's own, else the global one", () => {
