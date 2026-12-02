@@ -7,6 +7,7 @@ use std::str::FromStr;
 use yaml_edit::{Mapping, Scalar, ScalarStyle, ScalarValue, Sequence, YamlFile, YamlNode};
 
 use crate::dashboard::find_prompt::PromptHead;
+use crate::ids::ProjectKey;
 use crate::language_schema::{REF, prompt_uses};
 use crate::yaml_splice::{block_spans, comment_ranges, dash_before, line_start, moved, removed};
 use crate::yaml_text::{Value, json_string, parse_yaml, quoted_unless_plain, reads_plain};
@@ -884,9 +885,10 @@ fn set_field(d: &Mapping, key: InputKey, value: &FieldValue) -> Result<(), NoEdi
 /// (its name and project); one that is not listed refuses the edit.
 pub fn apply_workflow_edit(text: &str, edit: &WorkflowEdit, prompts: &[PromptHead]) -> String {
     let row = |key: &PromptKey| {
-        prompts
-            .iter()
-            .find(|p| p.name == key.name && p.project == key.project)
+        prompts.iter().find(|p| {
+            p.name.as_str() == key.name
+                && p.project.as_ref().map(ProjectKey::as_str) == key.project.as_deref()
+        })
     };
     match edit {
         WorkflowEdit::AddStep { at, prompt } => match row(prompt) {

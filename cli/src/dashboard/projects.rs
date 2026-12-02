@@ -5,8 +5,9 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, Mutex, PoisonError};
 
+use crate::ids::{ProjectKey, key_of};
 use crate::io::{is_dir, read_names, shown};
-use crate::project::{key_of, recorded_root};
+use crate::project::recorded_root;
 use crate::store::ChangeStore;
 
 use super::context::Ctx;
@@ -21,12 +22,13 @@ fn subfolders(dir: &Path) -> Vec<String> {
 }
 
 /// The folders `folder_of` found in this process, by project key.
-pub(super) static FOUND: LazyLock<Mutex<HashMap<String, PathBuf>>> = LazyLock::new(Mutex::default);
+pub(super) static FOUND: LazyLock<Mutex<HashMap<ProjectKey, PathBuf>>> =
+    LazyLock::new(Mutex::default);
 
 /// The folder whose project key is `key`, as `walk_from_root` finds it. A found folder is kept for the process and
 /// used again while it is still a folder; once it is not, it is dropped and the walk runs again. `None` is not
 /// kept, so a folder made later is found on the next call.
-pub fn folder_of(key: &str) -> Option<PathBuf> {
+pub fn folder_of(key: &ProjectKey) -> Option<PathBuf> {
     let found = || FOUND.lock().unwrap_or_else(PoisonError::into_inner);
     let kept = found().get(key).cloned();
     if let Some(folder) = kept {
@@ -36,7 +38,7 @@ pub fn folder_of(key: &str) -> Option<PathBuf> {
         found().remove(key);
     }
     let folder = walk_from_root(key)?;
-    found().insert(key.to_string(), folder.clone());
+    found().insert(key.clone(), folder.clone());
     Some(folder)
 }
 
@@ -44,7 +46,8 @@ pub fn folder_of(key: &str) -> Option<PathBuf> {
 /// of their name starts what is left of the key, longest match first, backtracking to the next shorter one when a
 /// branch ends before the key is used up. `None` when no folder uses it all. On Windows, a drive key (`C--Users-x`)
 /// starts at its drive root (`C:\`) with the rest (`-Users-x`).
-fn walk_from_root(key: &str) -> Option<PathBuf> {
+fn walk_from_root(key: &ProjectKey) -> Option<PathBuf> {
+    let key = key.as_str();
     let bytes = key.as_bytes();
     let drive =
         cfg!(windows) && bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && &key[1..3] == "--";
@@ -75,27 +78,29 @@ fn walk(dir: &Path, rest: &str) -> Option<PathBuf> {
 
 /// The fallback label of each key: the key without the longest prefix all keys share that ends in `-`; with one key,
 /// the key without its leading `-`. A label that would be empty is the key.
-fn prefix_labels(keys: &[String]) -> Vec<String> {
+fn prefix_labels(keys: &[ProjectKey]) -> Vec<String> {
     if let [only] = keys {
+        let only = only.as_str();
         let label = only.strip_prefix('-').unwrap_or(only);
         return vec![if label.is_empty() {
-            only.clone()
+            only.to_string()
         } else {
             label.to_string()
         }];
     }
-    let mut common: &str = keys.first().map_or("", String::as_str);
+    let mut common: &str = keys.first().map_or("", ProjectKey::as_str);
     for key in keys {
-        while !key.starts_with(common) {
+        while !key.as_str().starts_with(common) {
             common = &common[..common.len() - 1];
         }
     }
     let cut = common.rfind('-').map_or(0, |i| i + 1);
     keys.iter()
         .map(|key| {
+            let key = key.as_str();
             let label = &key[cut.min(key.len())..];
             if label.is_empty() {
-                key.clone()
+                key.to_string()
             } else {
                 label.to_string()
             }
@@ -110,7 +115,7 @@ fn is_root(folder: &Path) -> bool {
 
 /// The label of each key: the name of its project's folder; the fallback label when the folder is not found, is a
 /// root, or another project's folder has the same name.
-fn labels(keys: &[String], found: &HashMap<String, Option<PathBuf>>) -> Vec<String> {
+fn labels(keys: &[ProjectKey], found: &HashMap<ProjectKey, Option<PathBuf>>) -> Vec<String> {
     let fallback = prefix_labels(keys);
     let names: Vec<Option<String>> = keys
         .iter()
@@ -133,7 +138,7 @@ fn labels(keys: &[String], found: &HashMap<String, Option<PathBuf>>) -> Vec<Stri
 }
 
 /// The folder of a project: the root its `root` file records when that is a folder, else the one `folder_of` finds.
-fn folder_in(ctx: &Ctx, key: &str) -> Option<PathBuf> {
+fn folder_in(ctx: &Ctx, key: &ProjectKey) -> Option<PathBuf> {
     match recorded_root(&ctx.home, key) {
         Some(recorded) if is_dir(Path::new(&recorded)) => Some(PathBuf::from(recorded)),
         _ => folder_of(key),
@@ -143,7 +148,7 @@ fn folder_in(ctx: &Ctx, key: &str) -> Option<PathBuf> {
 /// Every project of a home, sorted by key, with its label, its number of active changes and its folder.
 pub fn projects(ctx: &Ctx) -> Vec<Json> {
     let keys = ctx.store.project_keys();
-    let found: HashMap<String, Option<PathBuf>> = keys
+    let found: HashMap<ProjectKey, Option<PathBuf>> = keys
         .iter()
         .map(|k| (k.clone(), folder_in(ctx, k)))
         .collect();

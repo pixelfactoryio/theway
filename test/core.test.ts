@@ -442,6 +442,23 @@ test("list prints the active and archived changes of a project", () => {
   )
 })
 
+test("list skips a change folder whose name is not a valid change id, with one warning per folder", () => {
+  const dir = home()
+  const changes = join(dir, "projects", "p", "changes")
+  put(join(changes, "add-alpha", "change.yaml"), changeYaml([true]))
+  mkdirSync(join(changes, "Bad"), { recursive: true })
+  mkdirSync(join(changes, "archive", "2026-01-11-Bad"), { recursive: true })
+  put(join(changes, "archive", "2026-01-10-add-gamma", "spec.md"), "S\n")
+  const res = run(dir, "list", "--project", "p")
+  expect(res.status).toBe(0)
+  expect(res.stderr).toBe(
+    "theway: warning: changes/Bad is not a valid change id; skipped\ntheway: warning: changes/archive/2026-01-11-Bad is not a valid change id; skipped\n",
+  )
+  expect(res.stdout).toBe(
+    "theway changes — p\n\nActive changes\n\n  add-alpha            1 files   1/1 tasks done\n\nArchived changes (1)\n\n  2026-01-10-add-gamma\n\nSummary: 1 active change(s), 1 archived.\n",
+  )
+})
+
 test("validate-id reasons", () => {
   const cases: [string, string][] = [
     [
@@ -1893,6 +1910,19 @@ test("v1beta1: --input refuses an invalid change ID and an undeclared input", ()
   const nope = v1beta1(dir, "agents", "--input", "nope=x")
   expect(nope.status).toBe(1)
   expect(nope.stderr).toContain("theway: --input nope: workflows/agents.yaml declares no such input\n")
+})
+
+test("workflow exits 1 with invalid workflow name for a name that is not one", () => {
+  const dir = fixtureHome()
+  for (const name of ["Agents", "a_b", "a--b", "a\nb"]) {
+    const res = v1beta1(dir, name)
+    expect([name, res.status, res.stdout, res.stderr]).toEqual([
+      name,
+      1,
+      "",
+      `theway: invalid workflow name '${name.replace("\n", "\\n")}'\n`,
+    ])
+  }
 })
 
 test("workflow with no name resolves the one workflow that sets default: true, the shipped develop", () => {

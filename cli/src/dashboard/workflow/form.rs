@@ -3,6 +3,7 @@
 use serde_json::{Value as Json, json};
 
 use crate::dashboard::find_prompt::{PromptHead, find_prompt};
+use crate::ids::ProjectKey;
 use crate::language_schema::prompt_ref;
 use crate::yaml_text::{Doc, Node, Value, key_text, scalar_text};
 
@@ -83,9 +84,9 @@ fn matrix_form(step: &Node) -> Json {
 }
 
 /// The prompt a value names, found in the workflow's context, as `{name, project}`.
-fn found(prompts: &[PromptHead], project: Option<&str>, v: Option<&Value>) -> Json {
+fn found(prompts: &[PromptHead], project: Option<&ProjectKey>, v: Option<&Value>) -> Json {
     prompt_ref(v)
-        .and_then(|name| find_prompt(prompts, project, &name))
+        .and_then(|name| find_prompt(prompts, project.map(ProjectKey::as_str), name.as_str()))
         .map_or(
             Json::Null,
             |p| json!({ "name": p.name, "project": p.project }),
@@ -97,7 +98,7 @@ pub fn step_form(
     doc: &Doc<'_>,
     index: usize,
     prompts: &[PromptHead],
-    project: Option<&str>,
+    project: Option<&ProjectKey>,
 ) -> Option<Json> {
     let root = doc.root.as_ref().filter(|r| r.is_map())?;
     let seq = root.get("steps").filter(|s| s.is_seq())?;
@@ -119,6 +120,7 @@ pub fn step_form(
                 String::new()
             } else {
                 prompt_ref(raw)
+                    .map(|n| n.to_string())
                     .or_else(|| select_value(doc, u, true))
                     .unwrap_or_default()
             };
@@ -131,6 +133,7 @@ pub fn step_form(
         } else {
             let raw = of.scalar();
             let value = prompt_ref(raw)
+                .map(|n| n.to_string())
                 .or_else(|| select_value(doc, Some(of), true))
                 .unwrap_or_default();
             json!({

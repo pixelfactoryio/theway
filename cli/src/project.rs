@@ -4,10 +4,9 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 use crate::error::CliError;
-use crate::ids::{PROJECT_KEY_MAX, project_reason};
+use crate::ids::{PROJECT_KEY_MAX, ProjectKey, parse_project_key};
 use crate::io::{Env, is_dir, normalize, read_text, shown, write_atomic};
 use crate::output::{print, warning};
-use crate::text::escaped;
 
 /// The trimmed stdout of `git rev-parse <flags>` in `cwd`, `None` when git fails or is missing.
 fn rev_parse(cwd: &Path, flags: &[&str]) -> Option<String> {
@@ -58,21 +57,14 @@ pub fn project_root(env: &Env) -> Result<PathBuf, CliError> {
     Ok(physical(root))
 }
 
-/// The key of a project root: its absolute path with every character outside `[A-Za-z0-9]` replaced by `-`.
-pub fn key_of(root: &str) -> String {
-    root.chars()
-        .map(|c| if c.is_ascii_alphanumeric() { c } else { '-' })
-        .collect()
-}
-
 /// The folder of a project under the home.
-pub fn project_dir(home: &Path, key: &str) -> PathBuf {
-    home.join("projects").join(key)
+pub fn project_dir(home: &Path, key: &ProjectKey) -> PathBuf {
+    home.join("projects").join(key.as_str())
 }
 
 /// The root recorded in `<home>/projects/<key>/root`, without its one trailing newline. `None` when the file is
 /// absent, cannot be read or is empty.
-pub fn recorded_root(home: &Path, key: &str) -> Option<String> {
+pub fn recorded_root(home: &Path, key: &ProjectKey) -> Option<String> {
     let text = read_text(&project_dir(home, key).join("root")).ok()?;
     let root = text.strip_suffix('\n').unwrap_or(&text);
     (!root.is_empty()).then(|| root.to_string())
@@ -88,7 +80,7 @@ pub enum Claim {
 
 /// Claims the folder of `key` for `root`: records `root` in its `root` file when the folder exists and has no
 /// record; refuses when it records another root. Nothing is written when the folder does not exist.
-pub fn claim_key(home: &Path, key: &str, root: &str) -> Claim {
+pub fn claim_key(home: &Path, key: &ProjectKey, root: &str) -> Claim {
     let dir = project_dir(home, key);
     if !is_dir(&dir) {
         return Claim::Ok(None);
@@ -108,23 +100,19 @@ pub fn claim_key(home: &Path, key: &str, root: &str) -> Claim {
 
 /// The project key: `over` once validated, else the key derived from the current directory, with the warning of a
 /// claim that could not be recorded.
-pub fn resolve_key(env: &Env, over: Option<&str>) -> Result<(String, Option<String>), CliError> {
+pub fn resolve_key(
+    env: &Env,
+    over: Option<&str>,
+) -> Result<(ProjectKey, Option<String>), CliError> {
     if let Some(key) = over {
-        return match project_reason(key) {
-            Ok(()) => Ok((key.to_string(), None)),
-            Err(reason) => Err(CliError::Message(format!(
-                "invalid project '{}': {reason}",
-                escaped(key)
-            ))),
-        };
+        return Ok((parse_project_key(key)?, None));
     }
     let root = shown(&project_root(env)?);
-    let key = key_of(&root);
-    if key.chars().count() > PROJECT_KEY_MAX {
-        return Err(CliError::Message(format!(
+    let key = ProjectKey::from_root(&root).map_err(|_| {
+        CliError::Message(format!(
             "project key for {root} is longer than {PROJECT_KEY_MAX} characters; pass --project <key>"
-        )));
-    }
+        ))
+    })?;
     match claim_key(&env.home, &key, &root) {
         Claim::Taken(recorded) => Err(CliError::Message(format!(
             "project key {key} is used by {recorded}; pass --project <key> to use another key for {root}"
@@ -138,7 +126,7 @@ pub fn project_key(
     env: &Env,
     over: Option<&str>,
     warn: &mut dyn FnMut(&str),
-) -> Result<String, CliError> {
+) -> Result<ProjectKey, CliError> {
     let (key, w) = resolve_key(env, over)?;
     if let Some(w) = w {
         warn(&w);

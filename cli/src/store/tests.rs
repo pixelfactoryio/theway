@@ -2,6 +2,7 @@ use std::fs::{self, FileTimes};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
+use crate::ids::{ChangeId, ProjectKey};
 #[cfg(unix)]
 use crate::store::WriteResult;
 use crate::store::files::{file_store, sha256};
@@ -10,6 +11,14 @@ use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
 const KEY: &str = "-p";
+
+fn key() -> ProjectKey {
+    ProjectKey::of(KEY)
+}
+
+fn id(v: &str) -> ChangeId {
+    ChangeId::of(v)
+}
 
 /// A temp home, its path resolved to the physical one.
 fn home() -> (TempDir, PathBuf) {
@@ -37,8 +46,8 @@ fn sha(text: &str) -> String {
         .collect()
 }
 
-fn active(id: &str) -> ChangeRef {
-    ChangeRef::Active(id.to_string())
+fn active(v: &str) -> ChangeRef {
+    ChangeRef::Active(id(v))
 }
 
 fn archived(r: &str) -> ChangeRef {
@@ -76,12 +85,15 @@ fn is_root(dir: &Path) -> bool {
 #[test]
 fn project_keys_lists_the_non_hidden_project_folders_whose_name_is_a_valid_key_sorted() {
     let (_t, h) = home();
-    assert_eq!(file_store(&h).project_keys(), Vec::<String>::new());
+    assert_eq!(file_store(&h).project_keys(), Vec::<ProjectKey>::new());
     for n in ["-b", "-a", ".hidden", "ab"] {
         fs::create_dir_all(h.join("projects").join(n)).expect("mkdir");
     }
     put(&h.join("projects").join("-file"), "x");
-    assert_eq!(file_store(&h).project_keys(), vec!["-a", "-b", "ab"]);
+    assert_eq!(
+        file_store(&h).project_keys(),
+        ["-a", "-b", "ab"].map(ProjectKey::of)
+    );
 }
 
 #[test]
@@ -91,8 +103,8 @@ fn active_ids_and_archived_list_the_change_folders_an_archive_entry_is_dated_whe
     let s = file_store(&h);
     assert_eq!(
         (
-            s.active_ids(KEY).expect("ids"),
-            s.archived(KEY).expect("archived")
+            s.active_ids(&key()).expect("ids"),
+            s.archived(&key()).expect("archived")
         ),
         (vec![], vec![])
     );
@@ -112,14 +124,17 @@ fn active_ids_and_archived_list_the_change_folders_an_archive_entry_is_dated_whe
         &changes(&h, KEY).join("archive").join("2026-01-03-file"),
         "x",
     );
-    assert_eq!(s.active_ids(KEY).expect("ids"), vec!["add-a", "add-b"]);
-    let entry = |r: &str, id: Option<&str>, date: Option<&str>| ArchiveEntry {
+    assert_eq!(
+        s.active_ids(&key()).expect("ids"),
+        [id("add-a"), id("add-b")]
+    );
+    let entry = |r: &str, v: Option<&str>, date: Option<&str>| ArchiveEntry {
         reference: r.to_string(),
-        id: id.map(str::to_string),
+        id: v.map(id),
         date: date.map(str::to_string),
     };
     assert_eq!(
-        s.archived(KEY).expect("archived"),
+        s.archived(&key()).expect("archived"),
         vec![
             entry("2025-12-01-add-y", Some("add-y"), Some("2025-12-01")),
             entry("2026-01-02-add-x-01", Some("add-x-01"), Some("2026-01-02")),
@@ -128,16 +143,16 @@ fn active_ids_and_archived_list_the_change_folders_an_archive_entry_is_dated_whe
     );
     assert_eq!(
         [
-            s.exists(KEY, &active("add-a")),
-            s.exists(KEY, &active("archive")),
-            s.exists(KEY, &active("add-z"))
+            s.exists(&key(), &active("add-a")),
+            s.exists(&key(), &active("archive")),
+            s.exists(&key(), &active("add-z"))
         ],
         [true, false, false]
     );
     assert_eq!(
         [
-            s.exists(KEY, &archived("not-dated")),
-            s.exists(KEY, &archived("2026-01-03-file"))
+            s.exists(&key(), &archived("not-dated")),
+            s.exists(&key(), &archived("2026-01-03-file"))
         ],
         [true, false]
     );
@@ -164,12 +179,12 @@ fn file_names_lists_change_yaml_then_the_markdown_files_file_count_counts_regula
     fs::create_dir(dir.join("folder.md")).expect("mkdir");
     fs::create_dir(dir.join("sub")).expect("mkdir");
     assert_eq!(
-        s.file_names(KEY, &active("add-a")),
+        s.file_names(&key(), &active("add-a")),
         vec!["change.yaml", "spec.md", "notes.md", "Beta.md", "zeta.md"]
     );
-    assert_eq!(s.file_count(KEY, &active("add-a")), 6);
+    assert_eq!(s.file_count(&key(), &active("add-a")), 6);
     fs::remove_file(dir.join("change.yaml")).expect("rm");
-    assert_eq!(s.file_names(KEY, &active("add-a"))[0], "spec.md");
+    assert_eq!(s.file_names(&key(), &active("add-a"))[0], "spec.md");
     put(
         &changes(&h, KEY)
             .join("archive")
@@ -178,10 +193,10 @@ fn file_names_lists_change_yaml_then_the_markdown_files_file_count_counts_regula
         "S",
     );
     assert_eq!(
-        s.file_names(KEY, &archived("2026-01-01-add-b")),
+        s.file_names(&key(), &archived("2026-01-01-add-b")),
         vec!["spec.md"]
     );
-    assert_eq!(s.file_count(KEY, &archived("2026-01-01-add-b")), 1);
+    assert_eq!(s.file_count(&key(), &archived("2026-01-01-add-b")), 1);
 }
 
 #[test]
@@ -192,16 +207,16 @@ fn read_file_gives_a_listed_file_s_bytes_and_version_null_for_an_absent_unlisted
     put(&changes(&h, KEY).join("add-a").join("change.yaml"), "Y");
     put(&changes(&h, KEY).join("add-a").join("notes.txt"), "N");
     let read = s
-        .read_file(KEY, &active("add-a"), "change.yaml")
+        .read_file(&key(), &active("add-a"), "change.yaml")
         .expect("read");
     assert_eq!(
         (String::from_utf8(read.bytes).expect("utf-8"), read.version),
         ("Y".to_string(), sha("Y"))
     );
     assert_eq!(sha256(b"Y"), sha("Y"));
-    assert_eq!(s.read_file(KEY, &active("add-a"), "spec.md"), None);
-    assert_eq!(s.read_file(KEY, &active("add-a"), "notes.txt"), None);
-    assert_eq!(s.read_file(KEY, &active("add-x"), "change.yaml"), None);
+    assert_eq!(s.read_file(&key(), &active("add-a"), "spec.md"), None);
+    assert_eq!(s.read_file(&key(), &active("add-a"), "notes.txt"), None);
+    assert_eq!(s.read_file(&key(), &active("add-x"), "change.yaml"), None);
 }
 
 #[cfg(unix)]
@@ -214,7 +229,7 @@ fn read_file_is_null_on_a_file_it_cannot_read() {
     let file = changes(&h, KEY).join("add-a").join("spec.md");
     put(&file, "S");
     chmod(&file, 0o000);
-    let read = file_store(&h).read_file(KEY, &active("add-a"), "spec.md");
+    let read = file_store(&h).read_file(&key(), &active("add-a"), "spec.md");
     chmod(&file, 0o644);
     assert_eq!(read, None);
 }
@@ -229,7 +244,7 @@ fn write_file_writes_on_the_current_base_keeps_the_mode_writes_nothing_for_the_s
     put(&file, "one");
     chmod(&file, 0o640);
     assert_eq!(
-        s.write_file(KEY, "add-a", "change.yaml", b"two", &sha("one"))
+        s.write_file(&key(), &id("add-a"), "change.yaml", b"two", &sha("one"))
             .expect("write"),
         WriteResult::Written(sha("two"))
     );
@@ -244,7 +259,7 @@ fn write_file_writes_on_the_current_base_keeps_the_mode_writes_nothing_for_the_s
     let thousand = UNIX_EPOCH + Duration::from_secs(1000);
     fs::set_times(&file, FileTimes::new().set_modified(thousand)).expect("utimes");
     assert_eq!(
-        s.write_file(KEY, "add-a", "change.yaml", b"two", &sha("two"))
+        s.write_file(&key(), &id("add-a"), "change.yaml", b"two", &sha("two"))
             .expect("write"),
         WriteResult::Unchanged(sha("two"))
     );
@@ -256,18 +271,18 @@ fn write_file_writes_on_the_current_base_keeps_the_mode_writes_nothing_for_the_s
     );
 
     assert_eq!(
-        s.write_file(KEY, "add-a", "change.yaml", b"three", &sha("one"))
+        s.write_file(&key(), &id("add-a"), "change.yaml", b"three", &sha("one"))
             .expect("write"),
         WriteResult::Conflict(Some(sha("two")))
     );
     assert_eq!(fs::read_to_string(&file).expect("read"), "two");
 
     assert_eq!(
-        code_of(s.write_file(KEY, "add-x", "change.yaml", b"x", &sha("two"))),
+        code_of(s.write_file(&key(), &id("add-x"), "change.yaml", b"x", &sha("two"))),
         Some(StoreCode::Missing)
     );
     assert_eq!(
-        code_of(s.write_file(KEY, "add-a", "spec.md", b"x", &sha("two"))),
+        code_of(s.write_file(&key(), &id("add-a"), "spec.md", b"x", &sha("two"))),
         Some(StoreCode::Missing)
     );
 }
@@ -282,7 +297,7 @@ fn write_file_throws_the_native_error_on_a_read_only_file_and_leaves_it_as_it_wa
     let file = changes(&h, KEY).join("add-a").join("spec.md");
     put(&file, "S");
     chmod(&file, 0o444);
-    let kind = match file_store(&h).write_file(KEY, "add-a", "spec.md", b"T", &sha("S")) {
+    let kind = match file_store(&h).write_file(&key(), &id("add-a"), "spec.md", b"T", &sha("S")) {
         Err(StoreError::Io(e)) => Some(e.error.kind()),
         _ => None,
     };
@@ -297,9 +312,12 @@ fn archive_moves_an_active_change_to_its_reference_and_refuses_a_missing_change_
     let (_t, h) = home();
     let s = file_store(&h);
     put(&changes(&h, KEY).join("add-a").join("change.yaml"), "Y");
-    assert_eq!(s.archive_ref("add-a", "2026-11-14"), "2026-11-14-add-a");
     assert_eq!(
-        code_of(s.archive(KEY, "add-x", "2026-11-14")),
+        s.archive_ref(&id("add-a"), "2026-11-14"),
+        "2026-11-14-add-a"
+    );
+    assert_eq!(
+        code_of(s.archive(&key(), &id("add-x"), "2026-11-14")),
         Some(StoreCode::Missing)
     );
 
@@ -308,13 +326,14 @@ fn archive_moves_an_active_change_to_its_reference_and_refuses_a_missing_change_
         "a file",
     );
     assert_eq!(
-        code_of(s.archive(KEY, "add-a", "2026-11-13")),
+        code_of(s.archive(&key(), &id("add-a"), "2026-11-13")),
         Some(StoreCode::Exists)
     );
     assert!(changes(&h, KEY).join("add-a").exists());
 
     assert_eq!(
-        s.archive(KEY, "add-a", "2026-11-14").expect("archive"),
+        s.archive(&key(), &id("add-a"), "2026-11-14")
+            .expect("archive"),
         "2026-11-14-add-a"
     );
     assert!(!changes(&h, KEY).join("add-a").exists());
@@ -329,7 +348,7 @@ fn archive_moves_an_active_change_to_its_reference_and_refuses_a_missing_change_
         "Y"
     );
     assert_eq!(
-        s.archived(KEY)
+        s.archived(&key())
             .expect("archived")
             .into_iter()
             .map(|e| e.reference)
@@ -340,7 +359,8 @@ fn archive_moves_an_active_change_to_its_reference_and_refuses_a_missing_change_
     // The archive folder is created when missing.
     put(&changes(&h, "-q").join("add-b").join("spec.md"), "S");
     assert_eq!(
-        s.archive("-q", "add-b", "2026-11-14").expect("archive"),
+        s.archive(&ProjectKey::of("-q"), &id("add-b"), "2026-11-14")
+            .expect("archive"),
         "2026-11-14-add-b"
     );
 }
@@ -358,18 +378,18 @@ fn updated_is_the_mtime_of_change_yaml_else_of_the_folder() {
     };
     fs::set_times(dir.join("change.yaml"), at(when)).expect("utimes");
     assert_eq!(
-        s.updated(KEY, &active("add-a")).expect("updated"),
+        s.updated(&key(), &active("add-a")).expect("updated"),
         "2026-11-12T10:00:00Z"
     );
     fs::remove_file(dir.join("change.yaml")).expect("rm");
     let folder: jiff::Timestamp = "2026-10-01T08:00:00Z".parse().expect("timestamp");
     fs::set_times(&dir, at(folder)).expect("utimes");
     assert_eq!(
-        s.updated(KEY, &active("add-a")).expect("updated"),
+        s.updated(&key(), &active("add-a")).expect("updated"),
         "2026-10-01T08:00:00Z"
     );
     assert_eq!(
-        code_of(s.updated(KEY, &active("add-x"))),
+        code_of(s.updated(&key(), &active("add-x"))),
         Some(StoreCode::Missing)
     );
 }
@@ -390,38 +410,34 @@ fn updated_drops_the_fraction_of_a_second() {
     )
     .expect("utimes");
     assert_eq!(
-        s.updated(KEY, &active("add-a")).expect("updated"),
+        s.updated(&key(), &active("add-a")).expect("updated"),
         "2026-11-12T10:00:00Z"
     );
 }
 
 #[test]
-fn dir_of_is_the_change_s_folder_existing_or_not_and_refuses_an_id_or_reference_that_is_not_one_segment()
- {
+fn dir_of_is_the_change_s_folder_existing_or_not_and_refuses_a_reference_that_is_not_one_segment() {
     let (_t, h) = home();
     let s = file_store(&h);
     assert_eq!(
-        s.dir_of(KEY, &active("add-a")).expect("dir"),
+        s.dir_of(&key(), &active("add-a")).expect("dir"),
         changes(&h, KEY).join("add-a")
     );
     assert_eq!(
-        s.dir_of(KEY, &archived("2026-01-01-add-b")).expect("dir"),
+        s.dir_of(&key(), &archived("2026-01-01-add-b"))
+            .expect("dir"),
         changes(&h, KEY).join("archive").join("2026-01-01-add-b")
     );
     for bad in ["", ".", "..", "a/b", "a\\b"] {
         assert_eq!(
-            (bad, code_of(s.dir_of(KEY, &active(bad)))),
-            (bad, Some(StoreCode::Invalid))
-        );
-        assert_eq!(
-            (bad, code_of(s.dir_of(KEY, &archived(bad)))),
+            (bad, code_of(s.dir_of(&key(), &archived(bad)))),
             (bad, Some(StoreCode::Invalid))
         );
     }
 }
 
 #[test]
-fn an_id_or_reference_that_leaves_its_folder_is_absent() {
+fn a_reference_that_leaves_its_folder_is_absent() {
     let (_t, h) = home();
     let s = file_store(&h);
     put(&changes(&h, KEY).join("add-a").join("change.yaml"), "Y");
@@ -432,27 +448,21 @@ fn an_id_or_reference_that_leaves_its_folder_is_absent() {
             .join("spec.md"),
         "S",
     );
-    let outside = archived("2026-01-01-add-b/../../add-a");
-    let nested = active("archive/2026-01-01-add-b");
-    for change in [outside, nested] {
-        assert!(!s.exists(KEY, &change));
-        assert_eq!(s.file_names(KEY, &change), Vec::<String>::new());
-        assert_eq!(s.file_count(KEY, &change), 0);
-        assert_eq!(s.read_file(KEY, &change, "change.yaml"), None);
-        assert_eq!(s.read_file(KEY, &change, "spec.md"), None);
-        assert_eq!(code_of(s.updated(KEY, &change)), Some(StoreCode::Missing));
+    let change = archived("2026-01-01-add-b/../../add-a");
+    {
+        assert!(!s.exists(&key(), &change));
+        assert_eq!(s.file_names(&key(), &change), Vec::<String>::new());
+        assert_eq!(s.file_count(&key(), &change), 0);
+        assert_eq!(s.read_file(&key(), &change, "change.yaml"), None);
+        assert_eq!(s.read_file(&key(), &change, "spec.md"), None);
+        assert_eq!(
+            code_of(s.updated(&key(), &change)),
+            Some(StoreCode::Missing)
+        );
     }
     assert_eq!(
-        s.read_file(KEY, &active("add-a"), "../add-a/change.yaml"),
+        s.read_file(&key(), &active("add-a"), "../add-a/change.yaml"),
         None
-    );
-    assert_eq!(
-        code_of(s.write_file(KEY, "archive/2026-01-01-add-b", "spec.md", b"x", &sha("S"))),
-        Some(StoreCode::Missing)
-    );
-    assert_eq!(
-        code_of(s.archive(KEY, "../-p/changes/add-a", "2026-11-14")),
-        Some(StoreCode::Missing)
     );
     assert!(changes(&h, KEY).join("add-a").join("change.yaml").exists());
 }
@@ -468,11 +478,46 @@ fn an_unreadable_changes_folder_is_an_error_that_names_it() {
     let dir = changes(&h, KEY);
     fs::create_dir_all(dir.join("add-a")).expect("mkdir");
     chmod(&dir, 0o000);
-    let ids = s.active_ids(KEY).map_err(|e| e.to_string());
+    let ids = s.active_ids(&key()).map_err(|e| e.to_string());
     chmod(&dir, 0o755);
     let message = ids.expect_err("an unreadable folder");
     assert!(
         message.starts_with(&format!("{}: ", dir.display())),
         "{message}"
+    );
+}
+
+#[test]
+fn a_change_folder_whose_name_is_not_a_change_id_is_left_out_of_the_listings_and_named_by_skipped()
+{
+    let (_t, h) = home();
+    let s = file_store(&h);
+    assert_eq!(s.skipped(&key()), Vec::<String>::new());
+    for n in [
+        "add-a",
+        "Bad",
+        "a_b",
+        "archive/2026-01-02-add-x",
+        "archive/2026-01-03-Bad",
+        "archive/not-dated",
+    ] {
+        fs::create_dir_all(changes(&h, KEY).join(n)).expect("mkdir");
+    }
+    assert_eq!(s.active_ids(&key()).expect("ids"), [id("add-a")]);
+    assert_eq!(
+        s.archived(&key())
+            .expect("archived")
+            .into_iter()
+            .map(|e| e.reference)
+            .collect::<Vec<_>>(),
+        ["2026-01-02-add-x", "not-dated"]
+    );
+    assert_eq!(
+        s.skipped(&key()),
+        [
+            "changes/Bad",
+            "changes/a_b",
+            "changes/archive/2026-01-03-Bad"
+        ]
     );
 }

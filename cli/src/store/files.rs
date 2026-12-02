@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use crate::change_names::CHANGE_FILE;
-use crate::ids::project_reason;
+use crate::ids::{ChangeId, ProjectKey};
 use crate::io::{PathError, is_dir, is_file, md_files, names_or_none, shown, write_atomic};
 use crate::project::project_dir;
 use crate::store::{
@@ -49,8 +49,8 @@ fn subdirs(dir: &Path) -> Result<Vec<String>, PathError> {
     Ok(names)
 }
 
-/// The active change IDs of the project folder `dir`, sorted (archive excluded).
-fn active_ids(dir: &Path) -> Result<Vec<String>, PathError> {
+/// The active change folders of the project folder `dir`, sorted (archive excluded), whatever their name.
+fn active_dirs(dir: &Path) -> Result<Vec<String>, PathError> {
     Ok(subdirs(&dir.join("changes"))?
         .into_iter()
         .filter(|n| n != "archive")
@@ -95,22 +95,25 @@ fn segment(name: &str) -> Result<&str, StoreError> {
     Ok(name)
 }
 
-fn entry_of(reference: String) -> ArchiveEntry {
-    if DATED.is_match(&reference) {
-        let id = reference[11..].to_string();
-        let date = reference[..10].to_string();
-        ArchiveEntry {
-            reference,
-            id: Some(id),
-            date: Some(date),
-        }
-    } else {
-        ArchiveEntry {
+/// The entry of an archive folder: dated when its name is a date and a valid change ID, undated when it names no
+/// date; `Err` with the name when it names a date and an invalid change ID.
+fn entry_of(reference: String) -> Result<ArchiveEntry, String> {
+    if !DATED.is_match(&reference) {
+        return Ok(ArchiveEntry {
             reference,
             id: None,
             date: None,
-        }
+        });
     }
+    let Ok(id) = ChangeId::parse(&reference[11..]) else {
+        return Err(reference);
+    };
+    let date = reference[..10].to_string();
+    Ok(ArchiveEntry {
+        reference,
+        id: Some(id),
+        date: Some(date),
+    })
 }
 
 /// The `ChangeStore` of a home.
@@ -126,25 +129,21 @@ pub fn file_store(home: &Path) -> FileStore {
 }
 
 impl FileStore {
-    fn project(&self, key: &str) -> PathBuf {
+    fn project(&self, key: &ProjectKey) -> PathBuf {
         project_dir(&self.home, key)
     }
 
-    fn changes_dir(&self, key: &str) -> PathBuf {
+    fn changes_dir(&self, key: &ProjectKey) -> PathBuf {
         self.project(key).join("changes")
     }
 
     /// The folder of a change the store lists, `None` for any other.
-    fn listed(&self, key: &str, change: &ChangeRef) -> Option<PathBuf> {
-        let listed = match change {
-            ChangeRef::Active(_) => active_ids(&self.project(key)),
-            ChangeRef::Archived(_) => archive_dirs(&self.project(key)),
+    fn listed(&self, key: &ProjectKey, change: &ChangeRef) -> Option<PathBuf> {
+        let (listed, name) = match change {
+            ChangeRef::Active(id) => (active_dirs(&self.project(key)), id.as_str()),
+            ChangeRef::Archived(r) => (archive_dirs(&self.project(key)), r.as_str()),
         };
-        let known = match change {
-            ChangeRef::Active(name) | ChangeRef::Archived(name) => {
-                listed.is_ok_and(|names| names.contains(name))
-            }
-        };
+        let known = listed.is_ok_and(|names| names.iter().any(|n| n == name));
         if known {
             self.dir_of(key, change).ok()
         } else {
@@ -154,33 +153,52 @@ impl FileStore {
 }
 
 impl ChangeStore for FileStore {
-    fn project_keys(&self) -> Vec<String> {
+    fn project_keys(&self) -> Vec<ProjectKey> {
         let dir = self.home.join("projects");
-        let mut keys: Vec<String> = visible_names(&dir)
+        let mut keys: Vec<ProjectKey> = visible_names(&dir)
             .unwrap_or_default()
             .into_iter()
-            .filter(|n| project_reason(n).is_ok() && is_dir(&dir.join(n)))
+            .filter(|n| is_dir(&dir.join(n)))
+            .filter_map(|n| ProjectKey::parse(&n).ok())
             .collect();
         keys.sort();
         keys
     }
 
-    fn active_ids(&self, key: &str) -> Result<Vec<String>, StoreError> {
-        Ok(active_ids(&self.project(key))?)
-    }
-
-    fn archived(&self, key: &str) -> Result<Vec<ArchiveEntry>, StoreError> {
-        Ok(archive_dirs(&self.project(key))?
+    fn active_ids(&self, key: &ProjectKey) -> Result<Vec<ChangeId>, StoreError> {
+        Ok(active_dirs(&self.project(key))?
             .into_iter()
-            .map(entry_of)
+            .filter_map(|n| ChangeId::parse(&n).ok())
             .collect())
     }
 
-    fn exists(&self, key: &str, change: &ChangeRef) -> bool {
+    fn archived(&self, key: &ProjectKey) -> Result<Vec<ArchiveEntry>, StoreError> {
+        Ok(archive_dirs(&self.project(key))?
+            .into_iter()
+            .filter_map(|n| entry_of(n).ok())
+            .collect())
+    }
+
+    fn skipped(&self, key: &ProjectKey) -> Vec<String> {
+        let dir = self.project(key);
+        let active = active_dirs(&dir)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|n| ChangeId::parse(n).is_err())
+            .map(|n| format!("changes/{n}"));
+        let archived = archive_dirs(&dir)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|n| entry_of(n).err())
+            .map(|n| format!("changes/archive/{n}"));
+        active.chain(archived).collect()
+    }
+
+    fn exists(&self, key: &ProjectKey, change: &ChangeRef) -> bool {
         self.listed(key, change).is_some()
     }
 
-    fn file_names(&self, key: &str, change: &ChangeRef) -> Vec<String> {
+    fn file_names(&self, key: &ProjectKey, change: &ChangeRef) -> Vec<String> {
         let Some(dir) = self.listed(key, change) else {
             return Vec::new();
         };
@@ -192,7 +210,7 @@ impl ChangeStore for FileStore {
         out
     }
 
-    fn file_count(&self, key: &str, change: &ChangeRef) -> usize {
+    fn file_count(&self, key: &ProjectKey, change: &ChangeRef) -> usize {
         let Some(dir) = self.listed(key, change) else {
             return 0;
         };
@@ -203,7 +221,7 @@ impl ChangeStore for FileStore {
             .count()
     }
 
-    fn read_file(&self, key: &str, change: &ChangeRef, name: &str) -> Option<FileRead> {
+    fn read_file(&self, key: &ProjectKey, change: &ChangeRef, name: &str) -> Option<FileRead> {
         if !self.file_names(key, change).iter().any(|n| n == name) {
             return None;
         }
@@ -214,13 +232,13 @@ impl ChangeStore for FileStore {
 
     fn write_file(
         &self,
-        key: &str,
-        id: &str,
+        key: &ProjectKey,
+        id: &ChangeId,
         name: &str,
         bytes: &[u8],
         base: &str,
     ) -> Result<WriteResult, StoreError> {
-        let change = ChangeRef::Active(id.to_string());
+        let change = ChangeRef::Active(id.clone());
         if !self.file_names(key, &change).iter().any(|n| n == name) {
             return Err(StoreError::Refused(
                 StoreCode::Missing,
@@ -247,14 +265,14 @@ impl ChangeStore for FileStore {
         Ok(WriteResult::Written(sha256(bytes)))
     }
 
-    fn archive_ref(&self, id: &str, date: &str) -> String {
+    fn archive_ref(&self, id: &ChangeId, date: &str) -> String {
         format!("{date}-{id}")
     }
 
-    fn archive(&self, key: &str, id: &str, date: &str) -> Result<String, StoreError> {
-        let Some(src) = self.listed(key, &ChangeRef::Active(id.to_string())) else {
+    fn archive(&self, key: &ProjectKey, id: &ChangeId, date: &str) -> Result<String, StoreError> {
+        let Some(src) = self.listed(key, &ChangeRef::Active(id.clone())) else {
             let path = self
-                .dir_of(key, &ChangeRef::Active(id.to_string()))
+                .dir_of(key, &ChangeRef::Active(id.clone()))
                 .map(|p| shown(&p));
             return Err(StoreError::Refused(
                 StoreCode::Missing,
@@ -275,7 +293,7 @@ impl ChangeStore for FileStore {
         Ok(reference)
     }
 
-    fn updated(&self, key: &str, change: &ChangeRef) -> Result<String, StoreError> {
+    fn updated(&self, key: &ProjectKey, change: &ChangeRef) -> Result<String, StoreError> {
         let Some(dir) = self.listed(key, change) else {
             return Err(StoreError::Refused(
                 StoreCode::Missing,
@@ -293,9 +311,9 @@ impl ChangeStore for FileStore {
         Ok(time.to_string())
     }
 
-    fn dir_of(&self, key: &str, change: &ChangeRef) -> Result<PathBuf, StoreError> {
+    fn dir_of(&self, key: &ProjectKey, change: &ChangeRef) -> Result<PathBuf, StoreError> {
         Ok(match change {
-            ChangeRef::Active(id) => self.changes_dir(key).join(segment(id)?),
+            ChangeRef::Active(id) => self.changes_dir(key).join(id.as_str()),
             ChangeRef::Archived(r) => self.changes_dir(key).join("archive").join(segment(r)?),
         })
     }

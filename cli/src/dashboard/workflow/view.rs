@@ -3,6 +3,7 @@
 use serde_json::{Value as Json, json};
 
 use crate::dashboard::find_prompt::PromptHead;
+use crate::ids::ProjectKey;
 use crate::yaml_text::Doc;
 
 use super::draw::{draw_workflow, is_default_text};
@@ -14,7 +15,7 @@ pub fn workflow_view(
     text: &str,
     lines: &[String],
     prompts: &[PromptHead],
-    project: Option<&str>,
+    project: Option<&ProjectKey>,
 ) -> Json {
     let doc = Doc::parse(text);
     let drawn = draw_workflow(&doc, lines, prompts, project);

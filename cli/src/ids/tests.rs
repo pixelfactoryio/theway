@@ -1,6 +1,7 @@
 use super::{
-    ORDINAL, change_id_reason, check_change_id, is_name, project_reason, series_id_reason,
-    series_reason, standalone_reason,
+    ChangeId, Kind, ORDINAL, ProjectKey, PromptName, StepFileName, WorkflowName, change_id_reason,
+    is_name, parse_change_id, parse_project_key, parse_workflow_name, project_reason,
+    series_id_reason, series_reason, standalone_reason,
 };
 
 const CHANGE_ID_REASON: &str =
@@ -92,10 +93,13 @@ fn a_change_id_is_a_name_of_at_most_200_characters() {
     );
     assert_eq!(change_id_reason("Add-x"), Err(CHANGE_ID_REASON));
     assert_eq!(
-        check_change_id("a\nb").map_err(|e| e.to_string()),
+        parse_change_id("a\nb").map_err(|e| e.to_string()),
         Err(format!("invalid change id 'a\\nb': {CHANGE_ID_REASON}"))
     );
-    assert!(check_change_id("fix-x").is_ok());
+    assert_eq!(
+        parse_change_id("fix-x").map_err(|e| e.to_string()),
+        Ok(ChangeId::of("fix-x"))
+    );
 }
 
 #[test]
@@ -146,4 +150,116 @@ fn a_project_key_is_letters_digits_and_hyphens() {
     for invalid in ["", "a/b", "a_b", "a.b", "a b"] {
         assert_eq!(project_reason(invalid), Err(PROJECT_REASON), "{invalid}");
     }
+}
+
+#[test]
+fn a_change_id_parses_from_today_s_valid_ids_and_refuses_with_today_s_reason() {
+    for valid in ["a", "add-x-01", &"a".repeat(200)] {
+        assert_eq!(
+            ChangeId::parse(valid).map(|id| id.to_string()),
+            Ok(valid.to_string())
+        );
+    }
+    assert_eq!(ChangeId::parse(""), Err("must not be empty"));
+    assert_eq!(
+        ChangeId::parse(&"a".repeat(201)),
+        Err("must be at most 200 characters")
+    );
+    for invalid in ["Add-x", "a_b", "a--b", "-a", "a\u{0}b"] {
+        assert_eq!(ChangeId::parse(invalid), Err(CHANGE_ID_REASON), "{invalid}");
+    }
+}
+
+#[test]
+fn a_project_key_parses_from_today_s_valid_keys_and_refuses_with_today_s_reason() {
+    for valid in ["p", "-Users-me-My-Repo-v2", &"a".repeat(200)] {
+        assert_eq!(
+            ProjectKey::parse(valid).map(|k| k.to_string()),
+            Ok(valid.to_string())
+        );
+    }
+    for invalid in ["", "a/b", "My_Repo.v2", &"a".repeat(201)] {
+        assert_eq!(ProjectKey::parse(invalid), Err(PROJECT_REASON), "{invalid}");
+    }
+    assert_eq!(
+        parse_project_key("a/b").map_err(|e| e.to_string()),
+        Err(format!("invalid project 'a/b': {PROJECT_REASON}"))
+    );
+}
+
+#[test]
+fn a_project_key_from_a_root_replaces_every_other_character_and_refuses_over_200() {
+    assert_eq!(
+        ProjectKey::from_root("/Users/me/My Repo.v2"),
+        Ok(ProjectKey::of("-Users-me-My-Repo-v2"))
+    );
+    assert_eq!(
+        ProjectKey::from_root(&format!("/{}", "a".repeat(199))),
+        Ok(ProjectKey::of(&format!("-{}", "a".repeat(199))))
+    );
+    assert_eq!(
+        ProjectKey::from_root(&format!("/{}", "a".repeat(200))),
+        Err("is longer than 200 characters")
+    );
+}
+
+#[test]
+fn workflow_and_prompt_names_parse_by_the_name_grammar() {
+    for valid in ["a", "add-x", "v2-plan-3"] {
+        assert_eq!(
+            WorkflowName::parse(valid).map(|n| n.to_string()),
+            Ok(valid.to_string())
+        );
+        assert_eq!(
+            PromptName::parse(valid).map(|n| n.to_string()),
+            Ok(valid.to_string())
+        );
+    }
+    for invalid in ["", "-a", "a-", "a--b", "A", "a_b", "a.b", "a b"] {
+        assert!(WorkflowName::parse(invalid).is_err(), "{invalid}");
+        assert!(PromptName::parse(invalid).is_err(), "{invalid}");
+    }
+    assert_eq!(
+        parse_workflow_name("a\nB").map_err(|e| e.to_string()),
+        Err("invalid workflow name 'a\\nB'".to_string())
+    );
+}
+
+#[test]
+fn an_identifier_serializes_and_displays_as_its_plain_string() {
+    assert_eq!(
+        serde_json::json!(ChangeId::of("add-x")),
+        serde_json::json!("add-x")
+    );
+    assert_eq!(
+        serde_json::json!(ProjectKey::of("-p")),
+        serde_json::json!("-p")
+    );
+    assert_eq!(
+        serde_json::json!(WorkflowName::of("agents")),
+        serde_json::json!("agents")
+    );
+    assert_eq!(
+        serde_json::json!(PromptName::of("implement")),
+        serde_json::json!("implement")
+    );
+    assert_eq!(format!("{}", ProjectKey::of("-p")), "-p");
+}
+
+#[test]
+fn a_step_file_name_carries_its_kind_and_shows_as_the_plain_name() {
+    let w = StepFileName::parse(Kind::Workflows, "agents").expect("workflow");
+    assert_eq!(w.kind(), Kind::Workflows);
+    assert_eq!(w.workflow(), Some(&WorkflowName::of("agents")));
+    assert_eq!(w.prompt(), None);
+    let p = StepFileName::parse(Kind::Prompts, "implement").expect("prompt");
+    assert_eq!(p.kind(), Kind::Prompts);
+    assert_eq!(p.prompt(), Some(&PromptName::of("implement")));
+    assert_eq!(p.workflow(), None);
+    assert_eq!(
+        (w.as_str(), p.to_string()),
+        ("agents", "implement".to_string())
+    );
+    assert_eq!(serde_json::json!(p), serde_json::json!("implement"));
+    assert!(StepFileName::parse(Kind::Prompts, "Bad").is_err());
 }

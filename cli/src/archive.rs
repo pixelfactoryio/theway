@@ -3,7 +3,7 @@
 use crate::change::{check_read, issue_lines};
 use crate::change_names::CHANGE_FILE;
 use crate::error::CliError;
-use crate::ids::check_change_id;
+use crate::ids::{ChangeId, ProjectKey, parse_change_id};
 use crate::io::{Env, shown};
 use crate::output::{detail, print, warning};
 use crate::project::project_key;
@@ -17,12 +17,16 @@ fn local_date() -> String {
 
 /// Refuses a change that is not active with `<folder> not found`; a `changes/` folder that cannot be read is that
 /// error instead, naming the folder and the OS reason.
-fn check_active(store: &impl ChangeStore, key: &str, change_id: &str) -> Result<(), CliError> {
-    if store.active_ids(key)?.iter().any(|id| id == change_id) {
+fn check_active(
+    store: &impl ChangeStore,
+    key: &ProjectKey,
+    change_id: &ChangeId,
+) -> Result<(), CliError> {
+    if store.active_ids(key)?.contains(change_id) {
         return Ok(());
     }
     let dir = store
-        .dir_of(key, &ChangeRef::Active(change_id.to_string()))
+        .dir_of(key, &ChangeRef::Active(change_id.clone()))
         .map(|d| shown(&d))
         .unwrap_or_default();
     Err(CliError::Message(format!("{dir} not found")))
@@ -37,9 +41,9 @@ pub fn cmd_archive(
     force: bool,
 ) -> Result<(), CliError> {
     let key = project_key(env, over, &mut warning)?;
-    check_change_id(change_id)?;
+    let change_id = &parse_change_id(change_id)?;
     let store = file_store(&env.home);
-    let change = ChangeRef::Active(change_id.to_string());
+    let change = ChangeRef::Active(change_id.clone());
     let date = local_date();
     let target = ChangeRef::Archived(store.archive_ref(change_id, &date));
     let dir = |c: &ChangeRef| store.dir_of(&key, c).map(|d| shown(&d)).unwrap_or_default();

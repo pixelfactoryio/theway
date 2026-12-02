@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 
 use crate::assets::read_manifest;
 use crate::error::CliError;
+use crate::ids::ProjectKey;
 use crate::io::{Env, is_file, md_files, read_text};
 use crate::output::{print, warn_loud, warning};
 use crate::project::{project_dir, project_key};
@@ -55,7 +56,7 @@ pub struct Standard {
 
 /// Every standard of a project before any phase filter: the global folder's files, sorted, then the project's,
 /// sorted.
-fn standards_of(home: &Path, key: &str) -> Vec<Standard> {
+fn standards_of(home: &Path, key: &ProjectKey) -> Vec<Standard> {
     let global_dir = home.join("standards");
     let own_dir = project_dir(home, key).join("standards");
     let project_names: Vec<String> = md_files(&own_dir, true)
@@ -220,11 +221,11 @@ pub struct Loaded {
 /// else the default. A missing global file counts as an empty layer; every warning goes to `warn`.
 pub fn effective_config(
     home: &Path,
-    key: &str,
+    key: &ProjectKey,
     warn: &mut dyn FnMut(&str, &str),
 ) -> Result<Loaded, CliError> {
     let own: String = PathBuf::from("projects")
-        .join(key)
+        .join(key.as_str())
         .join("config.yaml")
         .to_string_lossy()
         .into_owned();
@@ -262,7 +263,7 @@ pub fn enabled(config: &Config, key: &str) -> bool {
 /// it (a missing global `config.yaml`, an unreadable or invalid file).
 pub fn load_config_result(
     home: &Path,
-    key: &str,
+    key: &ProjectKey,
     warn: &mut dyn FnMut(&str, &str),
 ) -> Result<Loaded, CliError> {
     if !is_file(&home.join("config.yaml")) {

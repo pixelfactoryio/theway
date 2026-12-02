@@ -21,14 +21,14 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::change_text::change_text_errors;
-use crate::step_files::Kind;
+use crate::ids::{ChangeId, Kind, ProjectKey, StepFileName};
 use crate::store::ChangeStore;
 use crate::text::escaped;
 
 use super::changes::{change_detail, dated_archives, list_changes};
-use super::context::{Answer, Ctx, known_project, unknown_project};
+use super::context::{Answer, Ctx, listed_project};
 use super::files::{
-    check_draft, edit_workflow, list_prompts, list_workflows, prompt_file, workflow_file,
+    check_draft, edit_workflow, list_prompts, list_workflows, prompt_file, refused, workflow_file,
 };
 use super::new_file_text::empty_text;
 use super::projects::projects;
@@ -108,7 +108,7 @@ const TOKEN_HEADER: HeaderName = HeaderName::from_static("x-theway-token");
 struct Shared {
     ctx: Ctx,
     port: u16,
-    start: Option<String>,
+    start: Option<ProjectKey>,
     token: String,
     log: Log,
 }
@@ -404,9 +404,10 @@ async fn api_changes(
     let Some(key) = params(p) else {
         return Ok(not_found());
     };
-    if !known_project(&s.ctx, &key) {
-        return Ok(reply(unknown_project()));
-    }
+    let key = match listed_project(&s.ctx, &key) {
+        Ok(k) => k,
+        Err(a) => return Ok(reply(a)),
+    };
     Ok(ok(list_changes(&s.ctx, &key)?))
 }
 
@@ -417,9 +418,10 @@ async fn api_archive(
     let Some((key, dir)) = params(p) else {
         return Ok(not_found());
     };
-    if !known_project(&s.ctx, &key) {
-        return Ok(reply(unknown_project()));
-    }
+    let key = match listed_project(&s.ctx, &key) {
+        Ok(k) => k,
+        Err(a) => return Ok(reply(a)),
+    };
     let Some(archive) = dated_archives(&s.ctx, &key)
         .into_iter()
         .find(|e| e.reference == dir)
@@ -444,21 +446,19 @@ async fn api_change(
     let Some((key, id)) = params(p) else {
         return Ok(not_found());
     };
-    if !known_project(&s.ctx, &key) {
-        return Ok(reply(unknown_project()));
-    }
-    if !s
-        .ctx
-        .store
-        .active_ids(&key)
-        .unwrap_or_default()
-        .contains(&id)
-    {
-        return Ok(reply(Answer::error(
-            StatusCode::NOT_FOUND,
-            "unknown change",
-        )));
-    }
+    let key = match listed_project(&s.ctx, &key) {
+        Ok(k) => k,
+        Err(a) => return Ok(reply(a)),
+    };
+    let Some(id) = ChangeId::parse(&id).ok().filter(|id| {
+        s.ctx
+            .store
+            .active_ids(&key)
+            .unwrap_or_default()
+            .contains(id)
+    }) else {
+        return Ok(reply(unknown_change()));
+    };
     Ok(ok(change_detail(&s.ctx, &key, &id, None)?))
 }
 
@@ -467,13 +467,10 @@ async fn api_check(State(s): S, Extension(body): Extension<Collected>) -> Respon
         Ok(b) => b,
         Err(a) => return reply(a),
     };
-    reply(check_draft(
-        &s.ctx,
-        b.kind,
-        b.project.as_deref(),
-        &b.name,
-        &b.text,
-    ))
+    match refused(&s.ctx, b.kind, b.project.as_deref(), &b.name) {
+        Ok((project, name)) => reply(check_draft(&s.ctx, project.as_ref(), &name, &b.text)),
+        Err(a) => reply(a),
+    }
 }
 
 async fn api_edit(State(s): S, Extension(body): Extension<Collected>) -> Response {
@@ -481,13 +478,17 @@ async fn api_edit(State(s): S, Extension(body): Extension<Collected>) -> Respons
         Ok(b) => b,
         Err(a) => return reply(a),
     };
-    reply(edit_workflow(
-        &s.ctx,
-        b.project.as_deref(),
-        &b.name,
-        &b.text,
-        &b.edit,
-    ))
+    match refused(&s.ctx, Kind::Workflows, b.project.as_deref(), &b.name) {
+        Ok((project, StepFileName::Workflow(name))) => reply(edit_workflow(
+            &s.ctx,
+            project.as_ref(),
+            &name,
+            &b.text,
+            &b.edit,
+        )),
+        Ok((_, StepFileName::Prompt(_))) => reply(unknown_file()),
+        Err(a) => reply(a),
+    }
 }
 
 async fn api_new_file_text(Extension(body): Extension<Collected>) -> Response {
@@ -511,6 +512,25 @@ async fn api_change_check(Extension(body): Extension<Collected>) -> Response {
 
 type FileParams = Result<Path<FileAt>, PathRejection>;
 
+/// The project and the name of `kind` a file route names, parsed by `refused`.
+fn file_of(
+    ctx: &Ctx,
+    kind: Kind,
+    at: &FileAt,
+) -> Result<(Option<ProjectKey>, StepFileName), Answer> {
+    refused(ctx, kind, at.key.as_deref(), &at.name)
+}
+
+/// The answer to a route naming a change the store does not list as active.
+fn unknown_change() -> Answer {
+    Answer::error(StatusCode::NOT_FOUND, "unknown change")
+}
+
+/// The answer to a route naming a file that is not listed.
+fn unknown_file() -> Answer {
+    Answer::error(StatusCode::NOT_FOUND, "unknown file")
+}
+
 /// The routes of one kind of file in one scope: the file, its `PUT`, its history, a version and its restore.
 fn file_routes(kind: Kind, global: bool) -> Router<Arc<Shared>> {
     let base = if global {
@@ -522,9 +542,14 @@ fn file_routes(kind: Kind, global: bool) -> Router<Arc<Shared>> {
         let Some(at) = params(p) else {
             return not_found();
         };
-        reply(match kind {
-            Kind::Workflows => workflow_file(&s.ctx, at.key.as_deref(), &at.name),
-            Kind::Prompts => prompt_file(&s.ctx, at.key.as_deref(), &at.name),
+        reply(match file_of(&s.ctx, kind, &at) {
+            Ok((project, StepFileName::Workflow(name))) => {
+                workflow_file(&s.ctx, project.as_ref(), &name)
+            }
+            Ok((project, StepFileName::Prompt(name))) => {
+                prompt_file(&s.ctx, project.as_ref(), &name)
+            }
+            Err(a) => a,
         })
     };
     let save = move |State(s): S, p: FileParams, Extension(body): Extension<Collected>| async move {
@@ -535,32 +560,35 @@ fn file_routes(kind: Kind, global: bool) -> Router<Arc<Shared>> {
             Ok(b) => b,
             Err(a) => return reply(a),
         };
-        reply(write_file(
-            &s.ctx,
-            kind,
-            at.key.as_deref(),
-            &at.name,
-            &b.text,
-            b.base.as_deref(),
-        ))
+        reply(match file_of(&s.ctx, kind, &at) {
+            Ok((project, name)) => {
+                write_file(&s.ctx, project.as_ref(), &name, &b.text, b.base.as_deref())
+            }
+            Err(a) => a,
+        })
     };
     let history = move |State(s): S, p: FileParams| async move {
         let Some(at) = params(p) else {
             return not_found();
         };
-        reply(list_versions(&s.ctx, kind, at.key.as_deref(), &at.name))
+        reply(match file_of(&s.ctx, kind, &at) {
+            Ok((project, name)) => list_versions(&s.ctx, project.as_ref(), &name),
+            Err(a) => a,
+        })
     };
     let version = move |State(s): S, p: FileParams| async move {
         let Some(at) = params(p) else {
             return not_found();
         };
-        reply(read_version(
-            &s.ctx,
-            kind,
-            at.key.as_deref(),
-            &at.name,
-            at.id.as_deref().unwrap_or_default(),
-        ))
+        reply(match file_of(&s.ctx, kind, &at) {
+            Ok((project, name)) => read_version(
+                &s.ctx,
+                project.as_ref(),
+                &name,
+                at.id.as_deref().unwrap_or_default(),
+            ),
+            Err(a) => a,
+        })
     };
     let restore = move |State(s): S, p: FileParams, Extension(body): Extension<Collected>| async move {
         let Some(at) = params(p) else {
@@ -570,14 +598,16 @@ fn file_routes(kind: Kind, global: bool) -> Router<Arc<Shared>> {
             Ok(b) => b,
             Err(a) => return reply(a),
         };
-        reply(restore_version(
-            &s.ctx,
-            kind,
-            at.key.as_deref(),
-            &at.name,
-            at.id.as_deref().unwrap_or_default(),
-            b.base.as_deref(),
-        ))
+        reply(match file_of(&s.ctx, kind, &at) {
+            Ok((project, name)) => restore_version(
+                &s.ctx,
+                project.as_ref(),
+                &name,
+                at.id.as_deref().unwrap_or_default(),
+                b.base.as_deref(),
+            ),
+            Err(a) => a,
+        })
     };
     Router::new()
         .route(&base, get(read).put(save))
@@ -597,6 +627,13 @@ async fn api_change_file(
     let b: ChangeFileBody = match decode(&body.0) {
         Ok(b) => b,
         Err(a) => return reply(a),
+    };
+    let key = match listed_project(&s.ctx, &key) {
+        Ok(k) => k,
+        Err(a) => return reply(a),
+    };
+    let Ok(id) = ChangeId::parse(&id) else {
+        return reply(unknown_change());
     };
     reply(write_change_file(
         &s.ctx, &key, &id, &name, &b.text, &b.base,
@@ -618,7 +655,13 @@ async fn api_save_settings(State(s): S, Extension(body): Extension<Collected>) -
 /// What the app's routes and guards read, for the home `home`: `port` is the port the Host and Origin guards compare
 /// with, `start` the key of the project the command was started in, `token` the process's write token, `log` the
 /// sink of the error log.
-fn shared(home: PathBuf, port: u16, start: Option<String>, token: String, log: Log) -> Arc<Shared> {
+fn shared(
+    home: PathBuf,
+    port: u16,
+    start: Option<ProjectKey>,
+    token: String,
+    log: Log,
+) -> Arc<Shared> {
     Arc::new(Shared {
         ctx: Ctx::new(home),
         port,
@@ -698,7 +741,7 @@ fn layered(routes: Router, state: Arc<Shared>) -> Router {
 }
 
 /// The app for the home `home`, as `shared` describes its arguments.
-pub fn app(home: PathBuf, port: u16, start: Option<String>, token: String, log: Log) -> Router {
+pub fn app(home: PathBuf, port: u16, start: Option<ProjectKey>, token: String, log: Log) -> Router {
     let state = shared(home, port, start, token, log);
     layered(routes(state.clone()), state)
 }
@@ -708,7 +751,7 @@ pub fn app(home: PathBuf, port: u16, start: Option<String>, token: String, log: 
 fn app_with(
     home: PathBuf,
     port: u16,
-    start: Option<String>,
+    start: Option<ProjectKey>,
     token: String,
     log: Log,
     extra: Router,

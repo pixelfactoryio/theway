@@ -2,6 +2,7 @@
 
 use crate::dashboard::find_prompt::PromptHead;
 use crate::dashboard::view::workflow_view;
+use crate::ids::PromptName;
 use crate::yaml_text::PARSES;
 
 #[test]
@@ -10,7 +11,7 @@ fn a_workflow_view_parses_its_text_once() {
     let prompts: Vec<PromptHead> = ["a", "b", "c"]
         .into_iter()
         .map(|name| PromptHead {
-            name: name.to_string(),
+            name: PromptName::of(name),
             project: None,
             description: None,
             model: None,

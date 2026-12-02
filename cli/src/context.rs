@@ -2,7 +2,7 @@
 
 use crate::config::load_config_result;
 use crate::error::CliError;
-use crate::ids::check_change_id;
+use crate::ids::parse_change_id;
 use crate::io::{Env, shown};
 use crate::output::{print, warn_loud, warning};
 use crate::project::{project_dir, project_key};
@@ -20,9 +20,7 @@ pub fn cmd_context(
 ) -> Result<(), CliError> {
     let key = project_key(env, over, &mut warning)?;
     check_phase(phase)?;
-    if let Some(id) = change_id {
-        check_change_id(id)?;
-    }
+    let change_id = change_id.map(parse_change_id).transpose()?;
 
     let home = &env.home;
     let loaded = load_config_result(home, &key, &mut warn_loud)?;
@@ -30,13 +28,13 @@ pub fn cmd_context(
     let text = |s: String| Value::Str(s);
     let mut doc = vec![
         (text("home".into()), text(shown(home))),
-        (text("project".into()), text(key.clone())),
+        (text("project".into()), text(key.to_string())),
         (text("project_dir".into()), text(shown(&dir))),
     ];
-    if let Some(id) = change_id {
+    if let Some(id) = &change_id {
         doc.push((
             text("change_dir".into()),
-            text(shown(&dir.join("changes").join(id))),
+            text(shown(&dir.join("changes").join(id.as_str()))),
         ));
     }
     let (paths, warnings) = select_standards(&loaded, phase);

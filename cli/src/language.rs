@@ -7,13 +7,13 @@ use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
 use crate::change_text::non_empty;
-use crate::ids::{change_id_reason, is_name};
+use crate::ids::{ChangeId, Kind, ProjectKey, PromptName, StepFileName, WorkflowName};
 use crate::io::{Overlay, read_text_in, shown};
 use crate::language_schema::{
     InputKind, MODELS, Matrix, ON_FAIL_KEYS, REF, RunsOn, STEP_KEYS, VERSION, WORKFLOW_KEYS,
     is_default_workflow, is_param, matrix_of, prompt_ref, prompt_uses, runs_on_value, step_runs_on,
 };
-use crate::step_files::{Kind, dirs_of, file_of, names_in, searched};
+use crate::step_files::{dirs_of, file_of, names_in, searched};
 use crate::text::{escaped, split_header};
 use crate::yaml_text::{Value, key_text, parse_yaml, scalar_text};
 
@@ -181,7 +181,7 @@ fn declarations(
         if workflow
             && decl.kind == InputKind::Change
             && let Some(def) = &decl.input.default
-            && let Err(reason) = change_id_reason(def)
+            && let Err(reason) = ChangeId::parse(def)
         {
             errors.push(format!("{place}: default {reason}"));
         }
@@ -264,7 +264,7 @@ pub fn parse_prompt_file(raw: &str) -> PromptFile {
 #[derive(Debug)]
 struct Prompt {
     uses: String,
-    name: String,
+    name: PromptName,
     file: PathBuf,
     header: PromptHeader,
     body: String,
@@ -274,7 +274,7 @@ struct Prompt {
 struct Ctx<'a> {
     home: &'a Path,
     /// The project, or `None` for the global context (the global folders only).
-    key: Option<&'a str>,
+    key: Option<&'a ProjectKey>,
     overlay: Option<&'a Overlay>,
     rel: String,
     inputs: IndexMap<String, Decl>,
@@ -303,7 +303,12 @@ fn prompt_of(
         return None;
     };
     let uses = prompt_uses(&name);
-    let Some(file) = file_of(ctx.home, ctx.key, Kind::Prompts, &name, ctx.overlay) else {
+    let Some(file) = file_of(
+        ctx.home,
+        ctx.key,
+        &StepFileName::Prompt(name.clone()),
+        ctx.overlay,
+    ) else {
         out.push(format!(
             "{}: {place}: {uses} not found in {}",
             ctx.rel,
@@ -777,7 +782,7 @@ pub struct ResolvedStep {
 /// The document `theway workflow <name>` prints for a `theway.workflow/v1beta1` file.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ResolvedWorkflow {
-    pub name: String,
+    pub name: WorkflowName,
     /// Always `theway.workflow/v1beta1`.
     pub version: &'static str,
     pub description: String,
@@ -793,7 +798,7 @@ pub struct ResolvedWorkflow {
 /// written.
 #[derive(Serialize)]
 pub struct CompactWorkflow<'a> {
-    name: &'a str,
+    name: &'a WorkflowName,
     file: &'a str,
     resolved: bool,
     runs_on: RunsOn,
@@ -879,17 +884,14 @@ impl ResolvedWorkflow {
 /// the `--input` values; empty means none given. The `None` key reads the home's global folders only.
 pub fn resolve_workflow_file(
     home: &Path,
-    key: Option<&str>,
-    name: &str,
+    key: Option<&ProjectKey>,
+    name: &WorkflowName,
     inputs: &IndexMap<String, String>,
     overlay: Option<&Overlay>,
 ) -> Result<ResolvedWorkflow, WorkflowError> {
     let rel = format!("workflows/{name}.yaml");
     let line = |text: String| WorkflowError::Lines(vec![text]);
-    if !is_name(name) {
-        return Err(line(format!("{rel}: invalid workflow name")));
-    }
-    let Some(file) = file_of(home, key, Kind::Workflows, name, overlay) else {
+    let Some(file) = file_of(home, key, &StepFileName::Workflow(name.clone()), overlay) else {
         return Err(line(format!(
             "{rel}: not found in {}",
             searched(home, key, Kind::Workflows)
@@ -1001,7 +1003,7 @@ pub fn resolve_workflow_file(
             Some(decl) => {
                 if decl.kind == InputKind::Change
                     && !missing(n, decl)
-                    && let Err(reason) = change_id_reason(v)
+                    && let Err(reason) = ChangeId::parse(v)
                 {
                     errors.push(format!("--input {n}: {reason}"));
                 }
@@ -1115,7 +1117,7 @@ pub fn resolve_workflow_file(
         })
         .collect();
     Ok(ResolvedWorkflow {
-        name: name.to_string(),
+        name: name.clone(),
         version: VERSION,
         description: description.map(scalar_text).unwrap_or_default(),
         file: shown(&file),
@@ -1136,7 +1138,7 @@ pub enum Scope {
 
 /// The home-relative path of a workflow file of the project `key`'s context: `workflows/<name>.yaml` for a global
 /// row (whatever the key, `None` included), or `projects/<key>/workflows/<name>.yaml`.
-pub fn marked_path(key: Option<&str>, name: &str, scope: Scope) -> String {
+pub fn marked_path(key: Option<&ProjectKey>, name: &WorkflowName, scope: Scope) -> String {
     match (scope, key) {
         (Scope::Project, Some(k)) => format!("projects/{k}/workflows/{name}.yaml"),
         _ => format!("workflows/{name}.yaml"),
@@ -1145,7 +1147,7 @@ pub fn marked_path(key: Option<&str>, name: &str, scope: Scope) -> String {
 
 /// A named file of a scope.
 pub struct Scoped {
-    pub name: String,
+    pub name: StepFileName,
     pub scope: Scope,
     pub path: PathBuf,
 }
@@ -1154,7 +1156,7 @@ pub struct Scoped {
 /// `None` key lists the home's global folder only, every row with scope `Global`.
 fn scoped_names(
     home: &Path,
-    key: Option<&str>,
+    key: Option<&ProjectKey>,
     kind: Kind,
     overlay: Option<&Overlay>,
     mut rejected: Option<&mut dyn FnMut(&Path)>,
@@ -1200,7 +1202,11 @@ fn scoped_names(
 
 /// The workflow files `list_workflow_files` lists, without reading them: each one's name, scope and path. A `.yaml`
 /// file whose stem is not a valid name is left out.
-pub fn workflow_names(home: &Path, key: Option<&str>, overlay: Option<&Overlay>) -> Vec<Scoped> {
+pub fn workflow_names(
+    home: &Path,
+    key: Option<&ProjectKey>,
+    overlay: Option<&Overlay>,
+) -> Vec<Scoped> {
     scoped_names(home, key, Kind::Workflows, overlay, None)
 }
 
@@ -1209,7 +1215,7 @@ pub fn workflow_names(home: &Path, key: Option<&str>, overlay: Option<&Overlay>)
 /// resolved document (`None` when it does not resolve).
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorkflowFileItem {
-    pub name: String,
+    pub name: WorkflowName,
     pub scope: Scope,
     pub description: Option<String>,
     pub default: bool,
@@ -1222,7 +1228,7 @@ pub struct WorkflowFileItem {
 /// One prompt file of a project, as `list_prompt_files` lists it; `error` is its first header rule error.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PromptFileItem {
-    pub name: String,
+    pub name: PromptName,
     pub scope: Scope,
     pub description: Option<String>,
     pub step: bool,
@@ -1236,7 +1242,7 @@ pub struct PromptFileItem {
 /// with the global folders only.
 pub fn list_workflow_files(
     home: &Path,
-    key: Option<&str>,
+    key: Option<&ProjectKey>,
     warn: &mut dyn FnMut(&str, &str),
     overlay: Option<&Overlay>,
 ) -> Vec<WorkflowFileItem> {
@@ -1247,7 +1253,8 @@ pub fn list_workflow_files(
     let found = scoped_names(home, key, Kind::Workflows, overlay, Some(&mut rejected));
     found
         .into_iter()
-        .map(|Scoped { name, scope, path }| {
+        .filter_map(|s| Some((s.name.workflow()?.clone(), s.scope, s.path)))
+        .map(|(name, scope, path)| {
             let root = read_text_in(&path, overlay)
                 .ok()
                 .and_then(|t| parse_yaml(&t).ok());
@@ -1284,12 +1291,13 @@ pub fn list_workflow_files(
 /// header that passes the header rules, and `error`: the first header rule error.
 pub fn list_prompt_files(
     home: &Path,
-    key: Option<&str>,
+    key: Option<&ProjectKey>,
     overlay: Option<&Overlay>,
 ) -> Vec<PromptFileItem> {
     scoped_names(home, key, Kind::Prompts, overlay, None)
         .into_iter()
-        .map(|Scoped { name, scope, path }| {
+        .filter_map(|s| Some((s.name.prompt()?.clone(), s.scope, s.path)))
+        .map(|(name, scope, path)| {
             let parsed = read_text_in(&path, overlay)
                 .ok()
                 .map(|t| parse_prompt_file(&t));
