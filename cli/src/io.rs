@@ -276,6 +276,13 @@ fn write_then_rename(
     data: &[u8],
     mode: Option<u32>,
 ) -> Result<(), PathError> {
+    write_temp(tmp, data, mode)?;
+    fs::rename(tmp, target).map_err(|e| PathError::new(target, e))
+}
+
+/// Writes `data` to the temp file `tmp` and flushes it to disk; with `mode`, the file gets that mode (on Unix). The
+/// caller renames it into place, and removes it when anything fails.
+pub fn write_temp(tmp: &Path, data: &[u8], mode: Option<u32>) -> Result<(), PathError> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
     #[cfg(unix)]
@@ -294,15 +301,21 @@ fn write_then_rename(
         file.set_permissions(fs::Permissions::from_mode(m))
             .map_err(|e| PathError::new(tmp, e))?;
     }
-    file.sync_all().map_err(|e| PathError::new(tmp, e))?;
-    drop(file);
-    fs::rename(tmp, target).map_err(|e| PathError::new(target, e))
+    file.sync_all().map_err(|e| PathError::new(tmp, e))
 }
 
 /// Flushes the folder's entries to disk, ignoring any error: the caller's write has already succeeded.
-fn sync_dir(dir: &Path) {
+pub fn sync_dir(dir: &Path) {
     if let Ok(f) = fs::File::open(dir) {
         let _ = f.sync_all();
+    }
+}
+
+/// Removes the file at `path`; nothing there is not an error, a folder is.
+pub fn remove_file_force(path: &Path) -> Result<(), PathError> {
+    match fs::remove_file(path) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(PathError::new(path, e)),
+        _ => Ok(()),
     }
 }
 

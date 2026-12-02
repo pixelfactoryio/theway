@@ -17,8 +17,8 @@ fn home() -> (TempDir, PathBuf) {
         .prefix("theway-store-")
         .tempdir()
         .expect("temp dir");
-    let path = fs::canonicalize(dir.path()).expect("canonical");
-    (dir, crate::project::without_verbatim(path))
+    let path = dunce::canonicalize(dir.path()).expect("canonical");
+    (dir, path)
 }
 
 fn changes(h: &Path, key: &str) -> PathBuf {
