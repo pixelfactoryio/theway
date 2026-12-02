@@ -153,3 +153,33 @@ fn a_file_keeps_its_20_newest_versions_listed_newest_first_with_their_line_count
     assert_eq!(line_counts(&text(20), &text(21)), (1, 0));
     assert_eq!(line_counts("", &text(2)), (3, 0));
 }
+
+#[tokio::test]
+async fn a_body_past_the_collect_limit_gets_413_one_that_cannot_be_read_400() {
+    use crate::dashboard::server::over_limit;
+    use axum::body::{Body, to_bytes};
+    let limited = to_bytes(Body::from(vec![0u8; 3]), 2).await.unwrap_err();
+    assert!(over_limit(&limited));
+    let home = tempfile::tempdir().unwrap();
+    let (log, _) = sink();
+    let addr = serve(app(
+        home.path().to_path_buf(),
+        4870,
+        None,
+        TOKEN.to_string(),
+        log,
+        Router::new(),
+    ))
+    .await;
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    let request = format!(
+        "POST /api/changes/check HTTP/1.1\r\nHost: 127.0.0.1:4870\r\nOrigin: http://127.0.0.1:4870\r\n\
+         X-Theway-Token: {TOKEN}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n"
+    );
+    stream.write_all(request.as_bytes()).await.unwrap();
+    let mut raw = Vec::new();
+    stream.read_to_end(&mut raw).await.unwrap();
+    let text = String::from_utf8_lossy(&raw);
+    assert!(text.starts_with("HTTP/1.1 400 "), "{text}");
+    assert!(text.ends_with(r#"{"error":"invalid body"}"#), "{text}");
+}

@@ -2,15 +2,17 @@
 //! each file's route, the check of a draft and a workflow's edit. A global file is read with the global folders only;
 //! a project's file as that project resolves it.
 
+use axum::http::StatusCode;
 use indexmap::IndexMap;
 use serde::Serialize;
 use serde_json::{Map, Value as Json, json};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
-use std::path::PathBuf;
+use std::fs;
+use std::path::{Path, PathBuf};
 
 use crate::ids::is_name;
-use crate::io::{Overlay, is_file, read_bytes};
+use crate::io::{Overlay, PathError, is_file, read_bytes};
 use crate::language::{
     Scope, WorkflowFileItem, list_prompt_files, list_workflow_files, marked_path,
     parse_prompt_file, resolve_workflow_file,
@@ -29,7 +31,8 @@ use super::context::{Answer, Ctx, known_project, unknown_project};
 use super::draw::FILE_PREFIX;
 use super::edit::apply_workflow_edit;
 use super::find_prompt::{PromptHead, PromptInputRow};
-use super::view::{WorkflowEdit, workflow_view};
+use super::requests::WorkflowEdit;
+use super::view::workflow_view;
 
 /// The order of a use: as a step, as an on-fail, as a value.
 const AS_ORDER: [&str; 3] = ["step", "on-fail", "value"];
@@ -475,9 +478,17 @@ pub fn refused(ctx: &Ctx, project: Option<&str>, name: &str) -> Option<Answer> {
         return Some(unknown_project());
     }
     if !is_name(name) {
-        return Some(Answer::error(404, "unknown file"));
+        return Some(Answer::error(StatusCode::NOT_FOUND, "unknown file"));
     }
     None
+}
+
+/// The 500 answer to a file that cannot be read, its error kept for the error log.
+pub fn cannot_read(path: &Path, e: std::io::Error) -> Answer {
+    Answer::failed(
+        "cannot be read",
+        format!("cannot be read: {}", PathError::new(path, e)),
+    )
 }
 
 /// The bytes of the file `name` of `kind` in the global folder (`None`) or in the project's own folder.
@@ -492,9 +503,9 @@ fn read_listed(
     }
     let path = abs_path(ctx, kind, project, name);
     if !is_file(&path) {
-        return Err(Answer::error(404, "unknown file"));
+        return Err(Answer::error(StatusCode::NOT_FOUND, "unknown file"));
     }
-    read_bytes(&path).ok_or_else(|| Answer::error(500, "cannot be read"))
+    fs::read(&path).map_err(|e| cannot_read(&path, e))
 }
 
 /// A check line with the line of the file it names.

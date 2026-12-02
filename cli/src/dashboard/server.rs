@@ -3,19 +3,17 @@
 //! save route of a change's files, and the read and write routes of the sidebar's settings.
 
 use axum::Router;
-use axum::body::{Body, Bytes, HttpBody};
+use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, Path, Request, State};
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE, HOST, HeaderName, HeaderValue};
+use axum::http::header::{CACHE_CONTROL, CONNECTION, CONTENT_TYPE, HOST, HeaderName, HeaderValue};
 use axum::http::{Method, StatusCode};
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use serde_json::{Value as Json, json};
 use sha2::{Digest, Sha256};
-use std::future::poll_fn;
 use std::path::PathBuf;
-use std::pin::Pin;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -30,10 +28,13 @@ use super::files::{
 };
 use super::new_file_text::empty_text;
 use super::projects::projects;
-use super::view::workflow_edit_of;
+use super::requests::{
+    ChangeFileBody, CheckBody, EditBody, FileAt, NewFileBody, RestoreBody, SaveBody, Settings,
+    TextBody, decode, invalid,
+};
 use super::write::{
-    list_versions, read_settings, read_version, restore_version, settings_of, write_change_file,
-    write_file, write_settings,
+    list_versions, read_settings, read_version, restore_version, write_change_file, write_file,
+    write_settings,
 };
 
 /// Receives one line for each request answered with a status of 400 or more.
@@ -43,6 +44,11 @@ const JSON_TYPE: &str = "application/json; charset=utf-8";
 
 /// The largest body a write route takes, in bytes.
 pub const MAX_BODY: usize = 1_048_576;
+
+/// The most of a body the server reads. A body over `MAX_BODY` is read on up to this cap before the 413 is sent:
+/// hyper reads an unread body once and then stops reading, so a fetch client still sending would get a connection
+/// reset instead of the answer. Past the cap the 413 is sent and the connection closed.
+const DRAIN_CAP: usize = 2 * MAX_BODY;
 
 const APP_JS: &str = include_str!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -65,15 +71,19 @@ const INTER: &[u8] = include_bytes!(concat!(
 #[derive(Debug)]
 pub struct HandlerError(pub String);
 
-/// The message of a `HandlerError`, carried on its response for the error log.
+/// The cause of an answer of 500 or more, carried on its response for the error log.
 #[derive(Clone, Debug)]
 struct HandlerMessage(String);
 
 impl IntoResponse for HandlerError {
     fn into_response(self) -> Response {
-        let mut res = json_response(500, &json!({ "error": self.0 }));
-        res.extensions_mut().insert(HandlerMessage(self.0));
-        res
+        failed(
+            json_response(
+                StatusCode::INTERNAL_SERVER_ERROR,
+                &json!({ "error": self.0 }),
+            ),
+            self.0,
+        )
     }
 }
 
@@ -105,8 +115,7 @@ pub fn random_hex(n: usize) -> Result<String, String> {
     Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
 }
 
-fn json_response(status: u16, body: &Json) -> Response {
-    let status = StatusCode::from_u16(status).unwrap_or(StatusCode::INTERNAL_SERVER_ERROR);
+fn json_response(status: StatusCode, body: &Json) -> Response {
     (
         status,
         [(CONTENT_TYPE, JSON_TYPE)],
@@ -115,20 +124,43 @@ fn json_response(status: u16, body: &Json) -> Response {
         .into_response()
 }
 
+/// `res` carrying `cause` for the error log.
+fn failed(mut res: Response, cause: String) -> Response {
+    res.extensions_mut().insert(HandlerMessage(cause));
+    res
+}
+
+/// The response of an answer; one of 500 or more carries its cause (its error message when it names none).
 fn reply(a: Answer) -> Response {
-    json_response(a.status, &a.body)
+    let res = json_response(a.status, &a.body);
+    if !a.status.is_server_error() {
+        return res;
+    }
+    let cause = a.cause.unwrap_or_else(|| {
+        a.body["error"]
+            .as_str()
+            .map_or_else(|| a.body.to_string(), str::to_string)
+    });
+    failed(res, cause)
 }
 
 fn ok(body: Json) -> Response {
-    json_response(200, &body)
+    json_response(StatusCode::OK, &body)
 }
 
 fn not_found() -> Response {
-    json_response(404, &json!({ "error": "not found" }))
+    json_response(StatusCode::NOT_FOUND, &json!({ "error": "not found" }))
 }
 
-fn invalid() -> Response {
-    json_response(400, &json!({ "error": "invalid body" }))
+/// The 413 answer, closing the connection: the rest of the body is not read.
+fn too_large() -> Response {
+    let mut res = json_response(
+        StatusCode::PAYLOAD_TOO_LARGE,
+        &json!({ "error": "body too large" }),
+    );
+    res.headers_mut()
+        .insert(CONNECTION, HeaderValue::from_static("close"));
+    res
 }
 
 /// A path's parameters; `None` for a parameter that cannot be decoded, which gets 404.
@@ -136,23 +168,9 @@ fn params<T>(p: Result<Path<T>, PathRejection>) -> Option<T> {
     p.ok().map(|Path(t)| t)
 }
 
-/// A request body as JSON, `None` when it is not JSON.
-fn body_json(body: &Bytes) -> Option<Json> {
-    serde_json::from_slice(body).ok()
-}
-
-/// The string fields of a JSON object body, in the order of `spec` (`(key, nullable)`): a string, or null when
-/// nullable; `None` when the body is not an object or a field is missing or of another type.
-fn fields(body: Option<&Json>, spec: &[(&str, bool)]) -> Option<Vec<Option<String>>> {
-    let o = body?.as_object()?;
-    spec.iter()
-        .map(|(key, nullable)| match o.get(*key)? {
-            Json::String(s) => Some(Some(s.clone())),
-            Json::Null if *nullable => Some(None),
-            _ => None,
-        })
-        .collect()
-}
+/// A write's body, collected by `body_limit`.
+#[derive(Clone, Debug)]
+struct Collected(Bytes);
 
 fn escape_attr(v: &str) -> String {
     v.replace('&', "&amp;")
@@ -265,7 +283,7 @@ async fn secure_headers(mut req: Request, next: Next) -> Response {
 async fn host_guard(State(s): S, req: Request, next: Next) -> Response {
     let host = header(&req, HOST).unwrap_or("").to_lowercase();
     if !loopback(s.port).contains(&host) {
-        return json_response(403, &json!({ "error": "forbidden host" }));
+        return json_response(StatusCode::FORBIDDEN, &json!({ "error": "forbidden host" }));
     }
     next.run(req).await
 }
@@ -298,7 +316,7 @@ async fn write_guard(State(s): S, req: Request, next: Next) -> Response {
         .iter()
         .any(|h| origin == format!("http://{h}"));
     if !own_origin || !given.is_some_and(|g| same_secret(g, &s.token)) {
-        return json_response(403, &json!({ "error": "forbidden" }));
+        return json_response(StatusCode::FORBIDDEN, &json!({ "error": "forbidden" }));
     }
     let media = header(&req, CONTENT_TYPE)
         .unwrap_or("")
@@ -308,39 +326,35 @@ async fn write_guard(State(s): S, req: Request, next: Next) -> Response {
         .trim()
         .to_lowercase();
     if media != "application/json" {
-        return json_response(415, &json!({ "error": "unsupported media type" }));
+        return json_response(
+            StatusCode::UNSUPPORTED_MEDIA_TYPE,
+            &json!({ "error": "unsupported media type" }),
+        );
     }
     next.run(req).await
 }
 
-/// Bodies over `MAX_BODY` get 413. Past the limit the body is read and dropped to its end, so the client always
-/// reads the answer.
+/// Whether collecting a body failed on its length limit, not on the body itself: the limit's error is not an
+/// `axum::Error`, the body's own errors are.
+pub(super) fn over_limit(e: &axum::Error) -> bool {
+    std::error::Error::source(e).is_none_or(|s| !s.is::<axum::Error>())
+}
+
+/// Collects the body of every request that is not a read, up to `DRAIN_CAP` bytes, for the handlers to read as
+/// `Collected`: a body over `MAX_BODY` gets 413, one that cannot be read 400.
 async fn body_limit(req: Request, next: Next) -> Response {
     if is_read(req.method()) {
         return next.run(req).await;
     }
-    let (parts, mut body) = req.into_parts();
-    let mut kept: Vec<u8> = Vec::new();
-    let mut over = false;
-    while let Some(frame) = poll_fn(|cx| Pin::new(&mut body).poll_frame(cx)).await {
-        let Ok(frame) = frame else {
-            return invalid();
-        };
-        if let Ok(data) = frame.into_data()
-            && !over
-        {
-            if kept.len() + data.len() > MAX_BODY {
-                over = true;
-                kept = Vec::new();
-            } else {
-                kept.extend_from_slice(&data);
-            }
-        }
-    }
-    if over {
-        return json_response(413, &json!({ "error": "body too large" }));
-    }
-    next.run(Request::from_parts(parts, Body::from(kept))).await
+    let (mut parts, body) = req.into_parts();
+    let bytes = match to_bytes(body, DRAIN_CAP).await {
+        Ok(b) if b.len() <= MAX_BODY => b,
+        Ok(_) => return too_large(),
+        Err(e) if over_limit(&e) => return too_large(),
+        Err(_) => return reply(invalid()),
+    };
+    parts.extensions.insert(Collected(bytes));
+    next.run(Request::from_parts(parts, Body::empty())).await
 }
 
 async fn index(State(s): S, Extension(Nonce(nonce)): Extension<Nonce>) -> Response {
@@ -394,7 +408,10 @@ async fn api_archive(
         .into_iter()
         .find(|e| e.reference == dir)
     else {
-        return Ok(reply(Answer::error(404, "unknown archive folder")));
+        return Ok(reply(Answer::error(
+            StatusCode::NOT_FOUND,
+            "unknown archive folder",
+        )));
     };
     Ok(ok(change_detail(
         &s.ctx,
@@ -422,83 +439,62 @@ async fn api_change(
         .unwrap_or_default()
         .contains(&id)
     {
-        return Ok(reply(Answer::error(404, "unknown change")));
+        return Ok(reply(Answer::error(
+            StatusCode::NOT_FOUND,
+            "unknown change",
+        )));
     }
     Ok(ok(change_detail(&s.ctx, &key, &id, None)?))
 }
 
-async fn api_check(State(s): S, body: Bytes) -> Response {
-    let b = body_json(&body);
-    let Some(f) = fields(
-        b.as_ref(),
-        &[
-            ("kind", false),
-            ("project", true),
-            ("name", false),
-            ("text", false),
-        ],
-    ) else {
-        return invalid();
+async fn api_check(State(s): S, Extension(body): Extension<Collected>) -> Response {
+    let b: CheckBody = match decode(&body.0) {
+        Ok(b) => b,
+        Err(a) => return reply(a),
     };
-    let kind = match f[0].as_deref() {
-        Some("workflows") => Kind::Workflows,
-        Some("prompts") => Kind::Prompts,
-        _ => return invalid(),
-    };
-    let (name, text) = (
-        f[2].clone().unwrap_or_default(),
-        f[3].clone().unwrap_or_default(),
-    );
-    reply(check_draft(&s.ctx, kind, f[1].as_deref(), &name, &text))
+    reply(check_draft(
+        &s.ctx,
+        b.kind,
+        b.project.as_deref(),
+        &b.name,
+        &b.text,
+    ))
 }
 
-async fn api_edit(State(s): S, body: Bytes) -> Response {
-    let b = body_json(&body);
-    let f = fields(
-        b.as_ref(),
-        &[("project", true), ("name", false), ("text", false)],
-    );
-    let edit = b
-        .as_ref()
-        .and_then(|b| b.as_object())
-        .and_then(|o| o.get("edit"))
-        .and_then(workflow_edit_of);
-    let (Some(f), Some(edit)) = (f, edit) else {
-        return invalid();
+async fn api_edit(State(s): S, Extension(body): Extension<Collected>) -> Response {
+    let b = match decode::<EditBody>(&body.0).and_then(EditBody::checked) {
+        Ok(b) => b,
+        Err(a) => return reply(a),
     };
-    let (name, text) = (
-        f[1].clone().unwrap_or_default(),
-        f[2].clone().unwrap_or_default(),
-    );
-    reply(edit_workflow(&s.ctx, f[0].as_deref(), &name, &text, &edit))
+    reply(edit_workflow(
+        &s.ctx,
+        b.project.as_deref(),
+        &b.name,
+        &b.text,
+        &b.edit,
+    ))
 }
 
-async fn api_new_file_text(body: Bytes) -> Response {
-    let b = body_json(&body);
-    let Some(f) = fields(b.as_ref(), &[("kind", false), ("description", false)]) else {
-        return invalid();
-    };
-    let kind = f[0].clone().unwrap_or_default();
-    if kind != "workflows" && kind != "prompts" {
-        return invalid();
+async fn api_new_file_text(Extension(body): Extension<Collected>) -> Response {
+    match decode::<NewFileBody>(&body.0) {
+        Ok(b) => ok(json!({ "text": empty_text(b.kind.folder(), &b.description) })),
+        Err(a) => reply(a),
     }
-    ok(json!({ "text": empty_text(&kind, &f[1].clone().unwrap_or_default()) }))
 }
 
-async fn api_change_check(body: Bytes) -> Response {
-    let b = body_json(&body);
-    let Some(f) = fields(b.as_ref(), &[("text", false)]) else {
-        return invalid();
+async fn api_change_check(Extension(body): Extension<Collected>) -> Response {
+    let b: TextBody = match decode(&body.0) {
+        Ok(b) => b,
+        Err(a) => return reply(a),
     };
-    let errors: Vec<Json> = change_text_errors(&f[0].clone().unwrap_or_default())
+    let errors: Vec<Json> = change_text_errors(&b.text)
         .into_iter()
         .map(|e| json!({ "text": e.text, "line": e.line }))
         .collect();
     ok(json!({ "errors": errors }))
 }
 
-/// The file a route names: its project (`None` for a global one) and its name.
-type At = (Option<String>, String);
+type FileParams = Result<Path<FileAt>, PathRejection>;
 
 /// The routes of one kind of file in one scope: the file, its `PUT`, its history, a version and its restore.
 fn file_routes(kind: Kind, global: bool) -> Router<Arc<Shared>> {
@@ -507,79 +503,65 @@ fn file_routes(kind: Kind, global: bool) -> Router<Arc<Shared>> {
     } else {
         format!("/api/{}/projects/{{key}}/{{name}}", kind.folder())
     };
-    // The project and name of a path's parameters: `[name]` or `[key, name]`, then a version id when the route has
-    // one.
-    let at = move |mut v: Vec<String>| -> (At, Option<String>) {
-        let id = if v.len() > if global { 1 } else { 2 } {
-            v.pop()
-        } else {
-            None
-        };
-        let name = v.pop().unwrap_or_default();
-        let project = if global { None } else { v.pop() };
-        ((project, name), id)
-    };
-    let read = move |State(s): S, p: Result<Path<Vec<String>>, PathRejection>| async move {
-        let Some(((project, name), _)) = params(p).map(at) else {
+    let read = move |State(s): S, p: FileParams| async move {
+        let Some(at) = params(p) else {
             return not_found();
         };
         reply(match kind {
-            Kind::Workflows => workflow_file(&s.ctx, project.as_deref(), &name),
-            Kind::Prompts => prompt_file(&s.ctx, project.as_deref(), &name),
+            Kind::Workflows => workflow_file(&s.ctx, at.key.as_deref(), &at.name),
+            Kind::Prompts => prompt_file(&s.ctx, at.key.as_deref(), &at.name),
         })
     };
-    let save = move |State(s): S, p: Result<Path<Vec<String>>, PathRejection>, body: Bytes| async move {
-        let Some(((project, name), _)) = params(p).map(at) else {
+    let save = move |State(s): S, p: FileParams, Extension(body): Extension<Collected>| async move {
+        let Some(at) = params(p) else {
             return not_found();
         };
-        let Some(f) = fields(
-            body_json(&body).as_ref(),
-            &[("text", false), ("base", true)],
-        ) else {
-            return invalid();
+        let b: SaveBody = match decode(&body.0) {
+            Ok(b) => b,
+            Err(a) => return reply(a),
         };
-        let text = f[0].clone().unwrap_or_default();
         reply(write_file(
             &s.ctx,
             kind,
-            project.as_deref(),
-            &name,
-            &text,
-            f[1].as_deref(),
+            at.key.as_deref(),
+            &at.name,
+            &b.text,
+            b.base.as_deref(),
         ))
     };
-    let history = move |State(s): S, p: Result<Path<Vec<String>>, PathRejection>| async move {
-        let Some(((project, name), _)) = params(p).map(at) else {
+    let history = move |State(s): S, p: FileParams| async move {
+        let Some(at) = params(p) else {
             return not_found();
         };
-        reply(list_versions(&s.ctx, kind, project.as_deref(), &name))
+        reply(list_versions(&s.ctx, kind, at.key.as_deref(), &at.name))
     };
-    let version = move |State(s): S, p: Result<Path<Vec<String>>, PathRejection>| async move {
-        let Some(((project, name), id)) = params(p).map(at) else {
+    let version = move |State(s): S, p: FileParams| async move {
+        let Some(at) = params(p) else {
             return not_found();
         };
         reply(read_version(
             &s.ctx,
             kind,
-            project.as_deref(),
-            &name,
-            &id.unwrap_or_default(),
+            at.key.as_deref(),
+            &at.name,
+            at.id.as_deref().unwrap_or_default(),
         ))
     };
-    let restore = move |State(s): S, p: Result<Path<Vec<String>>, PathRejection>, body: Bytes| async move {
-        let Some(((project, name), id)) = params(p).map(at) else {
+    let restore = move |State(s): S, p: FileParams, Extension(body): Extension<Collected>| async move {
+        let Some(at) = params(p) else {
             return not_found();
         };
-        let Some(f) = fields(body_json(&body).as_ref(), &[("base", true)]) else {
-            return invalid();
+        let b: RestoreBody = match decode(&body.0) {
+            Ok(b) => b,
+            Err(a) => return reply(a),
         };
         reply(restore_version(
             &s.ctx,
             kind,
-            project.as_deref(),
-            &name,
-            &id.unwrap_or_default(),
-            f[0].as_deref(),
+            at.key.as_deref(),
+            &at.name,
+            at.id.as_deref().unwrap_or_default(),
+            b.base.as_deref(),
         ))
     };
     Router::new()
@@ -592,32 +574,29 @@ fn file_routes(kind: Kind, global: bool) -> Router<Arc<Shared>> {
 async fn api_change_file(
     State(s): S,
     p: Result<Path<(String, String, String)>, PathRejection>,
-    body: Bytes,
+    Extension(body): Extension<Collected>,
 ) -> Response {
     let Some((key, id, name)) = params(p) else {
         return not_found();
     };
-    let Some(f) = fields(
-        body_json(&body).as_ref(),
-        &[("text", false), ("base", false)],
-    ) else {
-        return invalid();
+    let b: ChangeFileBody = match decode(&body.0) {
+        Ok(b) => b,
+        Err(a) => return reply(a),
     };
-    let (text, base) = (
-        f[0].clone().unwrap_or_default(),
-        f[1].clone().unwrap_or_default(),
-    );
-    reply(write_change_file(&s.ctx, &key, &id, &name, &text, &base))
+    reply(write_change_file(
+        &s.ctx, &key, &id, &name, &b.text, &b.base,
+    ))
 }
 
 async fn api_settings(State(s): S) -> Response {
-    ok(read_settings(&s.ctx))
+    ok(json!(read_settings(&s.ctx)))
 }
 
-async fn api_save_settings(State(s): S, body: Bytes) -> Response {
-    match body_json(&body).as_ref().and_then(settings_of) {
-        None => invalid(),
-        Some(settings) => reply(write_settings(&s.ctx, settings)),
+async fn api_save_settings(State(s): S, Extension(body): Extension<Collected>) -> Response {
+    match decode::<Settings>(&body.0).map(Settings::validate) {
+        Ok(Some(settings)) => reply(write_settings(&s.ctx, settings)),
+        Ok(None) => reply(invalid()),
+        Err(a) => reply(a),
     }
 }
 

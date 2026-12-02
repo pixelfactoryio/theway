@@ -4,10 +4,10 @@
 //! written. Every path is built from a listed project key, a listed change, a listed file name, a name matching the
 //! name rule and a version id matching its pattern, never taken from the request.
 
+use axum::http::StatusCode;
 use regex::Regex;
-use serde_json::{Map, Value as Json, json};
+use serde_json::{Value as Json, json};
 use similar::{Algorithm, ChangeTag, TextDiff};
-use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
@@ -20,7 +20,8 @@ use crate::store::{ChangeRef, ChangeStore, WriteResult};
 use crate::text::escaped;
 
 use super::context::{Answer, Ctx, known_project, unknown_project};
-use super::files::{abs_path, refused};
+use super::files::{abs_path, cannot_read, refused};
+use super::requests::{Settings, decode};
 
 /// How many versions a file keeps: the newest.
 const KEPT: usize = 20;
@@ -33,7 +34,16 @@ static VERSION_ID: LazyLock<Regex> = LazyLock::new(|| {
 
 /// The answer to a write that failed with `e`.
 fn cannot_write(e: &dyn std::fmt::Display) -> Answer {
-    Answer::error(500, &format!("cannot write: {e}"))
+    let message = format!("cannot write: {e}");
+    Answer::failed(&message, message.clone())
+}
+
+/// The 409 answer to a write whose base is not the file's current `version`.
+fn conflict(error: &str, version: Option<&str>) -> Answer {
+    Answer::with(
+        StatusCode::CONFLICT,
+        json!({ "error": error, "version": version }),
+    )
 }
 
 /// The folder of a file's versions: `<home>/history/global/<kind>/<name>` or
@@ -135,23 +145,20 @@ fn write_checked(
     base: Option<&str>,
 ) -> Answer {
     let path = abs_path(ctx, kind, project, name);
-    let exists = is_file(&path);
-    let current = if exists { read_bytes(&path) } else { None };
-    if exists && current.is_none() {
-        return Answer::error(500, "cannot be read");
-    }
+    let current = if is_file(&path) {
+        match fs::read(&path) {
+            Ok(b) => Some(b),
+            Err(e) => return cannot_read(&path, e),
+        }
+    } else {
+        None
+    };
     let version = current.as_deref().map(sha256);
     if base.is_none() && version.is_some() {
-        return Answer {
-            status: 409,
-            body: json!({ "error": "file exists", "version": version }),
-        };
+        return conflict("file exists", version.as_deref());
     }
     if version.as_deref() != base {
-        return Answer {
-            status: 409,
-            body: json!({ "error": "changed on disk", "version": version }),
-        };
+        return conflict("changed on disk", version.as_deref());
     }
     let bytes = text.as_bytes();
     if let (Some(v), Some(c)) = (&version, &current)
@@ -240,11 +247,12 @@ fn version_text(
     }
     let dir = history_dir(ctx, kind, project, name);
     if !VERSION_ID.is_match(id) || !version_ids(&dir).iter().any(|v| v == id) {
-        return Err(Answer::error(404, "unknown version"));
+        return Err(Answer::error(StatusCode::NOT_FOUND, "unknown version"));
     }
-    read_bytes(&dir.join(id))
+    let path = dir.join(id);
+    fs::read(&path)
         .map(|b| String::from_utf8_lossy(&b).into_owned())
-        .ok_or_else(|| Answer::error(500, "cannot be read"))
+        .map_err(|e| cannot_read(&path, e))
 }
 
 /// `GET /api/<kind>/<file>/history/:id`.
@@ -292,18 +300,18 @@ pub fn write_change_file(
         .iter()
         .any(|a| a == id)
     {
-        return Answer::error(404, "unknown change");
+        return Answer::error(StatusCode::NOT_FOUND, "unknown change");
     }
     let change = ChangeRef::Active(id.to_string());
     if !store.file_names(key, &change).iter().any(|n| n == name) {
-        return Answer::error(404, "unknown file");
+        return Answer::error(StatusCode::NOT_FOUND, "unknown file");
     }
     match store.write_file(key, id, name, text.as_bytes(), base) {
-        Ok(WriteResult::Conflict(None)) => Answer::error(500, "cannot be read"),
-        Ok(WriteResult::Conflict(Some(v))) => Answer {
-            status: 409,
-            body: json!({ "error": "changed on disk", "version": v }),
-        },
+        Ok(WriteResult::Conflict(None)) => Answer::failed(
+            "cannot be read",
+            format!("cannot be read: {name} of the change {id} of {key}"),
+        ),
+        Ok(WriteResult::Conflict(Some(v))) => conflict("changed on disk", Some(&v)),
         Ok(WriteResult::Written(v) | WriteResult::Unchanged(v)) => {
             Answer::ok(json!({ "version": v }))
         }
@@ -312,96 +320,13 @@ pub fn write_change_file(
 }
 
 /// The settings of a home with no `dashboard.json`.
-fn empty_settings() -> Json {
-    json!({ "pinned": [], "groups": [], "recent": [], "dismissed": [] })
-}
-
-/// An entry of `pinned` and `recent`: `project:<key>` or `group:<id>`; the id's 1 to 80 characters are checked by
-/// `sidebar_id`.
-static SIDEBAR_ID: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(?:project:[^\n\r\x{2028}\x{2029}]+|group:([^\n\r\x{2028}\x{2029}]+))$")
-        .expect("SIDEBAR_ID")
-});
-
-/// Whether `s` is an entry of `pinned` and `recent`, as `DashboardSettingsSchema` has it: a group id of 1 to 80 UTF-16
-/// code units.
-fn sidebar_id(s: &str) -> bool {
-    SIDEBAR_ID
-        .captures(s)
-        .is_some_and(|c| c.get(1).is_none_or(|id| js_len(id.as_str()) <= 80))
-}
-
-/// A text's length in UTF-16 code units.
-fn js_len(s: &str) -> usize {
-    s.encode_utf16().count()
-}
-
-/// `v` when it is an object with exactly the keys `keys`.
-fn exactly<'a>(v: &'a Json, keys: &[&str]) -> Option<&'a Map<String, Json>> {
-    let o = v.as_object()?;
-    (o.len() == keys.len() && keys.iter().all(|k| o.contains_key(*k))).then_some(o)
-}
-
-/// `v` when it is an array of at most `max` strings, each passing `ok`, none twice when `distinct`; else `None`.
-fn strings(
-    v: Option<&Json>,
-    max: usize,
-    ok: impl Fn(&str) -> bool,
-    distinct: bool,
-) -> Option<Vec<String>> {
-    let items = v?.as_array()?;
-    if items.len() > max {
-        return None;
+fn empty_settings() -> Settings {
+    Settings {
+        pinned: Vec::new(),
+        groups: Vec::new(),
+        recent: Vec::new(),
+        dismissed: Vec::new(),
     }
-    let out: Vec<String> = items
-        .iter()
-        .map(|s| s.as_str().filter(|s| ok(s)).map(str::to_string))
-        .collect::<Option<_>>()?;
-    if distinct && out.iter().collect::<HashSet<_>>().len() != out.len() {
-        return None;
-    }
-    Some(out)
-}
-
-/// The settings `body` holds, its group names trimmed, or `None` when it breaks a rule of `DashboardSettingsSchema`:
-/// no other field; `recent` 10 entries at most, `pinned` 50, `groups` 50, `dismissed` 200; ids of 1 to 80
-/// characters, names of 1 to 80 once trimmed; no id twice; a project key in one group at most.
-pub fn settings_of(body: &Json) -> Option<Json> {
-    let o = exactly(body, &["pinned", "groups", "recent", "dismissed"])?;
-    let entry = sidebar_id;
-    let pinned = strings(o.get("pinned"), 50, entry, true)?;
-    let recent = strings(o.get("recent"), 10, entry, true)?;
-    let dismissed = strings(o.get("dismissed"), 200, |_| true, false)?;
-    let raw = o.get("groups")?.as_array()?;
-    if raw.len() > 50 {
-        return None;
-    }
-    let mut groups = Vec::new();
-    let mut ids = HashSet::new();
-    let mut keys = HashSet::new();
-    for g in raw {
-        let g = exactly(g, &["id", "name", "projects"])?;
-        let id = g.get("id")?.as_str()?;
-        let name = g.get("name")?.as_str()?;
-        let projects = strings(g.get("projects"), usize::MAX, |s| !s.is_empty(), false)?;
-        if !(1..=80).contains(&js_len(id)) {
-            return None;
-        }
-        let trimmed = name.trim_matches(|c: char| c.is_whitespace() || c == '\u{feff}');
-        if !(1..=80).contains(&js_len(trimmed)) {
-            return None;
-        }
-        if !ids.insert(id.to_string()) {
-            return None;
-        }
-        for k in &projects {
-            if !keys.insert(k.clone()) {
-                return None;
-            }
-        }
-        groups.push(json!({ "id": id, "name": trimmed, "projects": projects }));
-    }
-    Some(json!({ "pinned": pinned, "groups": groups, "recent": recent, "dismissed": dismissed }))
 }
 
 /// `<home>/dashboard.json`, the sidebar's settings.
@@ -411,14 +336,14 @@ fn settings_path(ctx: &Ctx) -> PathBuf {
 
 /// `GET /api/dashboard`: the settings of `<home>/dashboard.json`; the empty settings when it is missing, and with a
 /// `theway: warning:` line on stderr when it cannot be read, is not JSON or breaks a rule.
-pub fn read_settings(ctx: &Ctx) -> Json {
+pub fn read_settings(ctx: &Ctx) -> Settings {
     let path = settings_path(ctx);
     if !is_file(&path) {
         return empty_settings();
     }
     let settings = read_bytes(&path)
-        .and_then(|b| serde_json::from_slice::<Json>(&b).ok())
-        .and_then(|v| settings_of(&v));
+        .and_then(|b| decode::<Settings>(&b).ok())
+        .and_then(Settings::validate);
     if let Some(s) = settings {
         return s;
     }
@@ -430,7 +355,7 @@ pub fn read_settings(ctx: &Ctx) -> Json {
 }
 
 /// `PUT /api/dashboard`: writes `settings` whole to `<home>/dashboard.json` and answers them; no version is kept.
-pub fn write_settings(ctx: &Ctx, settings: Json) -> Answer {
+pub fn write_settings(ctx: &Ctx, settings: Settings) -> Answer {
     let written = fs::create_dir_all(&ctx.home)
         .map_err(|e| PathError::new(&ctx.home, e))
         .and_then(|()| {
@@ -441,7 +366,7 @@ pub fn write_settings(ctx: &Ctx, settings: Json) -> Answer {
             write_atomic(&settings_path(ctx), text.as_bytes(), None)
         });
     match written {
-        Ok(()) => Answer::ok(settings),
+        Ok(()) => Answer::ok(json!(settings)),
         Err(e) => cannot_write(&e),
     }
 }

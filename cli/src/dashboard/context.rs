@@ -1,5 +1,6 @@
 //! What every dashboard server module takes: the home and its store, and the answer a route gives.
 
+use axum::http::StatusCode;
 use serde_json::{Value as Json, json};
 use std::path::PathBuf;
 
@@ -19,23 +20,38 @@ impl Ctx {
     }
 }
 
-/// What a route answers: its status and JSON body.
+/// What a route answers: its status and JSON body, and for a status of 500 or more the cause the error log prints.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Answer {
-    pub status: u16,
+    pub status: StatusCode,
     pub body: Json,
+    pub cause: Option<String>,
 }
 
 impl Answer {
     pub fn ok(body: Json) -> Self {
-        Self { status: 200, body }
+        Self::with(StatusCode::OK, body)
+    }
+
+    /// An answer of `status` with `body`.
+    pub fn with(status: StatusCode, body: Json) -> Self {
+        Self {
+            status,
+            body,
+            cause: None,
+        }
     }
 
     /// An error answer: `{"error": <message>}`.
-    pub fn error(status: u16, message: &str) -> Self {
+    pub fn error(status: StatusCode, message: &str) -> Self {
+        Self::with(status, json!({ "error": message }))
+    }
+
+    /// A 500 answering `{"error": <message>}`, with `cause` for the error log.
+    pub fn failed(message: &str, cause: String) -> Self {
         Self {
-            status,
-            body: json!({ "error": message }),
+            cause: Some(cause),
+            ..Self::error(StatusCode::INTERNAL_SERVER_ERROR, message)
         }
     }
 }
@@ -47,5 +63,5 @@ pub fn known_project(ctx: &Ctx, key: &str) -> bool {
 
 /// The answer to a route naming a project the store does not list.
 pub fn unknown_project() -> Answer {
-    Answer::error(404, "unknown project")
+    Answer::error(StatusCode::NOT_FOUND, "unknown project")
 }

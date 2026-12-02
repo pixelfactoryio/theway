@@ -13,7 +13,7 @@ use crate::dashboard::edit::{
     set_step_with, set_tries, set_workflow_key,
 };
 use crate::dashboard::find_prompt::{PromptHead, PromptInputRow};
-use crate::dashboard::view::{FieldValue, InputKey};
+use crate::dashboard::requests::{FieldValue, InputKey};
 use crate::dashboard::workflow::form::{step_form, workflow_form};
 use crate::yaml_text::{Doc, parse_yaml};
 
@@ -451,7 +451,7 @@ fn a_field_set_under_a_string_on_fail_makes_it_a_block_map_of_uses_followed_only
 #[test]
 fn tries_an_integer_from_1_to_10_keeps_its_node_null_removes_it() {
     assert_eq!(
-        value(&set_tries(SOURCE, 1, Some(5.0)))["steps"][1]["tries"],
+        value(&set_tries(SOURCE, 1, Some(5)))["steps"][1]["tries"],
         json!(5)
     );
     assert!(
@@ -459,7 +459,7 @@ fn tries_an_integer_from_1_to_10_keeps_its_node_null_removes_it() {
             .get("tries")
             .is_none()
     );
-    assert_eq!(set_tries(SOURCE, 1, Some(11.0)), SOURCE);
+    assert_eq!(set_tries(SOURCE, 1, Some(11)), SOURCE);
 }
 
 #[test]
@@ -498,14 +498,14 @@ fn tries_any_number_shows_as_written_a_value_of_another_kind_cannot_be_shown() {
 }
 
 #[test]
-fn tries_a_whole_number_from_1_to_10_replaces_an_out_of_range_one_others_write_nothing() {
+fn tries_from_1_to_10_replaces_an_out_of_range_one_others_write_nothing() {
     let over = "version: theway.workflow/v1beta1\nsteps:\n  - uses: prompts/plain.md\n    tries: 12 # many\n";
     assert_eq!(
-        set_tries(over, 0, Some(3.0)),
+        set_tries(over, 0, Some(3)),
         "version: theway.workflow/v1beta1\nsteps:\n  - uses: prompts/plain.md\n    tries: 3 # many\n"
     );
-    assert_eq!(set_tries(over, 0, Some(11.0)), over);
-    assert_eq!(set_tries(over, 0, Some(2.5)), over);
+    assert_eq!(set_tries(over, 0, Some(11)), over);
+    assert_eq!(set_tries(over, 0, Some(0)), over);
 }
 
 #[test]
@@ -736,7 +736,7 @@ fn a_boolean_or_a_number_set_on_a_key_with_no_value_is_written_after_a_space() {
         set_tries(
             "version: theway.workflow/v1beta1\nsteps:\n  - uses: prompts/plain.md\n    tries:\n",
             0,
-            Some(3.0)
+            Some(3)
         ),
         "version: theway.workflow/v1beta1\nsteps:\n  - uses: prompts/plain.md\n    tries: 3\n"
     );

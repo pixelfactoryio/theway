@@ -11,7 +11,7 @@ use crate::language_schema::{REF, prompt_uses};
 use crate::yaml_splice::{block_spans, comment_ranges, dash_before, line_start, moved, removed};
 use crate::yaml_text::{Value, json_string, parse_yaml, quoted_unless_plain, reads_plain};
 
-use super::view::{FieldValue, InputKey, PromptKey, WorkflowEdit};
+use crate::dashboard::requests::{FieldValue, InputKey, PromptKey, WorkflowEdit};
 
 /// An edit that cannot apply: the text stays as it was.
 #[derive(Debug)]
@@ -628,15 +628,15 @@ pub fn set_on_fail_model(text: &str, index: i64, value: Option<&str>) -> String 
 }
 
 /// Sets `tries` of step `index`, an integer from 1 to 10; `None` removes it.
-pub fn set_tries(text: &str, index: i64, tries: Option<f64>) -> String {
+pub fn set_tries(text: &str, index: i64, tries: Option<i64>) -> String {
     edit_text(text, |_, root| {
         let step = step_of(root, index)?;
         match tries {
             None => {
                 step.remove("tries");
             }
-            Some(t) if t.fract() == 0.0 && (1.0..=10.0).contains(&t) => {
-                set_raw(&step, "tries", &(t as i64).to_string());
+            Some(t) if (1..=10).contains(&t) => {
+                set_raw(&step, "tries", &t.to_string());
             }
             Some(_) => return refuse(),
         }

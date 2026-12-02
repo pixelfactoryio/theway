@@ -6,6 +6,7 @@ pub mod files;
 pub mod find_prompt;
 pub mod new_file_text;
 pub mod projects;
+pub mod requests;
 pub mod server;
 mod workflow;
 pub mod write;
