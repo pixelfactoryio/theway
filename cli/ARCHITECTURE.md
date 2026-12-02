@@ -14,7 +14,7 @@ The plugin files that install copies into Claude Code and the data home are embe
 ## Entry points
 
 - `main.rs` calls `cli::run`, the crate's only export. `run` parses the command line with clap, resolves the environment once (`io::Env::resolve`) for the commands that need it, runs the command, and turns its `CliError` into stderr lines and the exit code.
-- Each command is a `cmd_<name>` function in its own module (`list::cmd_list`, `archive::cmd_archive`, `install::cmd_install`, …). Only these functions print.
+- Each command is a `cmd_<name>` function in its own module (`list::cmd_list`, `archive::cmd_archive`, `install::cmd_install`, …). It prints its results, warnings and errors through `output`. Three other places print, also through `output`: `cli::run` (the version, an unknown command's lines and a command's error), `dashboard::run` (its warnings and the dashboard's URL) and `dashboard::write::read_settings` (a warning when `dashboard.json` is not valid settings).
 - `dashboard::run` starts the server. Its routes are declared in one place, `dashboard::server::routes`: the page and its assets, `/api/projects/…` for projects and changes, `/api/workflows` and `/api/prompts` with each file's routes, `/api/check`, `/api/workflows/edit`, `/api/new-file-text`, `/api/changes/check` and `/api/dashboard`.
 
 ## Code map
@@ -191,7 +191,7 @@ The data home install writes: `resolve` reads the home once into a `Snapshot`, `
 
 `theway install` and `theway uninstall`: the plugin in the Claude home, the data home through `init`, the permission rules of `settings.json`, the home pointer and the binary in the install dir. `InstallEnv::resolve` reads every outside input once, `plan` and `uninstall_plan` decide, `apply` and `uninstall_apply` write.
 
-**Architecture Invariant:** `InstallEnv::resolve` is the only other reader of the process environment; the plans never write, prompt or print; only `cmd_install` and `cmd_uninstall` prompt (through cliclack) and print.
+**Architecture Invariant:** `InstallEnv::resolve` is the only other reader of the process environment; the plans never write, prompt or print; only `cmd_install` prompts, through `ask_home` and `ask_standards` (cliclack), and only `cmd_install` and `cmd_uninstall` print.
 
 ### `dashboard`
 
@@ -263,7 +263,7 @@ A workflow's text as its page reads and edits it: `draw` (the cards), `form` (th
 
 ### Errors
 
-A command returns `Result<(), CliError>`. Helpers return their results, warnings and errors; they never print or exit. `cli::run` prints the error once, through `output::error`, and returns the exit code. No non-test code calls `process::exit`, `panic!`, `todo!`, `unimplemented!` or `.unwrap()`.
+A command returns `Result<(), CliError>`. Helpers return their results, warnings and errors, or pass warnings to a sink the caller gives them; apart from the printing places listed under Entry points, they never print, and no function exits. `cli::run` prints the error once, through `output::error`, and returns the exit code. No non-test code calls `process::exit`, `panic!`, `todo!`, `unimplemented!` or `.unwrap()`.
 
 ### Output
 
