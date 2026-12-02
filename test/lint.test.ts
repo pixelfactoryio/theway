@@ -171,6 +171,8 @@ test("every workflow action is pinned to a commit SHA", () => {
       read(join(WORKFLOWS, f))
         .split("\n")
         .filter((line) => /^\s*-?\s*uses:/.test(line))
+        // A local reusable workflow (`uses: ./.github/workflows/…`) runs from the same commit: it has no SHA to pin.
+        .filter((line) => !/^\s*-?\s*uses: \.\//.test(line))
         .filter((line) => !/uses: [\w.-]+\/[\w./-]+@[0-9a-f]{40} # v\d+\.\d+\.\d+$/.test(line))
         .map((line) => `${f}: ${line.trim()}`),
     )

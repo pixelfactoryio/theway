@@ -61,6 +61,19 @@ jobs:
       - name: Lint Markdown
         run: bun run lint:md
 
+      - name: Lint install script
+        run: shellcheck -s sh scripts/install.sh
+
+      - name: Parse install.ps1
+        shell: pwsh
+        run: |
+          $errors = $null
+          [System.Management.Automation.Language.Parser]::ParseFile("$PWD/scripts/install.ps1", [ref]$null, [ref]$errors) | Out-Null
+          if ($errors) {
+            $errors | ForEach-Object { Write-Output "$($_.Extent.StartLineNumber): $($_.Message)" }
+            exit 1
+          }
+
       - name: Test
         run: bun test
 

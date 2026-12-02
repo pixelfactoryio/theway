@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { readdirSync, readFileSync } from "node:fs"
 import { join } from "node:path"
-import { collectPackages } from "../scripts/third-party-notices"
+import { collectCrates, collectPackages } from "../scripts/third-party-notices"
 
 const ROOT = join(import.meta.dirname, "..")
 const notices = readFileSync(join(ROOT, "dist", "licenses", "THIRD-PARTY-NOTICES.txt"), "utf-8")
@@ -33,4 +33,12 @@ test("packages that ship no licence file say so", () => {
     (name) => !blockOf(name)?.split("\n").includes("No licence file is included in the package."),
   )
   expect(silent).toEqual([])
+})
+
+test("every crate the binary ships has its header line", () => {
+  const crates = collectCrates()
+  expect(crates.map((c) => c.name)).toContain("clap")
+  const lines = new Set(notices.split("\n"))
+  const missing = crates.filter((c) => !lines.has(`${c.name}@${c.version} — ${c.license}`))
+  expect(missing).toEqual([])
 })
