@@ -12,7 +12,7 @@ description: "Write the spec and ordered tasks for a change, without code; with 
 
 ## Description
 
-Writes a spec a cold-start implementer can follow without guessing (the problem, the findings, the decisions and why) and its ordered tasks. No code: [`/theway:workflow`](./workflow.mdx) writes it later.
+Writes a spec an implementer with no prior context can follow without guessing (the problem, the findings, the decisions and why) and its ordered tasks. No code: [`/theway:workflow`](./workflow.mdx) writes it later.
 
 Alias of `/theway:workflow --workflow engineering <request>`, or `--workflow engineering-light` with `--light`. Both are shipped [workflows](../concepts/workflows.mdx).
 
@@ -36,7 +36,7 @@ Action words in the request ("rename X", "try the fix") describe what to plan. K
 
 ### fix- changes
 
-Reproduces the bug first, with a `mktemp -d` probe or the project's commands and tests, without changing the repository. The command and its output go into the spec, quoted. Stops, writing nothing, when:
+Reproduces the bug first, with a `mktemp -d` probe or the project's commands and tests, without changing the repository. The command and its output go into the spec, quoted. Stops when:
 
 - **Not reproduced**: asks, listing each attempt and what would help (an environment, a log, exact steps).
 - **Possibly already covered**: an active change ID in `theway list` plausibly names the same bug. Judged from IDs only.
@@ -52,7 +52,7 @@ Triggered by asking for a series, several sequential changes or a split into N c
 
 `--light`: for a small change with nothing to decide (known cause, local change, no contract others rely on). Short spec, 1 to 3 tasks, one `grounding` critic. No `design.md`. Never a series.
 
-Escalates, writing nothing, on a decision, a public contract change (adding a flag, field, option, config key or file key counts), a TAMM risk at Medium or High, a series request, or a request that contradicts a standard. Answers `escalated: <what was found>; run /theway:engineering <request> without --light`.
+Escalates on a decision, a public contract change (adding a flag, field, option, config key or file key counts), a TAMM risk at Medium or High, a series request, or a request that contradicts a standard. Answers `escalated: <what was found>; run /theway:engineering <request> without --light`.
 
 A confirmed `decision` in the triage also escalates. The light files stay; the full command writes over them.
 

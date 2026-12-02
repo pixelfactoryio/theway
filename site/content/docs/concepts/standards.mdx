@@ -129,7 +129,7 @@ The commands read every path in the `standards` list of [`theway context <phase>
 
 | Command | Use |
 |---|---|
-| [`/theway:engineering`](../commands/engineering.mdx) | Writes the spec and tasks with them. A request that contradicts one: an open question, or an escalation with `--light`. The critics report a spec or task that contradicts one. |
+| [`/theway:engineering`](../commands/engineering.mdx) | Writes the spec and tasks with them. A request that contradicts one stops the run with an open question; with `--light`, it escalates. The critics report a spec or task that contradicts one. |
 | [`/theway:workflow`](../commands/workflow.mdx) | The implementer follows them and stops when one contradicts the spec. Reviewers report a violation, naming the file and the rule. A fix that breaks one is `not resolved`. |
 | [`/theway:document`](../commands/document.mdx) | Follows those that apply to `document`. |
 

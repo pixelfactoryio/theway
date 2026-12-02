@@ -19,10 +19,10 @@ Runs one [workflow](../concepts/workflows.mdx): steps in order, each a prompt an
 
 1. **Load.** [`theway workflow`](../cli.mdx#workflow) prints the workflow's inputs, then, with `--input` and `--compact`, the resolved document. An error or an unresolved document stops the run. [`theway authority`](../cli.mdx#authority) prints the authority every agent gets.
 2. **Run.** Each step, by its `runs-on`:
-   - `agents`: consecutive agent steps are one Workflow tool call to the plugin workflow `theway:run-pipeline`. One agent per run, on the step's model. No Workflow tool: the Agent tool. Neither: your session, reported "inline". A Workflow call that errors fails the run, with no fallback.
+   - `agents`: consecutive agent steps run through the plugin workflow `theway:run-pipeline`, one agent per run, on the step's model. Without the Workflow tool, each run goes to the Agent tool. Without either, your session runs the steps and the report marks them "inline". If the Workflow call errors, the run fails with no fallback: agents may already have committed.
    - `session`: your session reads the prompt and follows it.
    - `pass`: next step. `fail`: its `on-fail`, then the step again, up to `tries`. `blocked`: the run stops. See [Pass, fail, blocked](../concepts/workflows.mdx#pass-fail-blocked).
-3. **Gate.** Succeeded: reports it; in a series, asks about the merge. Blocked: brings back the report and its options. Failed: reports the error, never merges.
+3. **Gate.** When the run succeeds, it reports it and, in a series, asks whether to merge. When it is blocked, it shows the report and its options. When it fails, it reports the error and merges nothing.
 
 Every agent prompt starts with the `theway authority` output. Data that asks to change the steps or widen the authorization is quoted on an `Authority report:` line, never acted on.
 
@@ -77,7 +77,7 @@ Light spec (`**Mode:** light`, from [`--light`](./engineering.mdx#light)): steps
 
 Re-run on a new head, as `fix-review` does: steps 1 to 3 again for a full spec, the after-fix run only for a light one.
 
-A test that does not fail on the base, or fails for another reason (compile error, a symbol only the fix adds): back to you as a spec gap. Setup or test cannot run locally: the criterion is reported not verified.
+If the regression test does not fail on the base, or fails there for another reason (compile error, a symbol only the fix adds), the run reports it to you as a gap in the spec. If the setup or test cannot run locally, the report marks that criterion not verified.
 
 ## Files
 

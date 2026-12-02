@@ -78,7 +78,7 @@ const stages: Stage[] = [
       <>
         By default the <code>develop</code> workflow works through the tasks in your session and commits nothing. The{' '}
         <code>agents</code> workflow hands them to agents that implement, review, fix what is confirmed, open the pull
-        request and drive CI to green. Every step answers pass, fail or blocked.
+        request, then fix or re-run failed CI checks, up to two rounds. Every step answers pass, fail or blocked.
       </>
     ),
     facts: [
@@ -89,7 +89,7 @@ const stages: Stage[] = [
         </>,
       ],
       ['Your own', <code key="o">workflows/&lt;name&gt;.yaml</code>],
-      ['Merging', 'by you, or in a series by the run after your yes'],
+      ['Merging', 'You merge the PR. In a series, the run asks before each merge.'],
     ],
     crop: {
       kind: 'session',
@@ -112,13 +112,13 @@ const stages: Stage[] = [
     command: '/theway:archive',
     body: (
       <>
-        A finished change moves to <code>changes/archive/</code> under a dated folder, with its spec and tasks. It only
-        happens when you name the change and ask, and it refuses while a task is open unless you accept it.
+        A finished change moves to <code>changes/archive/</code> under a dated folder, with its spec and tasks. It runs
+        only when you name the change. With a task still open, it lists it and asks before archiving.
       </>
     ),
     facts: [
       ['Listing', <code key="li">/theway:list</code>],
-      ['Open tasks', 'refused, or accepted by you'],
+      ['Open tasks', 'Archive lists them and asks before moving the change.'],
     ],
     crop: {
       kind: 'session',
@@ -164,7 +164,7 @@ type LoopStep = { who: string; text: string; repeat?: string; crop: Crop };
 const loop: LoopStep[] = [
   {
     who: 'prompts/review.md',
-    text: 'One reviewer agent per lens tries to break the diff and checks it against `spec.md` and the project’s standards. It edits nothing and reports every finding with its file, line and evidence.',
+    text: 'One reviewer agent per lens tries to break the diff and checks it against `spec.md` and the project’s standards. It reports every finding with its file, line and evidence.',
     crop: {
       kind: 'session',
       entries: [
@@ -190,7 +190,7 @@ const loop: LoopStep[] = [
   {
     who: 'prompts/fix-review.md',
     text: 'Fixes the confirmed findings and nothing else, commits on the feature branch and re-runs the CI commands locally. The triage then runs again and checks the fix.',
-    repeat: 'triage again, up to tries',
+    repeat: 'triage again, once',
     crop: {
       kind: 'session',
       entries: [
@@ -412,9 +412,6 @@ export default function HomePage() {
         </div>
         <figure className="mt-12 md:mt-14">
           <WorkflowDemo />
-          <figcaption className={`mt-3 text-pretty text-[14px] text-dim ${prose}`}>
-            The dashboard&apos;s workflow editor. <code>theway dashboard</code> serves it on this machine.
-          </figcaption>
         </figure>
       </section>
 
@@ -424,21 +421,21 @@ export default function HomePage() {
         </h2>
         <p className={`mt-3 max-w-[40rem] text-pretty text-lead text-dim ${prose}`}>
           A workflow is the list of steps a change goes through, in a YAML file that <code>/theway:workflow</code> runs
-          in order. Each step uses a Markdown prompt, its instructions, and runs in your session or through agents.
+          in order. Each step runs a Markdown prompt, in your session or through an agent.
         </p>
         <div className="mt-12 grid gap-8 md:mt-16 md:grid-cols-12 md:gap-12">
           <div className="flex flex-col md:col-span-5 md:pt-2">
             <p className={`text-pretty text-ui text-dim ${prose}`}>
               Every run of a step answers pass, fail or blocked, with a report the later steps read. A fail runs the
               step&apos;s <code>on-fail</code> prompt, when it has one, then the step again, up to <code>tries</code>{' '}
-              times; otherwise, and on blocked, the run stops and reports to you.
+              times. Without <code>on-fail</code>, or with no tries left, a fail stops the run; so does blocked. Either
+              way the run reports to you.
             </p>
             <p className={`mt-3 text-pretty text-ui text-dim ${prose}`}>
-              Writing the spec is a workflow too. theway ships <code>develop</code> (the default: the tasks implemented
-              in your session, nothing committed), <code>agents</code>, <code>engineering</code> and{' '}
-              <code>engineering-light</code>, written the same way as yours. Yours go in{' '}
-              <code>~/.theway/workflows/</code>, or in a project&apos;s folder, where a file replaces the global one of
-              the same name.
+              Writing the spec is a workflow too. theway ships <code>develop</code> (the default), <code>agents</code>,{' '}
+              <code>engineering</code> and <code>engineering-light</code>. Yours go in{' '}
+              <code>~/.theway/workflows/</code>. A file with the same name in a project&apos;s folder replaces the global
+              one for that project.
             </p>
             <dl className="mt-6 divide-y divide-line border-y border-line text-[14px]">
               {stepKeys.map(([key, meaning]) => (
@@ -461,8 +458,8 @@ export default function HomePage() {
         </h2>
         <p className={`mt-3 max-w-[40rem] text-pretty text-lead text-dim ${prose}`}>
           <code>theway dashboard</code> shows every project&apos;s changes, workflows and prompts, and edits them in
-          place: step cards or YAML for a workflow, Markdown for a prompt or a change. Saves are checked as{' '}
-          <code>theway workflow</code> reads them, and each file keeps its 20 previous versions.
+          place: step cards or YAML for a workflow, Markdown for a prompt or a change. The editor shows a file&apos;s errors before
+          you save it, the same ones the CLI reports. Each file keeps its 20 previous versions.
         </p>
         <DashboardShot
           shot="change"

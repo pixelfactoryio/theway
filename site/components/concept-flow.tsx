@@ -63,7 +63,7 @@ export function ConceptFlow() {
       </Box>
       <Hop />
       <Box title="Step" href="/docs/concepts/workflows/#steps" via="a Markdown prompt">
-        Runs in your session or through agents, on the model it names.
+        Runs in your session, or through an agent on the model it names.
       </Box>
       <Hop />
       <Box title="Result" href="/docs/concepts/workflows/#pass-fail-blocked">
