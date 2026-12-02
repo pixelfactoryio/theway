@@ -13,7 +13,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, PoisonError};
 
 use crate::ids::{ChangeId, ProjectKey, StepFileName};
-use crate::io::{PathError, is_file, read_bytes, read_names, write_atomic};
+use crate::io::{
+    PathError, create_dir_all, is_file, read_bytes, read_names, remove_file, write_atomic,
+};
 use crate::output::warning;
 use crate::store::files::sha256;
 use crate::store::{ChangeRef, ChangeStore, WriteResult};
@@ -93,7 +95,7 @@ fn date_of(id: &str) -> Option<jiff::Timestamp> {
 /// Keeps `text` as the newest version of the file and returns its path. The time is now, or 1ms after the newest
 /// version when now falls in the same millisecond or earlier, so the names keep the order of the saves.
 fn keep_version(dir: &Path, text: &[u8]) -> Result<PathBuf, PathError> {
-    fs::create_dir_all(dir).map_err(|e| PathError::new(dir, e))?;
+    create_dir_all(dir)?;
     let mut at = jiff::Timestamp::now();
     if let Some(newest) = version_ids(dir).first().and_then(|id| date_of(id))
         && newest.as_millisecond() >= at.as_millisecond()
@@ -108,7 +110,7 @@ fn keep_version(dir: &Path, text: &[u8]) -> Result<PathBuf, PathError> {
 /// Drops all but the `KEPT` newest versions of a history folder.
 fn prune_versions(dir: &Path) {
     for old in version_ids(dir).into_iter().skip(KEPT) {
-        let _ = fs::remove_file(dir.join(old));
+        let _ = remove_file(&dir.join(old));
     }
 }
 
@@ -155,13 +157,13 @@ pub fn write_file(
             kept = Some(keep_version(&dir, c)?);
         }
         if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|e| PathError::new(parent, e))?;
+            create_dir_all(parent)?;
         }
         write_atomic(&path, bytes, None)
     })();
     if let Err(e) = written {
         if let Some(k) = kept {
-            let _ = fs::remove_file(k);
+            let _ = remove_file(&k);
         }
         return cannot_write(&e);
     }
@@ -327,15 +329,13 @@ pub fn read_settings(ctx: &Ctx) -> Settings {
 
 /// `PUT /api/dashboard`: writes `settings` whole to `<home>/dashboard.json` and answers them; no version is kept.
 pub fn write_settings(ctx: &Ctx, settings: Settings) -> Answer {
-    let written = fs::create_dir_all(&ctx.home)
-        .map_err(|e| PathError::new(&ctx.home, e))
-        .and_then(|()| {
-            let text = format!(
-                "{}\n",
-                serde_json::to_string_pretty(&settings).unwrap_or_default()
-            );
-            write_atomic(&settings_path(ctx), text.as_bytes(), None)
-        });
+    let written = create_dir_all(&ctx.home).and_then(|()| {
+        let text = format!(
+            "{}\n",
+            serde_json::to_string_pretty(&settings).unwrap_or_default()
+        );
+        write_atomic(&settings_path(ctx), text.as_bytes(), None)
+    });
     match written {
         Ok(()) => Answer::ok(json!(settings)),
         Err(e) => cannot_write(&e),

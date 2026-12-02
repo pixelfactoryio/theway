@@ -9,7 +9,10 @@ use std::sync::LazyLock;
 
 use crate::change_names::CHANGE_FILE;
 use crate::ids::{ChangeId, ProjectKey};
-use crate::io::{PathError, is_dir, is_file, md_files, names_or_none, shown, write_atomic};
+use crate::io::{
+    PathError, create_dir_all, is_dir, is_file, md_files, names_or_none, probe_write, rename,
+    shown, write_atomic,
+};
 use crate::project::project_dir;
 use crate::store::{
     ArchiveEntry, ChangeRef, ChangeStore, FileRead, StoreCode, StoreError, WriteResult,
@@ -257,10 +260,7 @@ impl ChangeStore for FileStore {
             return Ok(WriteResult::Unchanged(version));
         }
         // A read-only file is never replaced through its writable folder.
-        fs::OpenOptions::new()
-            .write(true)
-            .open(&path)
-            .map_err(|e| PathError::new(&path, e))?;
+        probe_write(&path)?;
         write_atomic(&path, bytes, mode_of(&path))?;
         Ok(WriteResult::Written(sha256(bytes)))
     }
@@ -288,8 +288,8 @@ impl ChangeStore for FileStore {
             ));
         }
         let archive = self.changes_dir(key).join("archive");
-        fs::create_dir_all(&archive).map_err(|e| PathError::new(&archive, e))?;
-        fs::rename(&src, &dst).map_err(|e| PathError::new(&src, e))?;
+        create_dir_all(&archive)?;
+        rename(&src, &dst)?;
         Ok(reference)
     }
 

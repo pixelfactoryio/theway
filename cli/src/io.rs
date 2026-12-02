@@ -309,6 +309,41 @@ pub fn sync_dir(dir: &Path) {
     }
 }
 
+/// Creates the folder `dir` and every missing folder above it; one that exists is not an error.
+pub fn create_dir_all(dir: &Path) -> Result<(), PathError> {
+    fs::create_dir_all(dir).map_err(|e| PathError::new(dir, e))
+}
+
+/// Writes `data` to `path` in place, creating or truncating it.
+pub fn write_bytes(path: &Path, data: &[u8]) -> Result<(), PathError> {
+    fs::write(path, data).map_err(|e| PathError::new(path, e))
+}
+
+/// Renames `from` to `to`; the error names `from`.
+pub fn rename(from: &Path, to: &Path) -> Result<(), PathError> {
+    fs::rename(from, to).map_err(|e| PathError::new(from, e))
+}
+
+/// Removes the file at `path`; nothing there is an error.
+pub fn remove_file(path: &Path) -> Result<(), PathError> {
+    fs::remove_file(path).map_err(|e| PathError::new(path, e))
+}
+
+/// Removes the folder `dir` with its contents.
+pub fn remove_dir_all(dir: &Path) -> Result<(), PathError> {
+    fs::remove_dir_all(dir).map_err(|e| PathError::new(dir, e))
+}
+
+/// Opens the file at `path` for writing and closes it, writing nothing: the error of a file that cannot be written,
+/// such as a read-only one.
+pub fn probe_write(path: &Path) -> Result<(), PathError> {
+    fs::OpenOptions::new()
+        .write(true)
+        .open(path)
+        .map(drop)
+        .map_err(|e| PathError::new(path, e))
+}
+
 /// Removes the file at `path`; nothing there is not an error, a folder is.
 pub fn remove_file_force(path: &Path) -> Result<(), PathError> {
     match fs::remove_file(path) {

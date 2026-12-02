@@ -7,7 +7,7 @@ use std::str::FromStr;
 use yaml_edit::{YamlFile, YamlNode};
 
 use crate::assets::{Manifest, read_manifest, shipped, shipped_names, write_manifest};
-use crate::io::{PathError, remove_file_force, shown, write_atomic};
+use crate::io::{PathError, create_dir_all, remove_file, remove_file_force, shown, write_atomic};
 use crate::language::parse_prompt_file;
 use crate::language_schema::VERSION;
 use crate::store::files::sha256;
@@ -81,7 +81,7 @@ fn retire_listed(
         }
         let current = fs::read(&path).map_err(|e| PathError::new(&path, e))?;
         if *hash == sha256(&current) {
-            fs::remove_file(&path).map_err(|e| PathError::new(&path, e))?;
+            remove_file(&path)?;
             out.push(format!("Removed {rel}: theway no longer ships it\n"));
         } else {
             out.push(format!("Kept your edited {rel}: {why}\n"));
@@ -129,7 +129,7 @@ fn copy_shipped(home: &Path, out: &mut Vec<String>) -> Result<(), PathError> {
     let mut manifest = Manifest::new();
     for ShippedDir { dir, ext, shared } in &SHIPPED_DIRS {
         let folder = home.join(dir);
-        fs::create_dir_all(&folder).map_err(|e| PathError::new(&folder, e))?;
+        create_dir_all(&folder)?;
         let names = shipped_names(dir, ext);
         let default_ext = format!(".default{ext}");
         for name in &names {
@@ -251,7 +251,7 @@ pub struct Initialized {
 }
 
 fn init_files(home: &Path, enabled: &[String], lines: &mut Vec<String>) -> Result<(), PathError> {
-    fs::create_dir_all(home).map_err(|e| PathError::new(home, e))?;
+    create_dir_all(home)?;
     let config = shipped("config.yaml");
     write_atomic(&home.join("config.default.yaml"), &config, None)?;
     let target = home.join("config.yaml");
