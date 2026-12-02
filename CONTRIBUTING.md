@@ -23,6 +23,7 @@ claude plugin validate plugin --strict
 ## Repo layout
 
 - `src/`: the CLI source.
+- `cli/`: the Rust binary. Its [architecture](cli/ARCHITECTURE.md) describes the crate and the rules its modules keep.
 - `plugin/`: the Claude Code plugin (commands, templates).
 - `dist/`: the built CLI, from `bun run build`. It is not committed: CI builds it, and the release workflow publishes it to npm as `@pixelfactoryio/theway`.
 - `test/`: the tests.
