@@ -824,13 +824,13 @@ fn copy_in(dir: &Path) -> Option<PathBuf> {
     Some(found)
 }
 
-/// Every theway copy on `PATH` with its identity, in `PATH` order, each physical file once; on Windows outside npm's
-/// `node_modules\.bin` folders.
+/// Every theway copy on `PATH` with its identity, in `PATH` order, each physical file once, outside npm's
+/// `node_modules/.bin` folders, on every platform.
 fn copies_on_path(dirs: &[PathBuf], ids: &mut Identities<'_>) -> Vec<(PathBuf, PathBuf)> {
     let mut seen = HashSet::new();
     let mut copies = Vec::new();
     for dir in dirs {
-        if WINDOWS && is_npm_bin(dir) {
+        if is_npm_bin(dir) {
             continue;
         }
         let Some(candidate) = copy_in(dir) else {

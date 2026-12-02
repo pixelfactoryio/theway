@@ -283,6 +283,21 @@ test("install warns naming another theway that comes first on PATH", () => {
   expect(res.stderr).toContain(`theway: warning: ${other} comes before ${bin(env)} on PATH`)
 })
 
+test.skipIf(process.platform === "win32")(
+  "install ignores npx's node_modules/.bin shim when it checks the PATH order",
+  () => {
+    const env = setup()
+    env.installDir = join(env.root, "bin")
+    const npx = join(env.root, "_npx", "abc", "node_modules", ".bin")
+    put(join(npx, "theway"), "#!/bin/sh\necho npx\n")
+    chmodSync(join(npx, "theway"), 0o755)
+    env.path = [npx, dirname(bin(env)), BASE_PATH].join(delimiter)
+    const res = run(env, "install")
+    expect(res.status).toBe(0)
+    expect(res.stderr).not.toContain("comes before")
+  },
+)
+
 test("install keeps an existing config.yaml and writes config.default.yaml", () => {
   const env = setup()
   put(join(env.theway, "config.yaml"), "# sentinel: keep me\n")
