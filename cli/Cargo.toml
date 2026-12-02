@@ -29,7 +29,7 @@ serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
 sha2 = "=0.11.3"
 similar = "=3.2.1"
-tokio = { version = "=1.54.1", features = ["rt", "net", "signal", "macros", "io-util"] }
+tokio = { version = "=1.54.1", features = ["rt", "net", "signal", "macros", "io-util", "time"] }
 yaml-edit = "=0.3.6"
 
 [target.'cfg(unix)'.dependencies]
@@ -46,4 +46,3 @@ opt-level = "z"
 lto = true
 codegen-units = 1
 strip = true
-panic = "abort"

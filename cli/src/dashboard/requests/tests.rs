@@ -322,7 +322,7 @@ fn settings() -> Json {
     })
 }
 
-fn settings_of(body: &Json) -> Option<Json> {
+fn validated(body: &Json) -> Option<Json> {
     read::<Settings>(body)
         .and_then(Settings::validate)
         .map(|s| json!(s))
@@ -330,7 +330,7 @@ fn settings_of(body: &Json) -> Option<Json> {
 
 #[test]
 fn settings_are_read_with_their_names_trimmed_in_the_schema_s_order() {
-    let saved = settings_of(&settings()).expect("valid settings");
+    let saved = validated(&settings()).expect("valid settings");
     assert_eq!(
         saved,
         json!({
@@ -347,7 +347,7 @@ fn settings_are_read_with_their_names_trimmed_in_the_schema_s_order() {
     let forty = format!("group:{}", "\u{1F600}".repeat(40));
     let mut edge = settings();
     edge["recent"] = json!([forty]);
-    assert!(settings_of(&edge).is_some());
+    assert!(validated(&edge).is_some());
 }
 
 #[test]
@@ -431,6 +431,6 @@ fn settings_with_a_missing_or_unknown_field_or_breaking_a_rule_are_refused() {
         json!([]),
     ];
     for body in invalid {
-        assert_eq!(settings_of(&body), None, "{body}");
+        assert_eq!(validated(&body), None, "{body}");
     }
 }

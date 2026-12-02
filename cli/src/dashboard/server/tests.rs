@@ -1,4 +1,4 @@
-//! The dashboard's app on a fixed port, a route that fails, and the history's line counts.
+//! The dashboard's app on a fixed port, a route that fails, the body limit, and the history's line counts.
 
 use axum::Router;
 use axum::response::Response;
@@ -8,7 +8,7 @@ use std::sync::{Arc, Mutex};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
-use crate::dashboard::server::{HandlerError, Log, app};
+use crate::dashboard::server::{HandlerError, Log, app, app_with};
 use crate::dashboard::write::line_counts;
 
 const TOKEN: &str = "abababababababababababababababababababababababababababababababab";
@@ -86,7 +86,6 @@ async fn on_port_80_a_loopback_host_with_no_port_is_served_a_foreign_host_still_
         None,
         TOKEN.to_string(),
         log,
-        Router::new(),
     ))
     .await;
     for host in ["127.0.0.1", "localhost", "127.0.0.1:80", "localhost:80"] {
@@ -116,7 +115,7 @@ async fn an_error_thrown_past_a_route_answers_a_json_500_and_one_escaped_theway_
         "/api/boom",
         get(|| async { Err::<Response, HandlerError>(HandlerError("first\nsecond".to_string())) }),
     );
-    let addr = serve(app(
+    let addr = serve(app_with(
         home.path().to_path_buf(),
         4870,
         None,
@@ -147,7 +146,7 @@ async fn an_error_thrown_past_a_route_answers_a_json_500_and_one_escaped_theway_
 }
 
 #[test]
-fn a_file_keeps_its_20_newest_versions_listed_newest_first_with_their_line_counts_and_read_by_id() {
+fn line_counts_of_two_versions() {
     // The newest version against the one before it, the oldest against an empty file.
     let text = |i: usize| format!("line\n{}", "x\n".repeat(i));
     assert_eq!(line_counts(&text(20), &text(21)), (1, 0));
@@ -168,7 +167,6 @@ async fn a_body_past_the_collect_limit_gets_413_one_that_cannot_be_read_400() {
         None,
         TOKEN.to_string(),
         log,
-        Router::new(),
     ))
     .await;
     let mut stream = TcpStream::connect(addr).await.unwrap();

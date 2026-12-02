@@ -22,6 +22,7 @@ use std::time::Instant;
 
 use crate::change_text::change_text_errors;
 use crate::step_files::Kind;
+use crate::store::ChangeStore;
 use crate::text::escaped;
 
 use super::changes::{change_detail, dated_archives, list_changes};
@@ -242,7 +243,7 @@ async fn error_log(State(s): S, req: Request, next: Next) -> Response {
         if let Some(HandlerMessage(m)) = res.extensions().get::<HandlerMessage>() {
             (s.log)(&format!("{method} {path}: {}", escaped(m)));
         }
-        let ms = (start.elapsed().as_secs_f64() * 1000.0).round() as u64;
+        let ms = start.elapsed().as_millis();
         (s.log)(&format!("{method} {path} {status} {ms}ms"));
     }
     res
@@ -431,7 +432,7 @@ async fn api_archive(
     Ok(ok(change_detail(
         &s.ctx,
         &key,
-        &archive.id.clone(),
+        &archive.id,
         Some(&archive),
     )?))
 }
@@ -446,7 +447,6 @@ async fn api_change(
     if !known_project(&s.ctx, &key) {
         return Ok(reply(unknown_project()));
     }
-    use crate::store::ChangeStore;
     if !s
         .ctx
         .store
@@ -615,24 +615,21 @@ async fn api_save_settings(State(s): S, Extension(body): Extension<Collected>) -
     }
 }
 
-/// The app for the home `home`: `port` is the port the Host and Origin guards compare with, `start` the key of the
-/// project the command was started in, `token` the process's write token, `log` the sink of the error log. `extra`'s
-/// routes are merged in before the fallbacks and the layers, so every layer wraps them.
-pub fn app(
-    home: PathBuf,
-    port: u16,
-    start: Option<String>,
-    token: String,
-    log: Log,
-    extra: Router,
-) -> Router {
-    let shared = Arc::new(Shared {
+/// What the app's routes and guards read, for the home `home`: `port` is the port the Host and Origin guards compare
+/// with, `start` the key of the project the command was started in, `token` the process's write token, `log` the
+/// sink of the error log.
+fn shared(home: PathBuf, port: u16, start: Option<String>, token: String, log: Log) -> Arc<Shared> {
+    Arc::new(Shared {
         ctx: Ctx::new(home),
         port,
         start,
         token,
         log,
-    });
+    })
+}
+
+/// Every route of the app.
+fn routes(shared: Arc<Shared>) -> Router {
     let mut routes: Router<Arc<Shared>> = Router::new()
         .route("/", get(index))
         .route(
@@ -684,10 +681,12 @@ pub fn app(
             routes = routes.merge(file_routes(kind, global));
         }
     }
-    let state = shared.clone();
+    routes.with_state(shared)
+}
+
+/// `routes` with the fallbacks and the layers: every layer wraps every route.
+fn layered(routes: Router, state: Arc<Shared>) -> Router {
     routes
-        .with_state(shared.clone())
-        .merge(extra)
         .fallback(|| async { not_found() })
         .method_not_allowed_fallback(|| async { not_found() })
         .layer(from_fn(body_limit))
@@ -696,6 +695,26 @@ pub fn app(
         .layer(from_fn_with_state(state.clone(), host_guard))
         .layer(from_fn(secure_headers))
         .layer(from_fn_with_state(state, error_log))
+}
+
+/// The app for the home `home`, as `shared` describes its arguments.
+pub fn app(home: PathBuf, port: u16, start: Option<String>, token: String, log: Log) -> Router {
+    let state = shared(home, port, start, token, log);
+    layered(routes(state.clone()), state)
+}
+
+/// `app` with `extra`'s routes merged in before the fallbacks and the layers.
+#[cfg(test)]
+fn app_with(
+    home: PathBuf,
+    port: u16,
+    start: Option<String>,
+    token: String,
+    log: Log,
+    extra: Router,
+) -> Router {
+    let state = shared(home, port, start, token, log);
+    layered(routes(state.clone()).merge(extra), state)
 }
 
 #[cfg(test)]

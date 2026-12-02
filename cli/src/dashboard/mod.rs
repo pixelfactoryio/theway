@@ -13,9 +13,9 @@ pub mod write;
 
 pub use workflow::{draw, edit, view};
 
-use axum::Router;
 use std::path::Path;
 use std::sync::Arc;
+use std::time::Duration;
 
 use crate::error::CliError;
 use crate::ids::PROJECT_KEY_MAX;
@@ -72,8 +72,12 @@ fn stopped() -> std::io::Result<impl Future<Output = ()>> {
     })
 }
 
-/// `theway dashboard [--port <n>]`: serves the dashboard on `127.0.0.1` until SIGINT or SIGTERM; the error when the
-/// server cannot start.
+/// How long the requests in flight when the server is stopped are given to finish.
+const SHUTDOWN_DEADLINE: Duration = Duration::from_secs(1);
+
+/// `theway dashboard [--port <n>]`: serves the dashboard on `127.0.0.1` until SIGINT or SIGTERM, then stops accepting
+/// and gives the requests in flight `SHUTDOWN_DEADLINE` to finish, so a client holding a request open does not hold
+/// the process; the error when the server cannot start.
 pub fn run(env: &Env, port: u16) -> Result<(), CliError> {
     let token = server::random_hex(32).map_err(CliError::Message)?;
     let (start, warnings) = start_key(env)?;
@@ -97,12 +101,17 @@ pub fn run(env: &Env, port: u16) -> Result<(), CliError> {
             Err(e) => return Err(message(e)),
         };
         let bound = listener.local_addr().map_err(message)?.port();
+        // Two listeners of the same signals: one starts the graceful shutdown, the other its deadline.
         let stop = stopped().map_err(message)?;
-        let app = server::app(home, bound, start, token, Arc::new(info), Router::new());
+        let deadline = stopped().map_err(message)?;
+        let app = server::app(home, bound, start, token, Arc::new(info));
         print(&format!("theway dashboard: http://127.0.0.1:{bound}/\n"));
-        axum::serve(listener, app)
-            .with_graceful_shutdown(stop)
-            .await
-            .map_err(message)
+        tokio::select! {
+            served = axum::serve(listener, app).with_graceful_shutdown(stop) => served.map_err(message),
+            () = async {
+                deadline.await;
+                tokio::time::sleep(SHUTDOWN_DEADLINE).await;
+            } => Ok(()),
+        }
     })
 }

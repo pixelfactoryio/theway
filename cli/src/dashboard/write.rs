@@ -27,10 +27,8 @@ use super::requests::{Settings, decode};
 const KEPT: usize = 20;
 
 /// A version's file name: `YYYYMMDDTHHMMSSmmmZ-<first 12 hex characters of the text's SHA-256>`.
-static VERSION_ID: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^(\d{4})(\d{2})(\d{2})T(\d{2})(\d{2})(\d{2})(\d{3})Z-[0-9a-f]{12}$")
-        .expect("VERSION_ID")
-});
+static VERSION_ID: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^\d{8}T\d{9}Z-[0-9a-f]{12}$").expect("VERSION_ID"));
 
 /// The answer to a write that failed with `e`.
 fn cannot_write(e: &dyn std::fmt::Display) -> Answer {
@@ -68,30 +66,23 @@ fn version_ids(dir: &Path) -> Vec<String> {
     ids
 }
 
-/// A version id's time stamp: `YYYYMMDDTHHMMSSmmmZ` of a time.
+/// The format of a version id's time stamp, `YYYYMMDDTHHMMSSmmmZ` in UTC; the `Z` is a literal.
+const STAMP: &str = "%Y%m%dT%H%M%S%3fZ";
+
+/// A version id's time stamp of a time.
 fn stamp_of(at: jiff::Timestamp) -> String {
-    let t = at.to_zoned_datetime(jiff::tz::TimeZone::UTC).datetime();
-    format!(
-        "{:04}{:02}{:02}T{:02}{:02}{:02}{:03}Z",
-        t.year(),
-        t.month(),
-        t.day(),
-        t.hour(),
-        t.minute(),
-        t.second(),
-        t.subsec_nanosecond() / 1_000_000
-    )
+    at.strftime(STAMP).to_string()
 }
 
-/// The time a version id names.
+/// The time a version id names. Its stamp is read as a civil time at UTC: the literal `Z` gives the parser no
+/// offset.
 fn date_of(id: &str) -> Option<jiff::Timestamp> {
-    let m = VERSION_ID.captures(id)?;
-    format!(
-        "{}-{}-{}T{}:{}:{}.{}Z",
-        &m[1], &m[2], &m[3], &m[4], &m[5], &m[6], &m[7]
-    )
-    .parse()
-    .ok()
+    if !VERSION_ID.is_match(id) {
+        return None;
+    }
+    jiff::civil::DateTime::strptime(STAMP, &id[..19])
+        .and_then(|t| jiff::tz::TimeZone::UTC.to_timestamp(t))
+        .ok()
 }
 
 /// Keeps `text` as the newest version of the file and returns its path. The time is now, or 1ms after the newest

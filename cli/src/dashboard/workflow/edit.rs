@@ -4,7 +4,7 @@
 //! again by saphyr: one it refuses gives the input text back.
 
 use std::str::FromStr;
-use yaml_edit::{Mapping, ScalarStyle, ScalarValue, Sequence, YamlFile, YamlNode};
+use yaml_edit::{Mapping, Scalar, ScalarStyle, ScalarValue, Sequence, YamlFile, YamlNode};
 
 use crate::dashboard::find_prompt::PromptHead;
 use crate::language_schema::{REF, prompt_uses};
@@ -16,10 +16,6 @@ use crate::dashboard::requests::{FieldValue, InputKey, PromptKey, WorkflowEdit};
 /// An edit that cannot apply: the text stays as it was.
 #[derive(Debug)]
 pub struct NoEdit;
-
-fn refuse<T>() -> Result<T, NoEdit> {
-    Err(NoEdit)
-}
 
 /// Whether `text`'s first line break is `\r\n`.
 fn crlf(text: &str) -> bool {
@@ -67,11 +63,16 @@ fn value_of(raw: &str) -> Value {
     parse_yaml(raw).unwrap_or(Value::Null)
 }
 
+/// Whether a scalar holds nothing.
+fn is_null_scalar(s: &Scalar) -> bool {
+    value_of(&s.value()) == Value::Null
+}
+
 /// Whether a node is absent or holds nothing.
 fn is_null(node: Option<&YamlNode>) -> bool {
     match node {
         None => true,
-        Some(YamlNode::Scalar(s)) => s.is_null() || value_of(&s.value()) == Value::Null,
+        Some(YamlNode::Scalar(s)) => is_null_scalar(s),
         Some(_) => false,
     }
 }
@@ -110,7 +111,7 @@ fn styled(raw: &str, value: &str, flow: bool) -> String {
 fn set_str(map: &Mapping, key: &str, value: &str) {
     let flow = map.is_flow_style();
     if let Some(YamlNode::Scalar(s)) = map.get(key)
-        && !is_null(Some(&YamlNode::Scalar(s.clone())))
+        && !is_null_scalar(&s)
     {
         if s.is_block() && !value.is_empty() {
             let style = if s.value().starts_with('|') {
@@ -255,13 +256,13 @@ fn set_with(map: &Mapping, name: &str, value: &str, required: bool) -> Result<()
         && current.as_ref().is_some_and(|w| w.as_mapping().is_none())
         && !is_null(current.as_ref())
     {
-        return refuse();
+        return Err(NoEdit);
     }
     let w = mapping(current);
     if let Some(held) = w.as_ref().and_then(|w| w.get(name))
         && (held.as_mapping().is_some() || held.as_sequence().is_some())
     {
-        return refuse();
+        return Err(NoEdit);
     }
     if value.is_empty() && !required {
         if let Some(w) = &w {
@@ -325,12 +326,12 @@ pub fn add_step(text: &str, at: i64, prompt: &PromptHead) -> String {
         let current = root.get("steps");
         let seq = match &current {
             Some(YamlNode::Sequence(s)) => Some(s.clone()),
-            _ if root.contains_key("steps") && !is_null(current.as_ref()) => return refuse(),
+            _ if root.contains_key("steps") && !is_null(current.as_ref()) => return Err(NoEdit),
             _ => None,
         };
         let len = seq.as_ref().map_or(0, Sequence::len) as i64;
         if at < 0 || at > len {
-            return refuse();
+            return Err(NoEdit);
         }
         let at = at as usize;
         let Some(seq) = seq.filter(|s| !s.is_empty()) else {
@@ -385,7 +386,7 @@ pub fn move_step(text: &str, index: i64, delta: i64) -> String {
         let n = seq.len() as i64;
         let to = index + delta;
         if index < 0 || index >= n || to < 0 || to >= n || index == to {
-            return refuse();
+            return Err(NoEdit);
         }
         let (from, to) = (index as usize, to as usize);
         if seq.is_flow_style() {
@@ -412,7 +413,7 @@ pub fn remove_step(text: &str, index: i64) -> String {
         let seq = steps_of(root)?;
         let i = usize::try_from(index).map_err(|_| NoEdit)?;
         if i >= seq.len() {
-            return refuse();
+            return Err(NoEdit);
         }
         if seq.is_flow_style() {
             seq.remove(i);
@@ -470,11 +471,11 @@ pub fn set_step_with(text: &str, index: i64, name: &str, value: &str, required: 
 fn matrix_pair(root: &Mapping, index: i64) -> Result<(Mapping, String), NoEdit> {
     let matrix = mapping(step_of(root, index)?.get("matrix")).ok_or(NoEdit)?;
     if matrix.len() != 1 {
-        return refuse();
+        return Err(NoEdit);
     }
     let key = matrix.keys().next().ok_or(NoEdit)?;
     if !key.is_scalar() {
-        return refuse();
+        return Err(NoEdit);
     }
     let name = key_string(&key);
     Ok((matrix, name))
@@ -499,11 +500,11 @@ pub fn set_matrix(text: &str, index: i64, on: bool) -> String {
 pub fn rename_matrix_key(text: &str, index: i64, name: &str) -> String {
     edit_text(text, |_, root| {
         if name.is_empty() {
-            return refuse();
+            return Err(NoEdit);
         }
         let (matrix, key) = matrix_pair(root, index)?;
         if key != name && !matrix.rename_key(key.as_str(), name) {
-            return refuse();
+            return Err(NoEdit);
         }
         Ok(None)
     })
@@ -517,7 +518,7 @@ pub fn set_matrix_values(text: &str, index: i64, values: &[String]) -> String {
         let value = matrix.get(key.as_str());
         let held = sequence(value.clone());
         if held.is_none() && !is_null(value.as_ref()) {
-            return refuse();
+            return Err(NoEdit);
         }
         if values.is_empty() {
             if !is_null(value.as_ref()) {
@@ -586,10 +587,10 @@ fn on_fail_map(step: &Mapping) -> Result<Mapping, NoEdit> {
         return Ok(m);
     }
     let Some(YamlNode::Scalar(s)) = current else {
-        return refuse();
+        return Err(NoEdit);
     };
     let Value::Str(uses) = value_of(&s.value()) else {
-        return refuse();
+        return Err(NoEdit);
     };
     let map = Mapping::new();
     map.set("uses", scalar_of(&uses, false));
@@ -638,7 +639,7 @@ pub fn set_tries(text: &str, index: i64, tries: Option<i64>) -> String {
             Some(t) if (1..=10).contains(&t) => {
                 set_raw(&step, "tries", &t.to_string());
             }
-            Some(_) => return refuse(),
+            Some(_) => return Err(NoEdit),
         }
         Ok(None)
     })
@@ -653,7 +654,7 @@ pub fn set_workflow_key(text: &str, key: &str, value: &str) -> String {
         if let Some(held) = root.get(key)
             && (held.as_mapping().is_some() || held.as_sequence().is_some())
         {
-            return refuse();
+            return Err(NoEdit);
         }
         set_str(root, key, value);
         Ok(None)
@@ -696,7 +697,9 @@ pub fn add_input(text: &str) -> String {
                 let taken: Vec<String> = inputs.keys().map(|k| key_string(&k)).collect();
                 inputs.set(next_input_name(&taken).as_str(), decl);
             }
-            None if root.contains_key("inputs") && !is_null(current.as_ref()) => return refuse(),
+            None if root.contains_key("inputs") && !is_null(current.as_ref()) => {
+                return Err(NoEdit);
+            }
             None => {
                 let inputs = Mapping::new();
                 inputs.set("input", decl);
@@ -753,20 +756,20 @@ pub fn rename_input(text: &str, from: &str, to: &str) -> String {
     edit_text(text, |_, root| {
         let inputs = mapping(root.get("inputs")).ok_or(NoEdit)?;
         if to.is_empty() || (to != from && inputs.contains_key(to)) {
-            return refuse();
+            return Err(NoEdit);
         }
         let key = inputs
             .keys()
             .find(|k| key_string(k) == from)
             .ok_or(NoEdit)?;
         if !key.is_scalar() {
-            return refuse();
+            return Err(NoEdit);
         }
         if to == from {
             return Ok(None);
         }
         if !inputs.rename_key(from, to) {
-            return refuse();
+            return Err(NoEdit);
         }
         let Some(steps) = sequence(root.get("steps")) else {
             return Ok(None);
@@ -789,7 +792,7 @@ pub fn remove_input(text: &str, name: &str) -> String {
     edit_text(text, |_, root| {
         let inputs = mapping(root.get("inputs")).ok_or(NoEdit)?;
         if !inputs.contains_key(name) {
-            return refuse();
+            return Err(NoEdit);
         }
         inputs.remove(name);
         if inputs.is_empty() {
@@ -806,12 +809,12 @@ pub fn set_input_field(text: &str, name: &str, key: InputKey, value: &FieldValue
     edit_text(text, |_, root| {
         let inputs = mapping(root.get("inputs")).ok_or(NoEdit)?;
         if !inputs.contains_key(name) {
-            return refuse();
+            return Err(NoEdit);
         }
         let current = inputs.get(name);
         let decl = match mapping(current.clone()) {
             Some(d) => d,
-            None if !is_null(current.as_ref()) => return refuse(),
+            None if !is_null(current.as_ref()) => return Err(NoEdit),
             None => {
                 // A null declaration: the fields it gets, as a new block map.
                 let fresh = Mapping::new();
@@ -840,7 +843,7 @@ fn set_field(d: &Mapping, key: InputKey, value: &FieldValue) -> Result<(), NoEdi
     if let Some(held) = d.get(field)
         && (held.as_mapping().is_some() || held.as_sequence().is_some())
     {
-        return refuse();
+        return Err(NoEdit);
     }
     let write = |k: &str| match value {
         FieldValue::Text(s) => set_str(d, k, s),
