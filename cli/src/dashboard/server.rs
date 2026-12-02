@@ -6,13 +6,16 @@ use axum::Router;
 use axum::body::{Body, Bytes, to_bytes};
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, Path, Request, State};
-use axum::http::header::{CACHE_CONTROL, CONNECTION, CONTENT_TYPE, HOST, HeaderName, HeaderValue};
+use axum::http::header::{
+    CACHE_CONTROL, CONNECTION, CONTENT_SECURITY_POLICY, CONTENT_TYPE, HOST, HeaderName,
+    HeaderValue, ORIGIN, REFERRER_POLICY, X_CONTENT_TYPE_OPTIONS, X_DNS_PREFETCH_CONTROL,
+    X_FRAME_OPTIONS,
+};
 use axum::http::{Method, StatusCode};
 use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post, put};
 use serde_json::{Value as Json, json};
-use sha2::{Digest, Sha256};
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
@@ -93,9 +96,12 @@ impl From<String> for HandlerError {
     }
 }
 
-/// The response's style nonce, set by the secure-headers layer for the page to read.
+/// The page's style nonce, set on its response for the security-headers layer to put in the policy.
 #[derive(Clone, Debug)]
 struct Nonce(String);
+
+/// The header of the process's write token.
+const TOKEN_HEADER: HeaderName = HeaderName::from_static("x-theway-token");
 
 /// What every route and guard reads.
 struct Shared {
@@ -218,11 +224,10 @@ fn header(req: &Request, name: HeaderName) -> Option<&str> {
     req.headers().get(name).and_then(|v| v.to_str().ok())
 }
 
-/// Whether two strings are equal, compared in constant time over their SHA-256.
+/// Whether two strings are equal, compared in constant time; only their length, which is not a secret, can end the
+/// comparison early.
 fn same_secret(a: &str, b: &str) -> bool {
-    let x: [u8; 32] = Sha256::digest(a.as_bytes()).into();
-    let y: [u8; 32] = Sha256::digest(b.as_bytes()).into();
-    constant_time_eq::constant_time_eq_32(&x, &y)
+    constant_time_eq::constant_time_eq(a.as_bytes(), b.as_bytes())
 }
 
 /// First, so it sees every final status, the guards' and the handler errors' included. The path is the URL's own,
@@ -243,38 +248,43 @@ async fn error_log(State(s): S, req: Request, next: Next) -> Response {
     res
 }
 
-/// The security headers of hono's `secureHeaders` with the dashboard's policy, on every response, with a fresh style
-/// nonce.
-async fn secure_headers(mut req: Request, next: Next) -> Response {
-    let nonce = random_hex(16).unwrap_or_default();
-    req.extensions_mut().insert(Nonce(nonce.clone()));
+/// The dashboard's security headers, on every response. The policy allows the page's own style nonce on the page
+/// alone; every other response gets `style-src 'self'`.
+async fn secure_headers(req: Request, next: Next) -> Response {
     let mut res = next.run(req).await;
+    let style = match res.extensions().get::<Nonce>() {
+        Some(Nonce(nonce)) => format!("'self' 'nonce-{nonce}'"),
+        None => "'self'".to_string(),
+    };
     let csp = format!(
-        "default-src 'none'; script-src 'self'; style-src 'self' 'nonce-{nonce}'; img-src 'self'; font-src 'self'; \
+        "default-src 'none'; script-src 'self'; style-src {style}; img-src 'self'; font-src 'self'; \
          connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
     );
     let h = res.headers_mut();
     for (name, value) in [
-        ("cross-origin-resource-policy", "same-origin"),
-        ("cross-origin-opener-policy", "same-origin"),
-        ("origin-agent-cluster", "?1"),
-        ("referrer-policy", "no-referrer"),
-        ("x-content-type-options", "nosniff"),
-        ("x-dns-prefetch-control", "off"),
-        ("x-download-options", "noopen"),
-        ("x-frame-options", "SAMEORIGIN"),
-        ("x-permitted-cross-domain-policies", "none"),
-        ("x-xss-protection", "0"),
+        (
+            HeaderName::from_static("cross-origin-resource-policy"),
+            "same-origin",
+        ),
+        (
+            HeaderName::from_static("cross-origin-opener-policy"),
+            "same-origin",
+        ),
+        (HeaderName::from_static("origin-agent-cluster"), "?1"),
+        (REFERRER_POLICY, "no-referrer"),
+        (X_CONTENT_TYPE_OPTIONS, "nosniff"),
+        (X_DNS_PREFETCH_CONTROL, "off"),
+        (X_FRAME_OPTIONS, "DENY"),
+        (
+            HeaderName::from_static("x-permitted-cross-domain-policies"),
+            "none",
+        ),
     ] {
-        h.insert(
-            HeaderName::from_static(name),
-            HeaderValue::from_static(value),
-        );
+        h.insert(name, HeaderValue::from_static(value));
     }
     if let Ok(v) = HeaderValue::from_str(&csp) {
-        h.insert(HeaderName::from_static("content-security-policy"), v);
+        h.insert(CONTENT_SECURITY_POLICY, v);
     }
-    h.remove("x-powered-by");
     res
 }
 
@@ -310,8 +320,8 @@ async fn write_guard(State(s): S, req: Request, next: Next) -> Response {
     if is_read(req.method()) {
         return next.run(req).await;
     }
-    let origin = header(&req, HeaderName::from_static("origin")).unwrap_or("");
-    let given = header(&req, HeaderName::from_static("x-theway-token"));
+    let origin = header(&req, ORIGIN).unwrap_or("");
+    let given = header(&req, TOKEN_HEADER);
     let own_origin = loopback(s.port)
         .iter()
         .any(|h| origin == format!("http://{h}"));
@@ -357,15 +367,20 @@ async fn body_limit(req: Request, next: Next) -> Response {
     next.run(Request::from_parts(parts, Body::empty())).await
 }
 
-async fn index(State(s): S, Extension(Nonce(nonce)): Extension<Nonce>) -> Response {
-    (
+/// The page, with a fresh style nonce; a 500 when no random bytes can be had for it.
+async fn index(State(s): S) -> Result<Response, HandlerError> {
+    let nonce =
+        random_hex(16).map_err(|e| HandlerError(format!("cannot make a style nonce: {e}")))?;
+    let mut res = (
         [
             (CONTENT_TYPE, "text/html; charset=utf-8"),
             (CACHE_CONTROL, "no-store"),
         ],
         page(&nonce, &s.token),
     )
-        .into_response()
+        .into_response();
+    res.extensions_mut().insert(Nonce(nonce));
+    Ok(res)
 }
 
 fn asset(kind: &'static str, body: &'static [u8]) -> Response {

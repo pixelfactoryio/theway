@@ -61,7 +61,7 @@ test("a Host other than 127.0.0.1:<port> or localhost:<port> gets 403 with the p
   expect((await get(home, "/", `localhost:${port}`)).status).toBe(200)
 })
 
-/** The secure headers every response carries; the policy's nonce matched by `CSP`. */
+/** The security headers every response carries; the policy matched by `PAGE_CSP` on the page, `CSP` elsewhere. */
 const SECURE = {
   "content-security-policy": "CSP",
   "cross-origin-opener-policy": "same-origin",
@@ -70,16 +70,16 @@ const SECURE = {
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
   "x-dns-prefetch-control": "off",
-  "x-download-options": "noopen",
-  "x-frame-options": "SAMEORIGIN",
+  "x-frame-options": "DENY",
   "x-permitted-cross-domain-policies": "none",
-  "x-xss-protection": "0",
 }
 
-const CSP =
+const PAGE_CSP =
   /^default-src 'none'; script-src 'self'; style-src 'self' 'nonce-[^']+'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'$/
+const CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
-test("the response headers are hono's secure headers, per route", async () => {
+test("the response headers are the dashboard's security headers, per route", async () => {
   const home = temp()
   const json = "application/json; charset=utf-8"
   const cases: [string, string | undefined, Record<string, string>][] = [
@@ -97,7 +97,8 @@ test("the response headers are hono's secure headers, per route", async () => {
     res.headers.forEach((value, name) => {
       if (!ignored.includes(name)) headers[name] = value
     })
-    expect(CSP.test(headers["content-security-policy"] ?? "")).toBe(true)
+    const csp = headers["content-security-policy"] ?? ""
+    expect([path, host, path === "/" ? PAGE_CSP.test(csp) : csp === CSP]).toEqual([path, host, true])
     headers["content-security-policy"] = "CSP"
     expect([path, host, headers]).toEqual([path, host, { ...SECURE, ...own }])
   }
