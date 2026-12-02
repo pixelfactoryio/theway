@@ -7,7 +7,7 @@ use std::str::FromStr;
 use yaml_edit::{YamlFile, YamlNode};
 
 use crate::assets::{Manifest, read_manifest, shipped, shipped_names, write_manifest};
-use crate::io::{PathError, shown, write_atomic};
+use crate::io::{PathError, remove_file_force, shown, write_atomic};
 use crate::language::parse_prompt_file;
 use crate::language_schema::VERSION;
 use crate::store::files::sha256;
@@ -44,18 +44,6 @@ const SHIPPED_DIRS: [ShippedDir; 4] = [
     },
 ];
 
-fn read(path: &Path) -> Result<Vec<u8>, PathError> {
-    fs::read(path).map_err(|e| PathError::new(path, e))
-}
-
-/// Removes the file at `path`; a missing one is not an error.
-fn remove_file_force(path: &Path) -> Result<(), PathError> {
-    match fs::remove_file(path) {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(PathError::new(path, e)),
-        _ => Ok(()),
-    }
-}
-
 /// `<rel>.bak` when it is free or already holds `current`, else the first free `<rel>.bak.<n>`.
 fn backup_path(home: &Path, rel: &str, current: &[u8]) -> String {
     let bak = format!("{rel}.bak");
@@ -91,7 +79,8 @@ fn retire_listed(
         if !path.exists() {
             continue;
         }
-        if *hash == sha256(&read(&path)?) {
+        let current = fs::read(&path).map_err(|e| PathError::new(&path, e))?;
+        if *hash == sha256(&current) {
             fs::remove_file(&path).map_err(|e| PathError::new(&path, e))?;
             out.push(format!("Removed {rel}: theway no longer ships it\n"));
         } else {
@@ -158,7 +147,7 @@ fn copy_shipped(home: &Path, out: &mut Vec<String>) -> Result<(), PathError> {
             if !dst.exists() {
                 write_atomic(&dst, &shipped, None)?;
             } else {
-                let current = read(&dst)?;
+                let current = fs::read(&dst).map_err(|e| PathError::new(&dst, e))?;
                 if current != shipped {
                     if old.is_some_and(|h| sha256(&current) == h) {
                         write_atomic(&dst, &shipped, None)?;

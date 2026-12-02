@@ -4,12 +4,12 @@ use std::fs;
 use std::path::PathBuf;
 
 use crate::dashboard::projects::{FOUND, folder_of};
-use crate::project::{key_of, without_verbatim};
+use crate::project::key_of;
 
 /// A fresh physical temporary folder; kept alive by the returned guard.
 fn base() -> (tempfile::TempDir, PathBuf) {
     let temp = tempfile::tempdir().unwrap();
-    let base = without_verbatim(fs::canonicalize(temp.path()).unwrap());
+    let base = dunce::canonicalize(temp.path()).unwrap();
     (temp, base)
 }
 

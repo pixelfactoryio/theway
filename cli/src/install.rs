@@ -1,7 +1,12 @@
 //! `theway install` and `theway uninstall`: the plugin in the Claude home, the data home, the permission rules of
 //! `settings.json`, the home pointer, and this binary in the install dir.
+//!
+//! Three layers: `InstallEnv` resolves every outside input once; `plan` and `uninstall_plan` make every refusal and
+//! choice, reading the disk but never writing, prompting or printing; `apply` and `uninstall_apply` write. Only
+//! `cmd_install` and `cmd_uninstall` prompt and print.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
+use std::ffi::OsString;
 use std::fs;
 use std::io::IsTerminal;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
@@ -13,11 +18,11 @@ use crate::config::opt_in_keys;
 use crate::error::CliError;
 use crate::init::init;
 use crate::io::{
-    Env, HomeSource, PathError, home_dir, is_dir, is_file, normalize, pointer_path, read_pointer,
-    remove_if_empty, resolve_path, shown, write_atomic,
+    Env, HomeSource, PathError, home_dir, is_dir, is_file, normalize, pointer_path, read_text,
+    remove_file_force, remove_if_empty, resolve_path, shown, sync_dir, temp_path, write_atomic,
+    write_temp,
 };
 use crate::output::{info, print, warning};
-use crate::project::without_verbatim;
 
 /// The plugin folders install copies into `<claude home>/skills/theway`; `home/` goes to the data home through init.
 const PLUGIN_DIRS: [&str; 3] = [".claude-plugin", "commands", "workflows"];
@@ -54,12 +59,71 @@ pub const OPT_IN_HINTS: [(&str, &str); 4] = [
 
 const CANCELLED: &str = "install cancelled; nothing was changed";
 
-fn version() -> &'static str {
-    env!("THEWAY_VERSION")
+/// Why install stopped when init could not write the data home: init has no path error to give.
+const DATA_HOME_STOP: &str = "the data home could not be written";
+
+/// Why install or uninstall did not finish, rendered as a `CliError` in one place (`From<InstallError>`).
+#[derive(Debug)]
+enum InstallError {
+    /// Refused before anything was written: the whole line.
+    Refused(String),
+    /// The user cancelled a prompt.
+    Cancelled,
+    /// A write of install failed: why, the labels of what was written before it, the folder that still holds the
+    /// previous plugin, and init's own error line for the data-home stop.
+    Stopped {
+        cause: String,
+        written: Vec<String>,
+        previous_plugin: Option<PathBuf>,
+        init_error: Option<String>,
+    },
+    /// A removal of uninstall failed: why, and the labels of what was removed before it.
+    UninstallStopped { cause: String, removed: Vec<String> },
+}
+
+impl From<InstallError> for CliError {
+    fn from(e: InstallError) -> Self {
+        match e {
+            InstallError::Refused(message) => CliError::Refused(message),
+            InstallError::Cancelled => CliError::Refused(CANCELLED.to_string()),
+            InstallError::Stopped {
+                cause,
+                written,
+                previous_plugin,
+                init_error,
+            } => {
+                let done = if written.is_empty() {
+                    "nothing was written".to_string()
+                } else {
+                    format!("already written: {}", written.join(", "))
+                };
+                let kept = previous_plugin
+                    .map(|old| format!("; the previous plugin is in {}", shown(&old)))
+                    .unwrap_or_default();
+                let line = format!("install stopped: {cause}; {done}{kept}");
+                match init_error {
+                    // init's error line, then the stop line.
+                    Some(first) => CliError::Lines {
+                        errors: vec![first, line],
+                        details: Vec::new(),
+                    },
+                    None => CliError::Message(line),
+                }
+            }
+            InstallError::UninstallStopped { cause, removed } => {
+                let done = if removed.is_empty() {
+                    "nothing was removed".to_string()
+                } else {
+                    format!("already removed: {}", removed.join(", "))
+                };
+                CliError::Message(format!("uninstall stopped: {cause}; {done}"))
+            }
+        }
+    }
 }
 
 /// The user's home folder, and the default data home under it.
-#[derive(Clone)]
+#[derive(Clone, Debug)]
 struct UserHome {
     dir: PathBuf,
     default_home: PathBuf,
@@ -67,15 +131,74 @@ struct UserHome {
 
 impl UserHome {
     fn find() -> Result<UserHome, CliError> {
-        let dir = home_dir()?;
+        let dir = resolve_path(&home_dir()?);
         let default_home = dir.join(".theway");
         Ok(UserHome { dir, default_home })
     }
 }
 
+/// Every outside input install and uninstall read, resolved once. The homes in it are resolved paths.
+#[derive(Debug)]
+struct InstallEnv {
+    user: UserHome,
+    /// The data home the environment names (`THEWAY_HOME`, else the pointer, else `~/.theway`), and its source.
+    home: PathBuf,
+    source: HomeSource,
+    /// The home the pointer names, `~/.theway` when there is no pointer: the home of the last install.
+    recorded: PathBuf,
+    /// `${CLAUDE_CONFIG_DIR:-~/.claude}`.
+    claude: PathBuf,
+    /// `${THEWAY_INSTALL_DIR:-~/.local/bin}`: where install writes the theway binary.
+    install_dir: PathBuf,
+    /// The home pointer file.
+    pointer: PathBuf,
+    /// The folders of `PATH`, in order, without the empty ones.
+    path_dirs: Vec<PathBuf>,
+    /// The running binary, and its identity; `None` when the system cannot say where it is.
+    exe: Option<PathBuf>,
+    running: Option<PathBuf>,
+    /// Whether stdin, stdout and stderr are all terminals: only then does install ask.
+    interactive: bool,
+}
+
+impl InstallEnv {
+    fn resolve(env: &Env) -> Result<InstallEnv, CliError> {
+        let user = UserHome::find()?;
+        let pointer = pointer_path()?;
+        let named = read_text(&pointer)
+            .map(|t| t.trim().to_string())
+            .unwrap_or_default();
+        let recorded = if named.is_empty() {
+            user.default_home.clone()
+        } else {
+            resolve_path(Path::new(&named))
+        };
+        let exe = std::env::current_exe().ok();
+        let running = exe.as_deref().map(identity);
+        Ok(InstallEnv {
+            // THEWAY_HOME and the pointer come resolved; ~/.theway is resolved here, under the resolved user home.
+            home: if env.source == HomeSource::Default {
+                user.default_home.clone()
+            } else {
+                env.home.clone()
+            },
+            source: env.source,
+            recorded,
+            claude: claude_home(std::env::var_os("CLAUDE_CONFIG_DIR"), &user),
+            install_dir: install_dir(std::env::var_os("THEWAY_INSTALL_DIR"), &user),
+            pointer,
+            path_dirs: path_dirs(std::env::var_os("PATH")),
+            exe,
+            running,
+            interactive: interactive(),
+            user,
+        })
+    }
+}
+
 /// `${CLAUDE_CONFIG_DIR:-~/.claude}`, the variable trimmed.
-fn claude_home(user: &UserHome) -> PathBuf {
-    let dir = std::env::var_os("CLAUDE_CONFIG_DIR").unwrap_or_default();
+fn claude_home(var: Option<OsString>, user: &UserHome) -> PathBuf {
+    let dir = var.unwrap_or_default();
     let dir = dir.to_string_lossy();
     let dir = dir.trim();
     if dir.is_empty() {
@@ -85,9 +208,9 @@ fn claude_home(user: &UserHome) -> PathBuf {
     }
 }
 
-/// `${THEWAY_INSTALL_DIR:-~/.local/bin}`: where install writes the theway binary.
-fn install_dir(user: &UserHome) -> PathBuf {
-    let dir = std::env::var_os("THEWAY_INSTALL_DIR").unwrap_or_default();
+/// `${THEWAY_INSTALL_DIR:-~/.local/bin}`.
+fn install_dir(var: Option<OsString>, user: &UserHome) -> PathBuf {
+    let dir = var.unwrap_or_default();
     if dir.is_empty() {
         user.dir.join(".local").join("bin")
     } else {
@@ -95,13 +218,26 @@ fn install_dir(user: &UserHome) -> PathBuf {
     }
 }
 
+/// The folders of a `PATH` value, in order, without the empty ones.
+fn path_dirs(path: Option<OsString>) -> Vec<PathBuf> {
+    std::env::split_paths(&path.unwrap_or_default())
+        .filter(|d| !d.as_os_str().is_empty())
+        .collect()
+}
+
+/// True when stdin, stdout and stderr are all terminals. The prompts draw on stderr.
+fn interactive() -> bool {
+    std::io::stdin().is_terminal()
+        && std::io::stdout().is_terminal()
+        && std::io::stderr().is_terminal()
+}
+
 /// `~/.theway` when `home` is the default home, else its absolute path.
-fn shown_home(home: &Path, user: &UserHome) -> String {
-    let home = resolve_path(home);
-    if home == resolve_path(&user.default_home) {
+fn shown_home(home: &Path, ienv: &InstallEnv) -> String {
+    if home == ienv.user.default_home {
         "~/.theway".to_string()
     } else {
-        shown(&home)
+        shown(home)
     }
 }
 
@@ -121,8 +257,8 @@ pub fn rule_path(abs: &str, windows: bool) -> String {
 }
 
 /// `<home>` as a permission-rule root: `~/.theway`, or `rule_path` of a custom home.
-fn rule_root(home: &Path, user: &UserHome) -> String {
-    let at = shown_home(home, user);
+fn rule_root(home: &Path, ienv: &InstallEnv) -> String {
+    let at = shown_home(home, ienv);
     if at.starts_with("~/") {
         at
     } else {
@@ -131,25 +267,15 @@ fn rule_root(home: &Path, user: &UserHome) -> String {
 }
 
 /// The rules that name a data home: reading it.
-fn home_rules(home: &Path, user: &UserHome) -> Vec<String> {
-    vec![format!("Read({}/**)", rule_root(home, user))]
+fn home_rules(home: &Path, ienv: &InstallEnv) -> Vec<String> {
+    vec![format!("Read({}/**)", rule_root(home, ienv))]
 }
 
 /// The allow rules for a data home: the CLI on `PATH` and reading the home.
-fn rules(home: &Path, user: &UserHome) -> Vec<String> {
+fn rules(home: &Path, ienv: &InstallEnv) -> Vec<String> {
     let mut all = vec!["Bash(theway:*)".to_string()];
-    all.extend(home_rules(home, user));
+    all.extend(home_rules(home, ienv));
     all
-}
-
-/// The home the pointer names, `~/.theway` when there is no pointer: the home of the last install.
-fn recorded_home(user: &UserHome) -> Result<PathBuf, CliError> {
-    let pointer = read_pointer()?;
-    Ok(if pointer.is_empty() {
-        user.default_home.clone()
-    } else {
-        resolve_path(Path::new(&pointer))
-    })
 }
 
 type Settings = Map<String, Json>;
@@ -190,15 +316,11 @@ fn refuse_settings(path: &Path, read: &SettingsRead) -> String {
         SettingsRead::Unreadable(reason) => {
             format!("cannot read {}: {reason}; nothing was changed", shown(path))
         }
-        _ => invalid_settings(path),
+        _ => format!(
+            "{} is not valid settings JSON; nothing was changed",
+            shown(path)
+        ),
     }
-}
-
-fn invalid_settings(path: &Path) -> String {
-    format!(
-        "{} is not valid settings JSON; nothing was changed",
-        shown(path)
-    )
 }
 
 /// The parent of `path`, `path` itself for a root.
@@ -311,6 +433,16 @@ fn cannot_write(path: &Path, reason: &str) -> String {
     )
 }
 
+/// Where writing the settings file at `path` lands and what it holds (`{}` when absent), or the refusal.
+fn settings_of(path: &Path) -> Result<(PathBuf, Settings), InstallError> {
+    let target =
+        settings_target(path).map_err(|e| InstallError::Refused(cannot_write(path, &e)))?;
+    match read_settings(&target) {
+        SettingsRead::Settings(s) => Ok((target, s)),
+        read => Err(InstallError::Refused(refuse_settings(path, &read))),
+    }
+}
+
 /// Writes `settings` to `target` (a resolved settings target), keeping its mode, `0600` when new.
 fn write_settings(target: &Path, settings: &Settings) -> Result<(), PathError> {
     let dir = dirname(target);
@@ -349,14 +481,6 @@ fn remove_all(path: &Path) -> Result<(), PathError> {
         Ok(_) => fs::remove_file(path),
     };
     match removed {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(PathError::new(path, e)),
-        _ => Ok(()),
-    }
-}
-
-/// Removes the file at `path`; nothing there is not an error, a folder is.
-fn remove_file_force(path: &Path) -> Result<(), PathError> {
-    match fs::remove_file(path) {
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(PathError::new(path, e)),
         _ => Ok(()),
     }
@@ -414,12 +538,75 @@ fn copy_plugin(home: &Path, written: &mut Vec<String>) -> Result<PathBuf, PathEr
     Ok(dest)
 }
 
-/// Copies this binary to `dest`, executable, replacing any previous copy in one rename.
-fn write_binary(dir: &Path, dest: &Path) -> Result<(), PathError> {
+/// `<dest>.old-<pid>`: where this process moves a binary that may be running.
+fn aside_path(dest: &Path) -> PathBuf {
+    let mut name = OsString::from(dest.as_os_str());
+    name.push(format!(".old-{}", std::process::id()));
+    PathBuf::from(name)
+}
+
+/// Copies the binary at `source` to `dest`, executable. On Unix one rename replaces any previous copy, even a running
+/// one; on Windows, where a running exe cannot be replaced, the previous copy is renamed aside first.
+fn write_binary(source: Option<&Path>, dir: &Path, dest: &Path) -> Result<(), PathError> {
     fs::create_dir_all(dir).map_err(|e| PathError::new(dir, e))?;
-    let exe = std::env::current_exe().map_err(|e| PathError::new(Path::new("theway"), e))?;
-    let data = fs::read(&exe).map_err(|e| PathError::new(&exe, e))?;
-    write_atomic(dest, &data, Some(0o755))
+    let exe = source.ok_or_else(|| {
+        PathError::new(
+            Path::new("theway"),
+            std::io::Error::other("cannot find the running binary"),
+        )
+    })?;
+    let data = fs::read(exe).map_err(|e| PathError::new(exe, e))?;
+    if WINDOWS {
+        replace_aside(dest, &data, &aside_path(dest))
+    } else {
+        write_atomic(dest, &data, Some(0o755))
+    }
+}
+
+/// Puts `data` at `dest`, executable, while a process may run the file there: the new file is written beside it,
+/// the old one renamed to `aside`, the new one renamed in (the old one renamed back when that fails), then the old
+/// one deleted unless it is still running. A running copy left at `aside` is deleted by the next `sweep_old`.
+fn replace_aside(dest: &Path, data: &[u8], aside: &Path) -> Result<(), PathError> {
+    if !occupied(dest) {
+        return write_atomic(dest, data, Some(0o755));
+    }
+    let tmp = temp_path(dest);
+    if let Err(e) = write_temp(&tmp, data, Some(0o755)) {
+        let _ = fs::remove_file(&tmp);
+        return Err(e);
+    }
+    if let Err(e) = fs::rename(dest, aside) {
+        let _ = fs::remove_file(&tmp);
+        return Err(PathError::new(dest, e));
+    }
+    if let Err(e) = fs::rename(&tmp, dest) {
+        let _ = fs::rename(aside, dest);
+        let _ = fs::remove_file(&tmp);
+        return Err(PathError::new(dest, e));
+    }
+    if let Some(dir) = dest.parent() {
+        sync_dir(dir);
+    }
+    // Windows refuses while that copy runs: not an error, the next sweep deletes it.
+    let _ = fs::remove_file(aside);
+    Ok(())
+}
+
+/// Deletes every `<binary>.old-*` file in `dir` that a previous install or uninstall moved aside, leaving the ones
+/// Windows refuses to delete because they are still running.
+fn sweep_old(dir: &Path) {
+    let prefix = format!("{BINARY_NAME}.old-");
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        if name.to_string_lossy().starts_with(&prefix)
+            && entry.file_type().is_ok_and(|t| t.is_file())
+        {
+            let _ = fs::remove_file(entry.path());
+        }
+    }
 }
 
 /// True when something (a file, a folder, a link, even a broken one) is at `path`.
@@ -441,6 +628,7 @@ fn is_theway_file(path: &Path) -> bool {
 }
 
 /// A file of theway's in the install dir: where it is and how a removal or stop line names it.
+#[derive(Debug)]
 struct Installed {
     path: PathBuf,
     label: &'static str,
@@ -448,12 +636,12 @@ struct Installed {
 
 /// The files of theway's that may be in the install dir: the binary; on Windows also the Node-era extensionless
 /// copy and its `theway.cmd` shim, in that order.
-fn installed_files(dir: &Path) -> Vec<Installed> {
+fn installed_files(dir: &Path, windows: bool) -> Vec<Installed> {
     let binary = Installed {
         path: dir.join(BINARY_NAME),
         label: "the theway binary",
     };
-    if !WINDOWS {
+    if !windows {
         return vec![binary];
     }
     vec![
@@ -480,13 +668,18 @@ fn write_pointer(path: &Path, home: &Path, custom: bool) -> Result<(), PathError
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times `identity` ran on this thread.
+    static IDENTITY_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// What a path is compared by: its physical path, else its resolved path; on Windows lowercased, since paths there
 /// are case-insensitive.
 fn identity(path: &Path) -> PathBuf {
-    let found = match fs::canonicalize(path) {
-        Ok(p) => without_verbatim(p),
-        Err(_) => resolve_path(path),
-    };
+    #[cfg(test)]
+    IDENTITY_CALLS.with(|calls| calls.set(calls.get() + 1));
+    let found = dunce::canonicalize(path).unwrap_or_else(|_| resolve_path(path));
     if WINDOWS {
         PathBuf::from(shown(&found).to_lowercase())
     } else {
@@ -494,9 +687,17 @@ fn identity(path: &Path) -> PathBuf {
     }
 }
 
-/// The identity of the running binary, `None` when the system cannot say where it is.
-fn running() -> Option<PathBuf> {
-    std::env::current_exe().ok().map(|p| identity(&p))
+/// The identities of the paths one run compares, each computed once.
+#[derive(Default)]
+struct Identities(HashMap<PathBuf, PathBuf>);
+
+impl Identities {
+    fn of(&mut self, path: &Path) -> PathBuf {
+        self.0
+            .entry(path.to_path_buf())
+            .or_insert_with(|| identity(path))
+            .clone()
+    }
 }
 
 /// True when `path` starts with a drive letter, a colon and a backslash.
@@ -505,16 +706,15 @@ fn on_drive(path: &str) -> bool {
     b.len() >= 3 && b[0].is_ascii_alphabetic() && b[1] == b':' && b[2] == b'\\'
 }
 
-/// Why install must not write rules for `t_home`: the rules would cover far more than theway's files.
-fn unsafe_home_reason(t_home: &Path, custom: bool, user: &UserHome) -> Result<(), &'static str> {
-    let home = resolve_path(t_home);
-    let text = shown(&home);
+/// Why install must not write rules for `home` (resolved): the rules would cover far more than theway's files.
+fn unsafe_home_reason(home: &Path, custom: bool, user: &UserHome) -> Result<(), &'static str> {
+    let text = shown(home);
     // Checked before any canonicalize, so a network host is never contacted: Claude Code's rules name only drive
     // paths.
     if WINDOWS && !on_drive(&text) {
         return Err("it is not on a drive letter");
     }
-    let real = identity(&home);
+    let real = identity(home);
     let user = identity(&user.dir);
     let below = format!("{}{MAIN_SEPARATOR}", shown(&real));
     if real == user || shown(&user).starts_with(&below) || real.parent().is_none() {
@@ -528,7 +728,8 @@ fn unsafe_home_reason(t_home: &Path, custom: bool, user: &UserHome) -> Result<()
 }
 
 /// True when `dir` is an npm `node_modules/.bin` folder, where npm puts its local and npx shims.
-fn is_npm_bin(dir: &str) -> bool {
+fn is_npm_bin(dir: &Path) -> bool {
+    let dir = dir.to_string_lossy();
     let parts: Vec<String> = dir
         .split(['\\', '/'])
         .filter(|p| !p.is_empty())
@@ -537,19 +738,8 @@ fn is_npm_bin(dir: &str) -> bool {
     parts.len() >= 2 && parts[parts.len() - 2] == "node_modules" && parts[parts.len() - 1] == ".bin"
 }
 
-/// The folders of `PATH`, in order, without the empty ones.
-fn path_dirs() -> Vec<String> {
-    let path = std::env::var_os("PATH").unwrap_or_default();
-    let delimiter = if WINDOWS { ';' } else { ':' };
-    path.to_string_lossy()
-        .split(delimiter)
-        .filter(|d| !d.is_empty())
-        .map(str::to_string)
-        .collect()
-}
-
 /// The theway copy of a `PATH` folder: an executable `theway`; on Windows `theway.exe`, else `theway.cmd`.
-fn copy_in(dir: &str) -> Option<PathBuf> {
+fn copy_in(dir: &Path) -> Option<PathBuf> {
     let names: &[&str] = if WINDOWS {
         &["theway.exe", "theway.cmd"]
     } else {
@@ -557,38 +747,40 @@ fn copy_in(dir: &str) -> Option<PathBuf> {
     };
     let found = names
         .iter()
-        .map(|n| normalize(&Path::new(dir).join(n)))
+        .map(|n| normalize(&dir.join(n)))
         .find(|p| is_file(p))?;
     access_exec(&found).ok()?;
     Some(found)
 }
 
-/// Every theway copy on `PATH`, in `PATH` order, each physical file once; on Windows outside npm's
+/// Every theway copy on `PATH` with its identity, in `PATH` order, each physical file once; on Windows outside npm's
 /// `node_modules\.bin` folders.
-fn copies_on_path() -> Vec<PathBuf> {
+fn copies_on_path(dirs: &[PathBuf], ids: &mut Identities) -> Vec<(PathBuf, PathBuf)> {
     let mut seen = HashSet::new();
     let mut copies = Vec::new();
-    for dir in path_dirs() {
-        if WINDOWS && is_npm_bin(&dir) {
+    for dir in dirs {
+        if WINDOWS && is_npm_bin(dir) {
             continue;
         }
-        let Some(candidate) = copy_in(&dir) else {
+        let Some(candidate) = copy_in(dir) else {
             continue;
         };
-        if seen.insert(identity(&candidate)) {
-            copies.push(candidate);
+        let id = ids.of(&candidate);
+        if seen.insert(id.clone()) {
+            copies.push((candidate, id));
         }
     }
     copies
 }
 
 /// How to put `dir` on `PATH` when it is missing, and the warning when another theway comes first.
-fn check_path(dir: &Path, installed: &Path) -> (Option<String>, Option<String>) {
-    let dirs = path_dirs();
+fn check_path(ienv: &InstallEnv, dir: &Path, installed: &Path) -> (Option<String>, Option<String>) {
+    let mut ids = Identities::default();
     let on_path = if WINDOWS {
-        dirs.iter().any(|d| identity(Path::new(d)) == identity(dir))
+        let want = ids.of(dir);
+        ienv.path_dirs.iter().any(|d| ids.of(d) == want)
     } else {
-        dirs.iter().any(|d| resolve_path(Path::new(d)) == dir)
+        ienv.path_dirs.iter().any(|d| resolve_path(d) == dir)
     };
     let at = shown(dir);
     let hint = (!on_path).then(|| {
@@ -598,12 +790,13 @@ fn check_path(dir: &Path, installed: &Path) -> (Option<String>, Option<String>) 
             format!("Add {at} to your PATH, e.g.: export PATH=\"{at}:$PATH\"\n")
         }
     });
-    let copies = copies_on_path();
+    let copies = copies_on_path(&ienv.path_dirs, &mut ids);
+    let installed_id = ids.of(installed);
     let warning = copies
         .first()
-        .filter(|first| identity(first) != identity(installed))
-        .map(|first| {
-            let all: Vec<String> = copies.iter().map(|c| shown(c)).collect();
+        .filter(|(_, first)| *first != installed_id)
+        .map(|(first, _)| {
+            let all: Vec<String> = copies.iter().map(|(c, _)| shown(c)).collect();
             format!(
                 "{} comes before {} on PATH, so the commands run it; theway copies on PATH: {}",
                 shown(first),
@@ -664,37 +857,22 @@ fn parse_standards(value: &str) -> Result<Vec<String>, String> {
     Err(unknown("none"))
 }
 
-/// True when stdin, stdout and stderr are all terminals: only then does install ask. The prompts draw on stderr.
-fn interactive() -> bool {
-    std::io::stdin().is_terminal()
-        && std::io::stdout().is_terminal()
-        && std::io::stderr().is_terminal()
-}
-
-/// Asks where to keep the data home; `None` when the user cancels.
+/// Asks where to keep the data home; `None` when the user cancels. An empty answer is the default `~/.theway`.
 fn ask_home(user: &UserHome) -> Option<PathBuf> {
     let check = user.clone();
     let answer: String = cliclack::input("Where should theway keep its data?")
         .placeholder("~/.theway")
         .default_input("~/.theway")
         .validate(move |value: &String| -> Result<(), String> {
-            if value.trim().is_empty() {
-                return Ok(());
-            }
             let home = expand_home(value, &check.dir)?;
-            let custom = home != resolve_path(&check.default_home);
+            let custom = home != check.default_home;
             unsafe_home_reason(&home, custom, &check)
                 .map_err(|reason| format!("refusing {}: {reason}", shown(&home)))
         })
         .interact()
         .ok()?;
-    let value = if answer.trim().is_empty() {
-        "~/.theway"
-    } else {
-        answer.as_str()
-    };
     // validate accepted it, so it expands.
-    expand_home(value, &user.dir).ok()
+    expand_home(&answer, &user.dir).ok()
 }
 
 /// Asks which opt-in standards to enable; `None` when the user cancels.
@@ -707,25 +885,20 @@ fn ask_standards() -> Option<Vec<String>> {
 }
 
 /// The folders and files install writes into directly, each of which must be writable before its first write.
-fn install_targets(
-    c_home: &Path,
-    t_home: &Path,
-    dir: &Path,
-    pointer: PathBuf,
-    custom: bool,
-) -> Vec<PathBuf> {
+fn install_targets(ienv: &InstallEnv, home: &Path, custom: bool) -> Vec<PathBuf> {
+    let c_home = &ienv.claude;
+    let pointer = &ienv.pointer;
     let mut targets = Vec::new();
     // copy_plugin writes <c_home>/.theway-install-<pid> and moves the previous plugin out to <c_home>/.theway-old-<pid>.
     targets.push(nearest_existing(c_home));
     targets.push(nearest_existing(&c_home.join("skills")));
     targets.extend(folders_in(&c_home.join("skills").join("theway")));
     // write_binary creates the folder when missing, else writes and renames in it.
-    targets.push(nearest_existing(dir));
-    let home = resolve_path(t_home);
-    targets.push(nearest_existing(&home));
-    if is_dir(&home) {
+    targets.push(nearest_existing(&ienv.install_dir));
+    targets.push(nearest_existing(home));
+    if is_dir(home) {
         // An unreadable home: init's failure is reported once the writes run.
-        let mut names: Vec<String> = fs::read_dir(&home)
+        let mut names: Vec<String> = fs::read_dir(home)
             .map(|entries| {
                 entries
                     .flatten()
@@ -746,26 +919,21 @@ fn install_targets(
         }
     }
     if custom {
-        targets.push(nearest_existing(&dirname(&pointer)));
+        targets.push(nearest_existing(&dirname(pointer)));
         // write_pointer overwrites the file in place; a dangling link is not checked, since writing through it
         // creates its target.
         if pointer.exists() {
-            targets.push(pointer);
+            targets.push(pointer.clone());
         }
-    } else if occupied(&pointer) {
-        targets.push(dirname(&pointer));
+    } else if occupied(pointer) {
+        targets.push(dirname(pointer));
     }
     targets
 }
 
-/// The settings with the rules of `t_home` added and the read rules of `previous` dropped; `None` when they hold
-/// exactly those already.
-fn with_rules(
-    settings: &Settings,
-    t_home: &Path,
-    previous: &Path,
-    user: &UserHome,
-) -> Option<Settings> {
+/// The settings with the rules of `home` added and the read rules of the recorded home dropped; `None` when they
+/// hold exactly those already.
+fn with_rules(settings: &Settings, home: &Path, ienv: &InstallEnv) -> Option<Settings> {
     let perms = match settings.get("permissions") {
         Some(Json::Object(p)) => p.clone(),
         _ => Map::new(),
@@ -775,8 +943,8 @@ fn with_rules(
         _ => vec![],
     };
     // The rules of the previous home when the home changed.
-    let current = rules(t_home, user);
-    let stale: Vec<String> = home_rules(previous, user)
+    let current = rules(home, ienv);
+    let stale: Vec<String> = home_rules(&ienv.recorded, ienv)
         .into_iter()
         .filter(|r| !current.contains(r))
         .collect();
@@ -803,167 +971,239 @@ fn with_rules(
     Some(settings)
 }
 
-/// The data home install writes to, or the error that stops it.
-fn chosen_home(env: &Env, home: Option<&str>, user: &UserHome) -> Result<PathBuf, CliError> {
-    if let Some(value) = home {
-        let expanded = expand_home(value, &user.dir).map_err(|e| {
-            CliError::Refused(format!(
-                "invalid --home '{value}': {e}; nothing was changed"
-            ))
-        })?;
-        let theway_home = std::env::var_os("THEWAY_HOME").unwrap_or_default();
-        if !theway_home.is_empty() && resolve_path(Path::new(&theway_home)) != expanded {
-            return Err(CliError::Refused(format!(
-                "--home {} and THEWAY_HOME {} differ; unset THEWAY_HOME or drop --home; nothing was changed",
-                shown(&expanded),
-                shown(&resolve_path(Path::new(&theway_home)))
-            )));
-        }
-        return Ok(expanded);
-    }
-    // THEWAY_HOME, else the pointer: an install run without THEWAY_HOME (as a reinstall usually is) keeps the
-    // recorded home.
-    let never_installed =
-        env.source == HomeSource::Default && !user.default_home.join("config.yaml").exists();
-    if never_installed && interactive() {
-        return ask_home(user).ok_or_else(|| CliError::Refused(CANCELLED.to_string()));
-    }
-    Ok(env.home.clone())
+/// What the command line asks of install: `--home`, `--standards`, and the home the user answered when asked.
+#[derive(Default)]
+struct Request<'a> {
+    home: Option<&'a str>,
+    standards: Option<&'a str>,
+    asked_home: Option<PathBuf>,
 }
 
-/// `theway install [--home <path>] [--standards <keys>]`: installs the plugin, the data home, the rules and this
-/// binary.
-pub fn cmd_install(env: &Env, home: Option<&str>, standards: Option<&str>) -> Result<(), CliError> {
-    let mut enabled: Vec<String> = vec![];
-    if let Some(value) = standards {
-        enabled = parse_standards(value).map_err(CliError::Message)?;
+/// True when install asks where to keep the data home: a first install from a terminal with neither `--home` nor
+/// `THEWAY_HOME` nor a pointer, and a valid `--standards` if any.
+fn asks_home(ienv: &InstallEnv, req: &Request) -> bool {
+    req.home.is_none()
+        && req.standards.is_none_or(|v| parse_standards(v).is_ok())
+        && ienv.interactive
+        && ienv.source == HomeSource::Default
+        && !ienv.user.default_home.join("config.yaml").exists()
+}
+
+/// The data home install writes to, or the refusal.
+fn chosen_home(ienv: &InstallEnv, req: &Request) -> Result<PathBuf, InstallError> {
+    let Some(value) = req.home else {
+        // THEWAY_HOME, else the pointer: an install run without THEWAY_HOME (as a reinstall usually is) keeps the
+        // recorded home.
+        return Ok(req.asked_home.clone().unwrap_or_else(|| ienv.home.clone()));
+    };
+    let expanded = expand_home(value, &ienv.user.dir).map_err(|e| {
+        InstallError::Refused(format!(
+            "invalid --home '{value}': {e}; nothing was changed"
+        ))
+    })?;
+    if ienv.source == HomeSource::Env && ienv.home != expanded {
+        return Err(InstallError::Refused(format!(
+            "--home {} and THEWAY_HOME {} differ; unset THEWAY_HOME or drop --home; nothing was changed",
+            shown(&expanded),
+            shown(&ienv.home)
+        )));
     }
+    Ok(expanded)
+}
 
-    let user = UserHome::find()?;
-    let c_home = claude_home(&user);
-    let t_home = chosen_home(env, home, &user)?;
-    let previous = recorded_home(&user)?;
-    let custom = t_home != resolve_path(&user.default_home);
-    let dir = install_dir(&user);
-    let dest = dir.join(BINARY_NAME);
-    let settings_path = c_home.join("settings.json");
-    let pointer = pointer_path()?;
+/// Everything install writes, decided before the first write.
+#[derive(Debug)]
+struct Plan {
+    claude: PathBuf,
+    /// The data home, and whether it is a custom one (not `~/.theway`).
+    home: PathBuf,
+    custom: bool,
+    /// The opt-in standards a new `config.yaml` turns on.
+    enabled: Vec<String>,
+    /// Whether to ask which opt-in standards to enable, and whether to say they are off: a first install without
+    /// `--standards`, from a terminal or not.
+    ask_standards: bool,
+    opt_in_note: bool,
+    config: PathBuf,
+    dir: PathBuf,
+    dest: PathBuf,
+    /// The binary to copy, and whether to copy it: not when it is already the one at `dest`.
+    source: Option<PathBuf>,
+    write_binary: bool,
+    /// The Node-era copies of theway in the install dir, removed once the binary is in place.
+    node_era: Vec<PathBuf>,
+    pointer: PathBuf,
+    had_pointer: bool,
+    /// Where the settings are written, and what, `None` when they hold the rules already.
+    settings_target: PathBuf,
+    settings: Option<Settings>,
+}
 
-    if let Err(reason) = unsafe_home_reason(&t_home, custom, &user) {
-        return Err(CliError::Refused(format!(
+/// Decides what install writes, or why it must not: every refusal comes before the first write. Reads the disk,
+/// never writes, prompts or prints.
+fn plan(ienv: &InstallEnv, req: &Request) -> Result<Plan, InstallError> {
+    let enabled = match req.standards {
+        Some(value) => parse_standards(value).map_err(InstallError::Refused)?,
+        None => vec![],
+    };
+    let home = chosen_home(ienv, req)?;
+    let custom = home != ienv.user.default_home;
+    if let Err(reason) = unsafe_home_reason(&home, custom, &ienv.user) {
+        return Err(InstallError::Refused(format!(
             "refusing data home {}: {reason}; set THEWAY_HOME or --home to a dedicated folder",
-            shown(&resolve_path(&t_home))
+            shown(&home)
         )));
     }
 
-    let target = settings_target(&settings_path)
-        .map_err(|e| CliError::Refused(cannot_write(&settings_path, &e)))?;
-    let settings = match read_settings(&target) {
-        SettingsRead::Settings(s) => s,
-        read => return Err(CliError::Refused(refuse_settings(&settings_path, &read))),
-    };
+    let (settings_target, settings) = settings_of(&ienv.claude.join("settings.json"))?;
 
+    let dir = ienv.install_dir.clone();
+    let dest = dir.join(BINARY_NAME);
     // Never replace another program that happens to be called theway: uninstall would not remove it either.
     if occupied(&dest) && !is_theway_file(&dest) {
-        return Err(CliError::Refused(format!(
+        return Err(InstallError::Refused(format!(
             "{} exists and is not a theway binary; nothing was changed. Remove it, or set THEWAY_INSTALL_DIR to another folder",
             shown(&dest)
         )));
     }
 
-    let config = resolve_path(&t_home).join("config.yaml");
+    let config = home.join("config.yaml");
     let first_install = !config.exists();
-    if standards.is_some() && !first_install {
-        return Err(CliError::Refused(format!(
+    if req.standards.is_some() && !first_install {
+        return Err(InstallError::Refused(format!(
             "--standards applies only to a first install; {} exists, so set standards.<key>.enabled there instead; nothing was changed",
             shown(&config)
         )));
     }
-    let asked = first_install && standards.is_none() && interactive();
-    if asked {
-        enabled = ask_standards().ok_or_else(|| CliError::Refused(CANCELLED.to_string()))?;
+    let ask_standards = first_install && req.standards.is_none() && ienv.interactive;
+
+    if let Some((path, reason)) = write_check(&install_targets(ienv, &home, custom)) {
+        return Err(InstallError::Refused(cannot_write(&path, &reason)));
     }
 
-    if let Some((path, reason)) = write_check(&install_targets(
-        &c_home,
-        &t_home,
-        &dir,
-        pointer.clone(),
+    // The running binary is already in place: writing it over itself would fail on Windows.
+    let write_binary = ienv.running.as_ref().is_none_or(|r| *r != identity(&dest));
+    let node_era = installed_files(&dir, WINDOWS)
+        .into_iter()
+        .skip(1)
+        .map(|f| f.path)
+        .filter(|p| is_theway_file(p))
+        .collect();
+    let settings = with_rules(&settings, &home, ienv);
+    Ok(Plan {
+        claude: ienv.claude.clone(),
         custom,
-    )) {
-        return Err(CliError::Refused(cannot_write(&path, &reason)));
-    }
+        enabled,
+        ask_standards,
+        opt_in_note: first_install && req.standards.is_none() && !ask_standards,
+        config,
+        source: ienv.exe.clone(),
+        write_binary,
+        node_era,
+        pointer: ienv.pointer.clone(),
+        had_pointer: occupied(&ienv.pointer),
+        settings_target,
+        settings,
+        dir,
+        dest,
+        home,
+    })
+}
 
-    // No rollback: a failure from here on names what was already written.
+/// What install wrote: the plugin folder.
+struct Applied {
+    plugin: PathBuf,
+}
+
+/// Why a write of `apply` failed.
+enum Stop {
+    Path(PathError),
+    /// init's error line.
+    DataHome(String),
+}
+
+impl From<PathError> for Stop {
+    fn from(e: PathError) -> Self {
+        Stop::Path(e)
+    }
+}
+
+/// Writes what `plan` decided, in this order: the binary, the Node-era removals, the plugin, the data home, the
+/// pointer, the settings. `out` gets the lines install prints on stdout as they come: init's progress lines and the
+/// opt-in note. No rollback: a failure names what was already written.
+fn apply(plan: &Plan, out: &mut dyn FnMut(&str)) -> Result<Applied, InstallError> {
+    if WINDOWS {
+        sweep_old(&plan.dir);
+    }
     let mut written: Vec<String> = vec![];
-    let stopped = |message: &str, written: &[String]| -> String {
-        let done = if written.is_empty() {
-            "nothing was written".to_string()
-        } else {
-            format!("already written: {}", written.join(", "))
-        };
-        let old = old_plugin(&c_home);
-        let kept = if old.exists() {
-            format!("; the previous plugin is in {}", shown(&old))
-        } else {
-            String::new()
-        };
-        format!("install stopped: {message}; {done}{kept}")
-    };
-    let steps = (|| -> Result<Result<PathBuf, CliError>, PathError> {
-        let plugin = copy_plugin(&c_home, &mut written)?;
-        // The running binary is already in place: writing it over itself would fail on Windows.
-        if running().is_none_or(|r| r != identity(&dest)) {
-            write_binary(&dir, &dest)?;
-            written.push(format!("the theway binary at {}", shown(&dest)));
+    let steps = (|| -> Result<PathBuf, Stop> {
+        if plan.write_binary {
+            write_binary(plan.source.as_deref(), &plan.dir, &plan.dest)?;
+            written.push(format!("the theway binary at {}", shown(&plan.dest)));
         }
-        for node_era in installed_files(&dir).iter().skip(1) {
-            if is_theway_file(&node_era.path) {
-                remove_file_force(&node_era.path)?;
-                written.push(format!(
-                    "removed the Node-era copy {}",
-                    shown(&node_era.path)
-                ));
-            }
+        for path in &plan.node_era {
+            remove_file_force(path)?;
+            written.push(format!("removed the Node-era copy {}", shown(path)));
         }
-        // init's progress lines, then its error, then the stop line.
-        let initialized = init(&t_home, &enabled);
-        print(&initialized.lines.concat());
+        let plugin = copy_plugin(&plan.claude, &mut written)?;
+        let initialized = init(&plan.home, &plan.enabled);
+        out(&initialized.lines.concat());
         if let Some(e) = initialized.error {
-            return Ok(Err(CliError::Lines {
-                errors: vec![e, stopped("the data home could not be written", &written)],
-                details: Vec::new(),
-            }));
+            return Err(Stop::DataHome(e));
         }
-        written.push(format!("the data home {}", shown(&t_home)));
-        if first_install && standards.is_none() && !asked {
-            print(&format!(
+        written.push(format!("the data home {}", shown(&plan.home)));
+        if plan.opt_in_note {
+            out(&format!(
                 "Opt-in standards are off ({}): set standards.<key>.enabled: true in {} to enable one\n",
                 opt_in_keys().join(", "),
-                shown(&config)
+                shown(&plan.config)
             ));
         }
-        let had_pointer = occupied(&pointer);
-        write_pointer(&pointer, &t_home, custom)?;
-        if custom {
-            written.push(format!("the home pointer {}", shown(&pointer)));
-        } else if had_pointer {
-            written.push(format!("removed the home pointer {}", shown(&pointer)));
+        write_pointer(&plan.pointer, &plan.home, plan.custom)?;
+        if plan.custom {
+            written.push(format!("the home pointer {}", shown(&plan.pointer)));
+        } else if plan.had_pointer {
+            written.push(format!("removed the home pointer {}", shown(&plan.pointer)));
         }
-        if let Some(updated) = with_rules(&settings, &t_home, &previous, &user) {
+        if let Some(updated) = &plan.settings {
             // The last write: it gets no label.
-            write_settings(&target, &updated)?;
+            write_settings(&plan.settings_target, updated)?;
         }
-        Ok(Ok(plugin))
+        Ok(plugin)
     })();
-    let plugin = match steps {
-        Ok(result) => result?,
-        Err(e) => {
-            return Err(CliError::Message(stopped(&e.to_string(), &written)));
-        }
+    let (cause, init_error) = match steps {
+        Ok(plugin) => return Ok(Applied { plugin }),
+        Err(Stop::Path(e)) => (e.to_string(), None),
+        Err(Stop::DataHome(e)) => (DATA_HOME_STOP.to_string(), Some(e)),
     };
+    let old = old_plugin(&plan.claude);
+    Err(InstallError::Stopped {
+        cause,
+        written,
+        previous_plugin: old.exists().then_some(old),
+        init_error,
+    })
+}
 
-    let (hint, warned) = check_path(&dir, &dest);
+/// `theway install [--home <path>] [--standards <keys>]`: installs the plugin, the data home, the rules and this
+/// binary.
+pub fn cmd_install(env: &Env, home: Option<&str>, standards: Option<&str>) -> Result<(), CliError> {
+    let ienv = InstallEnv::resolve(env)?;
+    let mut req = Request {
+        home,
+        standards,
+        asked_home: None,
+    };
+    if asks_home(&ienv, &req) {
+        req.asked_home = Some(ask_home(&ienv.user).ok_or(InstallError::Cancelled)?);
+    }
+    let mut plan = plan(&ienv, &req)?;
+    if plan.ask_standards {
+        plan.enabled = ask_standards().ok_or(InstallError::Cancelled)?;
+    }
+    let applied = apply(&plan, &mut |text| print(text))?;
+
+    let (hint, warned) = check_path(&ienv, &plan.dir, &plan.dest);
     if let Some(hint) = hint {
         print(&hint);
     }
@@ -972,135 +1212,174 @@ pub fn cmd_install(env: &Env, home: Option<&str>, standards: Option<&str>) -> Re
     }
     print(&format!(
         "Installed theway {} to {} (theway@skills-dir), {} and {}. Start a new Claude Code session or run /reload-plugins.\n",
-        version(),
-        shown(&plugin),
-        shown(&dest),
-        shown(&t_home)
+        env!("THEWAY_VERSION"),
+        shown(&applied.plugin),
+        shown(&plan.dest),
+        shown(&plan.home)
     ));
     Ok(())
 }
 
-/// `theway uninstall`: removes the plugin, the binary, the pointer and the rules, and keeps the data home.
-pub fn cmd_uninstall(env: &Env) -> Result<(), CliError> {
-    let user = UserHome::find()?;
-    let c_home = claude_home(&user);
-    let t_home = env.home.clone();
+/// Everything uninstall removes, decided before the first removal.
+#[derive(Debug)]
+struct UninstallPlan {
+    claude: PathBuf,
+    /// The data home, which uninstall keeps.
+    home: PathBuf,
+    plugin: PathBuf,
+    had_plugin: bool,
+    dir: PathBuf,
+    /// theway's own files in the install dir, in order.
+    files: Vec<Installed>,
+    /// On Windows, where the running installed exe (the first of `files`) is moved, since it cannot be deleted.
+    moved_aside: Option<PathBuf>,
+    pointer: PathBuf,
+    had_pointer: bool,
+    /// Where the settings are written, and what, `None` when they hold no rule of theway's.
+    settings_file: PathBuf,
+    settings: Option<Settings>,
+}
+
+/// Decides what uninstall removes, or why it must not. Reads the disk, never writes, prompts or prints.
+fn uninstall_plan(ienv: &InstallEnv) -> Result<UninstallPlan, InstallError> {
     // Every home theway may have rules for: the resolved one, the one the pointer names, and ~/.theway.
-    let mut homes: Vec<PathBuf> = vec![];
-    for h in [
-        t_home.clone(),
-        recorded_home(&user)?,
-        user.default_home.clone(),
-    ] {
+    let mut homes: Vec<&PathBuf> = vec![];
+    for h in [&ienv.home, &ienv.recorded, &ienv.user.default_home] {
         if !homes.contains(&h) {
             homes.push(h);
         }
     }
-    let settings_path = c_home.join("settings.json");
+    let settings_path = ienv.claude.join("settings.json");
     let mut settings_file = settings_path.clone();
-    if occupied(&settings_path) {
-        settings_file = settings_target(&settings_path)
-            .map_err(|e| CliError::Refused(cannot_write(&settings_path, &e)))?;
-    }
     let mut settings: Option<Settings> = None;
-    if settings_path.exists() {
-        match read_settings(&settings_file) {
-            SettingsRead::Settings(s) => settings = Some(s),
-            read => return Err(CliError::Refused(refuse_settings(&settings_path, &read))),
+    if occupied(&settings_path) {
+        let (target, read) = settings_of(&settings_path)?;
+        settings_file = target;
+        if settings_path.exists() {
+            settings = Some(read);
         }
     }
+    let settings = settings.and_then(|mut s| {
+        let Some(Json::Array(allow)) = s.get("permissions").and_then(|p| p.get("allow")) else {
+            return None;
+        };
+        let drop: Vec<String> = homes.iter().flat_map(|h| rules(h, ienv)).collect();
+        let kept: Vec<Json> = allow
+            .iter()
+            .filter(|r| !matches!(r, Json::String(t) if drop.contains(t)))
+            .cloned()
+            .collect();
+        if kept.len() == allow.len() {
+            return None;
+        }
+        if let Some(Json::Object(perms)) = s.get_mut("permissions") {
+            perms.insert("allow".to_string(), Json::Array(kept));
+        }
+        Some(s)
+    });
 
-    let plugin = c_home.join("skills").join("theway");
+    let plugin = ienv.claude.join("skills").join("theway");
     let had_plugin = occupied(&plugin);
-    let dir = install_dir(&user);
-    // Windows does not delete a running exe: uninstall run from the installed copy keeps it.
-    let exe = dir.join(BINARY_NAME);
-    let kept_exe = WINDOWS && running().is_some_and(|r| r == identity(&exe));
+    let dir = ienv.install_dir.clone();
     // Only theway's own files are removed, never another program that happens to be called theway.
-    let removed: Vec<Installed> = installed_files(&dir)
+    let files: Vec<Installed> = installed_files(&dir, WINDOWS)
         .into_iter()
-        .filter(|f| !(kept_exe && f.path == exe) && is_theway_file(&f.path))
+        .filter(|f| is_theway_file(&f.path))
         .collect();
-    let pointer = pointer_path()?;
-    let had_pointer = occupied(&pointer);
+    // Windows does not delete a running exe, but renames it: uninstall run from the installed copy moves it aside.
+    let exe = dir.join(BINARY_NAME);
+    let moved_aside = (WINDOWS
+        && files.first().is_some_and(|f| f.path == exe)
+        && ienv.running.as_ref().is_some_and(|r| *r == identity(&exe)))
+    .then(|| aside_path(&exe));
+    let had_pointer = occupied(&ienv.pointer);
     let mut targets: Vec<PathBuf> = vec![];
     if had_plugin {
-        targets.push(c_home.join("skills"));
+        targets.push(ienv.claude.join("skills"));
         targets.extend(folders_in(&plugin));
     }
-    if !removed.is_empty() {
+    if !files.is_empty() {
         targets.push(dir.clone());
     }
     if had_pointer {
-        targets.push(dirname(&pointer));
+        targets.push(dirname(&ienv.pointer));
     }
     if let Some((path, reason)) = write_check(&targets) {
-        return Err(CliError::Refused(cannot_write(&path, &reason)));
+        return Err(InstallError::Refused(cannot_write(&path, &reason)));
     }
+    Ok(UninstallPlan {
+        claude: ienv.claude.clone(),
+        home: ienv.home.clone(),
+        plugin,
+        had_plugin,
+        dir,
+        files,
+        moved_aside,
+        pointer: ienv.pointer.clone(),
+        had_pointer,
+        settings_file,
+        settings,
+    })
+}
 
-    // No rollback: a failure from here on names what was already removed.
+/// Removes what `uninstall_plan` decided, in this order: the plugin, theway's files in the install dir, the pointer,
+/// the rules. No rollback: a failure names what was already removed.
+fn uninstall_apply(plan: &UninstallPlan) -> Result<(), InstallError> {
+    if WINDOWS {
+        sweep_old(&plan.dir);
+    }
     let mut gone: Vec<String> = vec![];
     let steps = (|| -> Result<(), PathError> {
-        remove_all(&plugin)?;
-        if had_plugin {
-            gone.push(format!("the plugin in {}", shown(&plugin)));
+        remove_all(&plan.plugin)?;
+        if plan.had_plugin {
+            gone.push(format!("the plugin in {}", shown(&plan.plugin)));
         }
-        for f in &removed {
-            remove_file_force(&f.path)?;
+        for (i, f) in plan.files.iter().enumerate() {
+            match &plan.moved_aside {
+                Some(aside) if i == 0 => {
+                    fs::rename(&f.path, aside).map_err(|e| PathError::new(&f.path, e))?
+                }
+                _ => remove_file_force(&f.path)?,
+            }
             gone.push(format!("{} at {}", f.label, shown(&f.path)));
         }
-        remove_file_force(&pointer)?;
-        remove_if_empty(&dirname(&pointer));
-        if had_pointer {
-            gone.push(format!("the home pointer {}", shown(&pointer)));
+        remove_file_force(&plan.pointer)?;
+        remove_if_empty(&dirname(&plan.pointer));
+        if plan.had_pointer {
+            gone.push(format!("the home pointer {}", shown(&plan.pointer)));
         }
-        let allow = match settings
-            .as_ref()
-            .and_then(|s| s.get("permissions"))
-            .and_then(|p| p.get("allow"))
-        {
-            Some(Json::Array(a)) => Some(a.clone()),
-            _ => None,
-        };
-        if let (Some(mut s), Some(allow)) = (settings, allow) {
-            let drop: Vec<String> = homes.iter().flat_map(|h| rules(h, &user)).collect();
-            let kept: Vec<Json> = allow
-                .iter()
-                .filter(|r| !matches!(r, Json::String(t) if drop.contains(t)))
-                .cloned()
-                .collect();
-            if kept.len() != allow.len() {
-                if let Some(Json::Object(perms)) = s.get_mut("permissions") {
-                    perms.insert("allow".to_string(), Json::Array(kept));
-                }
-                // The last write: it gets no label.
-                write_settings(&settings_file, &s)?;
-            }
+        if let Some(settings) = &plan.settings {
+            // The last write: it gets no label.
+            write_settings(&plan.settings_file, settings)?;
         }
         Ok(())
     })();
-    if let Err(e) = steps {
-        let done = if gone.is_empty() {
-            "nothing was removed".to_string()
-        } else {
-            format!("already removed: {}", gone.join(", "))
-        };
-        return Err(CliError::Message(format!("uninstall stopped: {e}; {done}")));
-    }
+    steps.map_err(|e| InstallError::UninstallStopped {
+        cause: e.to_string(),
+        removed: gone,
+    })
+}
 
-    let bin: String = removed
+/// `theway uninstall`: removes the plugin, the binary, the pointer and the rules, and keeps the data home.
+pub fn cmd_uninstall(env: &Env) -> Result<(), CliError> {
+    let ienv = InstallEnv::resolve(env)?;
+    let plan = uninstall_plan(&ienv)?;
+    uninstall_apply(&plan)?;
+    let bin: String = plan
+        .files
         .iter()
         .map(|f| format!(" and {}", shown(&f.path)))
         .collect();
     print(&format!(
         "Removed theway from {}{bin}. {} was kept.\n",
-        shown(&c_home),
-        shown(&t_home)
+        shown(&plan.claude),
+        shown(&plan.home)
     ));
-    if kept_exe {
+    if let (Some(aside), Some(exe)) = (&plan.moved_aside, plan.files.first()) {
         info(&format!(
-            "{} is running and was kept; delete it by hand",
-            shown(&exe)
+            "{} is still running; it was moved to {} and is deleted by the next install, or by hand once it exits",
+            shown(&exe.path),
+            shown(aside)
         ));
     }
     Ok(())

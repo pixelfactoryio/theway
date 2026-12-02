@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test"
-import { spawnSync } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { createHash } from "node:crypto"
 import {
   accessSync,
@@ -21,7 +21,7 @@ import { homedir, tmpdir } from "node:os"
 import { basename, delimiter, dirname, join, parse, resolve } from "node:path"
 import { OPT_IN_KEYS } from "../src/core/config"
 import { expandHome, OPT_IN_HINTS, rulePath } from "../src/install"
-import { put, THEWAY_BIN } from "./helpers"
+import { escapeRegExp, put, THEWAY_BIN } from "./helpers"
 
 const REPO = join(import.meta.dirname, "..")
 const CLI = join(REPO, "dist", "theway.js")
@@ -1226,15 +1226,73 @@ test.skipIf(process.platform !== "win32")("uninstall removes a Node-era theway a
   )
 })
 
-test.skipIf(process.platform !== "win32")("uninstall run from the installed theway.exe keeps it and says so", () => {
-  const env = setup({ defaultHome: true })
-  expect(run(env, "install").status).toBe(0)
-  const res = runInstalled(env, "uninstall")
-  expect(res.status).toBe(0)
-  expect(res.stdout).toBe(`Removed theway from ${env.claude}. ${env.theway} was kept.\n`)
-  expect(res.stderr).toBe(`theway: ${bin(env)} is running and was kept; delete it by hand\n`)
-  expect(existsSync(bin(env))).toBe(true)
-})
+test.skipIf(process.platform !== "win32")(
+  "uninstall run from the installed theway.exe moves it aside and says so",
+  () => {
+    const env = setup({ defaultHome: true })
+    expect(run(env, "install").status).toBe(0)
+    const res = runInstalled(env, "uninstall")
+    expect(res.status).toBe(0)
+    expect(res.stdout).toBe(`Removed theway from ${env.claude} and ${bin(env)}. ${env.theway} was kept.\n`)
+    expect(res.stderr).toMatch(
+      new RegExp(
+        `^theway: ${escapeRegExp(bin(env))} is still running; it was moved to ${escapeRegExp(bin(env))}\\.old-\\d+ and is deleted by the next install, or by hand once it exits\n$`,
+      ),
+    )
+    expect(existsSync(bin(env))).toBe(false)
+  },
+)
+
+/** The `theway.exe.old-<pid>` copies install or uninstall moved aside in the install dir. */
+const movedAside = (env: Env) => readdirSync(dirname(bin(env))).filter((n) => /^theway\.exe\.old-\d+$/.test(n))
+
+test.skipIf(process.platform !== "win32")(
+  "install over a running theway.exe moves it aside, and the next install deletes it once it exited",
+  async () => {
+    const env = setup({ defaultHome: true })
+    expect(run(env, "install").status).toBe(0)
+    const dashboard = spawn(bin(env), ["dashboard", "--port", "0"], {
+      cwd: env.root,
+      env: vars(env),
+      stdio: ["ignore", "pipe", "pipe"],
+    })
+    const exited = new Promise<void>((done) => dashboard.on("exit", () => done()))
+    try {
+      let stdout = ""
+      await new Promise<void>((done, fail) => {
+        dashboard.stdout.setEncoding("utf-8")
+        dashboard.stdout.on("data", (d: string) => {
+          stdout += d
+          if (stdout.includes("\n")) done()
+        })
+        dashboard.on("exit", (code) => fail(new Error(`theway dashboard exited (${code})`)))
+      })
+      expect(stdout).toMatch(/^theway dashboard: http:\/\/127\.0\.0\.1:\d+\/\n$/)
+      const res = run(env, "install")
+      expect(res.status).toBe(0)
+      expect(readFileSync(bin(env))).toEqual(readFileSync(THEWAY_BIN))
+      expect(movedAside(env).length).toBe(1)
+    } finally {
+      dashboard.kill("SIGTERM")
+      await exited
+    }
+    expect(run(env, "install").status).toBe(0)
+    expect(movedAside(env)).toEqual([])
+  },
+)
+
+test.skipIf(process.platform !== "win32")(
+  "install after an uninstall run from the installed theway.exe deletes the copy it moved aside",
+  () => {
+    const env = setup({ defaultHome: true })
+    expect(run(env, "install").status).toBe(0)
+    expect(runInstalled(env, "uninstall").status).toBe(0)
+    expect(movedAside(env).length).toBe(1)
+    expect(run(env, "install").status).toBe(0)
+    expect(movedAside(env)).toEqual([])
+    expect(readFileSync(bin(env))).toEqual(readFileSync(THEWAY_BIN))
+  },
+)
 
 const refusedHome = (home: string, reason: string) =>
   `theway: refusing data home ${home}: ${reason}; set THEWAY_HOME or --home to a dedicated folder\n`

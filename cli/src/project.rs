@@ -26,24 +26,10 @@ fn rev_parse(cwd: &Path, flags: &[&str]) -> Option<String> {
     Some(String::from_utf8_lossy(&out.stdout).trim().to_string())
 }
 
-/// `path` without the `\\?\` prefix `canonicalize` gives on Windows (`\\?\UNC\` becomes `\\`).
-pub fn without_verbatim(path: PathBuf) -> PathBuf {
-    let text = path.to_string_lossy();
-    if let Some(rest) = text.strip_prefix(r"\\?\UNC\") {
-        return PathBuf::from(format!(r"\\{rest}"));
-    }
-    if let Some(rest) = text.strip_prefix(r"\\?\") {
-        return PathBuf::from(rest);
-    }
-    path
-}
-
-/// The physical path of `path`, `path` itself when it cannot be resolved.
+/// The physical path of `path`, `path` itself when it cannot be resolved; on Windows without the `\\?\` prefix
+/// unless the path needs it.
 fn physical(path: PathBuf) -> PathBuf {
-    match std::fs::canonicalize(&path) {
-        Ok(p) => without_verbatim(p),
-        Err(_) => path,
-    }
+    dunce::canonicalize(&path).unwrap_or(path)
 }
 
 /// The project root: the main repository's root from a repository, any of its subfolders or a linked worktree; the
