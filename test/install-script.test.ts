@@ -18,9 +18,9 @@ const PLATFORMS: [string, string, string][] = [
   ["Linux", "aarch64", "aarch64-unknown-linux-musl"],
 ]
 
-/** The path of a command on the test machine, or undefined. */
+/** The path of a command on the test machine, or undefined; always undefined where there is no `/bin/sh`. */
 const which = (cmd: string): string | undefined =>
-  spawnSync("/bin/sh", ["-c", `command -v ${cmd}`], { encoding: "utf-8" }).stdout.trim() || undefined
+  (spawnSync("/bin/sh", ["-c", `command -v ${cmd}`], { encoding: "utf-8" }).stdout ?? "").trim() || undefined
 
 /** The commands the script calls besides `uname` and `curl`; `gzip` is the one GNU tar runs for `-z`. */
 const TOOLS = ["tar", "gzip", "mktemp", "rm", "awk", "sha256sum", "shasum"].flatMap((cmd) => {
