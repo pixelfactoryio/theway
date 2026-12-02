@@ -10,7 +10,7 @@ use serde_json::{Value as Json, json};
 use similar::{Algorithm, ChangeTag, TextDiff};
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::sync::LazyLock;
+use std::sync::{LazyLock, PoisonError};
 
 use crate::io::{PathError, is_file, read_bytes, read_names, write_atomic};
 use crate::output::warning;
@@ -135,7 +135,8 @@ pub fn write_file(
     write_checked(ctx, kind, project, name, text, base)
 }
 
-/// `write_file` once its project and name are checked.
+/// `write_file` once its project and name are checked. It holds the home's write lock from the read of the current
+/// text to the write: with no `.await` inside, the base check and the write are one step for every handler.
 fn write_checked(
     ctx: &Ctx,
     kind: Kind,
@@ -144,6 +145,7 @@ fn write_checked(
     text: &str,
     base: Option<&str>,
 ) -> Answer {
+    let _held = ctx.writes.lock().unwrap_or_else(PoisonError::into_inner);
     let path = abs_path(ctx, kind, project, name);
     let current = if is_file(&path) {
         match fs::read(&path) {

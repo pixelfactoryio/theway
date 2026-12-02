@@ -3,6 +3,7 @@
 use serde_json::{Value as Json, json};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 use crate::io::{is_dir, read_names, shown};
 use crate::project::{key_of, recorded_root};
@@ -19,11 +20,31 @@ fn subfolders(dir: &Path) -> Vec<String> {
         .collect()
 }
 
+/// The folders `folder_of` found in this process, by project key.
+pub(super) static FOUND: LazyLock<Mutex<HashMap<String, PathBuf>>> = LazyLock::new(Mutex::default);
+
+/// The folder whose project key is `key`, as `walk_from_root` finds it. A found folder is kept for the process and
+/// used again while it is still a folder; once it is not, it is dropped and the walk runs again. `None` is not
+/// kept, so a folder made later is found on the next call.
+pub fn folder_of(key: &str) -> Option<PathBuf> {
+    let found = || FOUND.lock().unwrap_or_else(PoisonError::into_inner);
+    let kept = found().get(key).cloned();
+    if let Some(folder) = kept {
+        if is_dir(&folder) {
+            return Some(folder);
+        }
+        found().remove(key);
+    }
+    let folder = walk_from_root(key)?;
+    found().insert(key.to_string(), folder.clone());
+    Some(folder)
+}
+
 /// The folder whose project key is `key`, found depth first from `/`: at each level, the subfolders whose `-` + key
 /// of their name starts what is left of the key, longest match first, backtracking to the next shorter one when a
 /// branch ends before the key is used up. `None` when no folder uses it all. On Windows, a drive key (`C--Users-x`)
 /// starts at its drive root (`C:\`) with the rest (`-Users-x`).
-pub fn folder_of(key: &str) -> Option<PathBuf> {
+fn walk_from_root(key: &str) -> Option<PathBuf> {
     let bytes = key.as_bytes();
     let drive =
         cfg!(windows) && bytes.len() >= 3 && bytes[0].is_ascii_alphabetic() && &key[1..3] == "--";

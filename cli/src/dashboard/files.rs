@@ -12,12 +12,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::ids::is_name;
-use crate::io::{Overlay, PathError, is_file, read_bytes};
+use crate::io::{Overlay, PathError, is_file, read_bytes, read_text_in};
 use crate::language::{
     Scope, WorkflowFileItem, list_prompt_files, list_workflow_files, marked_path,
-    parse_prompt_file, resolve_workflow_file,
+    parse_prompt_file, resolve_workflow_file, workflow_names,
 };
-use crate::language_schema::{VERSION, matrix_of, prompt_ref};
+use crate::language_schema::{VERSION, is_default_workflow, matrix_of, prompt_ref};
 use crate::output::warn_quiet;
 use crate::project::project_dir;
 use crate::step_files::Kind;
@@ -123,26 +123,43 @@ fn workflow_files(ctx: &Ctx) -> Vec<Listed> {
 }
 
 /// The line `theway workflow` prints when the file `name` of `project` (`None`: a global file) sets `default: true`
-/// and so does another workflow of its own context, without its `theway: ` prefix; `None` otherwise.
-fn second_default(
-    context: &[WorkflowFileItem],
-    project: Option<&str>,
-    name: &str,
-) -> Option<String> {
-    let marked: Vec<&WorkflowFileItem> = context.iter().filter(|w| w.default).collect();
+/// and so does another workflow of its own context, without its `theway: ` prefix; `None` otherwise. `marked` are
+/// the workflows of that context that set it, by name and scope.
+fn second_default(marked: &[(&str, Scope)], project: Option<&str>, name: &str) -> Option<String> {
     let scope = if project.is_none() {
         Scope::Global
     } else {
         Scope::Project
     };
-    if marked.len() < 2 || !marked.iter().any(|w| w.name == name && w.scope == scope) {
+    if marked.len() < 2 || !marked.contains(&(name, scope)) {
         return None;
     }
     let paths: Vec<String> = marked
         .iter()
-        .map(|w| marked_path(project, &w.name, w.scope))
+        .map(|(n, s)| marked_path(project, n, *s))
         .collect();
     Some(format!("{} both set default: true", join_and(&paths)))
+}
+
+/// The workflows of the context of `project` (`None`: the global one) that set `default: true`, by name and scope:
+/// each file's `version` and `default` read, nothing resolved. With `overlay`, the files it holds are read from it.
+fn default_workflows(
+    ctx: &Ctx,
+    project: Option<&str>,
+    overlay: Option<&Overlay>,
+) -> Vec<(String, Scope)> {
+    workflow_names(&ctx.home, project, overlay)
+        .into_iter()
+        .filter(|w| {
+            read_text_in(&w.path, overlay)
+                .ok()
+                .and_then(|t| parse_yaml(&t).ok())
+                .is_some_and(|r| {
+                    r.is_map() && is_default_workflow(r.get("version"), r.get("default"))
+                })
+        })
+        .map(|w| (w.name, w.scope))
+        .collect()
 }
 
 /// Where the steps of a resolved workflow run: one place, `mixed`, or null without steps.
@@ -171,7 +188,12 @@ pub fn list_workflows(ctx: &Ctx) -> Json {
                  item,
                  context,
              }| {
-                let second = second_default(&context, project.as_deref(), &name);
+                let marked: Vec<(&str, Scope)> = context
+                    .iter()
+                    .filter(|w| w.default)
+                    .map(|w| (w.name.as_str(), w.scope))
+                    .collect();
+                let second = second_default(&marked, project.as_deref(), &name);
                 let prefix = format!("workflows/{name}.yaml: ");
                 let mut errors: Vec<String> = item.errors.iter().map(|l| own(l, &prefix)).collect();
                 errors.extend(second);
@@ -278,17 +300,33 @@ fn prompt_id(project: Option<&str>, name: &str) -> String {
     format!("{}/{name}", project.unwrap_or(""))
 }
 
+/// Every workflow file of the home, the global ones then each project's own, by name and project, with its path;
+/// none is read.
+fn workflow_paths(ctx: &Ctx) -> Vec<(String, Option<String>, PathBuf)> {
+    let mut out: Vec<(String, Option<String>, PathBuf)> = workflow_names(&ctx.home, None, None)
+        .into_iter()
+        .map(|w| (w.name, None, w.path))
+        .collect();
+    for key in ctx.store.project_keys() {
+        for w in workflow_names(&ctx.home, Some(&key), None) {
+            if w.scope == Scope::Project {
+                out.push((w.name, Some(key.clone()), w.path));
+            }
+        }
+    }
+    out
+}
+
 /// The uses of every prompt file, by its id: a global workflow counts for the global prompt of that name, a
-/// project's workflow for its project's own prompt of that name, else the global one.
+/// project's workflow for its project's own prompt of that name, else the global one. Each workflow file is read once.
 fn uses_by_prompt(ctx: &Ctx, prompts: &[(String, Option<String>)]) -> HashMap<String, Vec<Use>> {
     let listed: HashSet<String> = prompts
         .iter()
         .map(|(n, p)| prompt_id(p.as_deref(), n))
         .collect();
     let mut out: HashMap<String, Vec<Use>> = HashMap::new();
-    for Listed { name, project, .. } in workflow_files(ctx) {
-        let Some(bytes) = read_bytes(&abs_path(ctx, Kind::Workflows, project.as_deref(), &name))
-        else {
+    for (name, project, path) in workflow_paths(ctx) {
+        let Some(bytes) = read_bytes(&path) else {
             continue;
         };
         for (prompt, step, as_) in uses_of(&String::from_utf8_lossy(&bytes)) {
@@ -444,12 +482,11 @@ pub fn list_prompts(ctx: &Ctx) -> Json {
     json!({ "folder": tilde(&ctx.home.join("prompts")), "prompts": prompts })
 }
 
-/// The line of a workflow's check line, its own prefix already removed.
-fn workflow_line(text: &str, line: &str) -> Option<usize> {
+/// The line of a workflow's check line in its parsed text, the line's own prefix already removed.
+fn workflow_line(doc: &Doc<'_>, line: &str) -> Option<usize> {
     if FILE_PREFIX.is_match(line) || line.starts_with("version: ") {
         return None;
     }
-    let doc = Doc::parse(text);
     if line.starts_with("invalid YAML") {
         return doc.error().map(|e| e.line);
     }
@@ -515,7 +552,7 @@ fn file_error(text: String, line: Option<usize>) -> Json {
 
 /// The check lines of the workflow `name` of `project` if it held `text`, each with its line: the lines of
 /// `resolve_workflow_file` without the file's own prefix, then the second-default line on the `default` key's line.
-/// With `overlay`, the files it holds are read from it.
+/// `text` is parsed once for every line. With `overlay`, the files it holds are read from it.
 fn workflow_errors(
     ctx: &Ctx,
     project: Option<&str>,
@@ -529,17 +566,20 @@ fn workflow_errors(
         Err(e) => e.lines().iter().map(|l| own(l, &prefix)).collect(),
         Ok(_) => Vec::new(),
     };
+    let doc = Doc::parse(text);
     let mut out: Vec<(String, Option<usize>)> = lines
         .into_iter()
         .map(|l| {
-            let at = workflow_line(text, &l);
+            let at = workflow_line(&doc, &l);
             (l, at)
         })
         .collect();
-    if let Some(second) = second_default(&list(ctx, project, overlay), project, name) {
+    let defaults = default_workflows(ctx, project, overlay);
+    let marked: Vec<(&str, Scope)> = defaults.iter().map(|(n, s)| (n.as_str(), *s)).collect();
+    if let Some(second) = second_default(&marked, project, name) {
         out.push((
             second,
-            Doc::parse(text).line_of_path(&[Segment::Key("default".to_string())]),
+            doc.line_of_path(&[Segment::Key("default".to_string())]),
         ));
     }
     out
