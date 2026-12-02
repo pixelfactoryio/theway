@@ -3,10 +3,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use crate::ids::{ChangeId, ProjectKey};
-#[cfg(unix)]
-use crate::store::WriteResult;
 use crate::store::files::{file_store, sha256};
-use crate::store::{ArchiveEntry, ChangeRef, ChangeStore, StoreCode, StoreError};
+use crate::store::{ArchiveEntry, ChangeRef, ChangeStore, StoreCode, StoreError, WriteResult};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
@@ -141,18 +139,19 @@ fn active_ids_and_archived_list_the_change_folders_an_archive_entry_is_dated_whe
             entry("not-dated", None, None),
         ]
     );
+    let listed = |c: ChangeRef| s.updated(&key(), &c).is_ok();
     assert_eq!(
         [
-            s.exists(&key(), &active("add-a")),
-            s.exists(&key(), &active("archive")),
-            s.exists(&key(), &active("add-z"))
+            listed(active("add-a")),
+            listed(active("archive")),
+            listed(active("add-z"))
         ],
         [true, false, false]
     );
     assert_eq!(
         [
-            s.exists(&key(), &archived("not-dated")),
-            s.exists(&key(), &archived("2026-01-03-file"))
+            listed(archived("not-dated")),
+            listed(archived("2026-01-03-file"))
         ],
         [true, false]
     );
@@ -307,8 +306,7 @@ fn write_file_throws_the_native_error_on_a_read_only_file_and_leaves_it_as_it_wa
 }
 
 #[test]
-fn archive_moves_an_active_change_to_its_reference_and_refuses_a_missing_change_or_a_taken_destination()
- {
+fn archive_moves_an_active_change_to_its_reference_and_archive_taken_sees_any_entry_there() {
     let (_t, h) = home();
     let s = file_store(&h);
     put(&changes(&h, KEY).join("add-a").join("change.yaml"), "Y");
@@ -316,19 +314,27 @@ fn archive_moves_an_active_change_to_its_reference_and_refuses_a_missing_change_
         s.archive_ref(&id("add-a"), "2026-11-14"),
         "2026-11-14-add-a"
     );
-    assert_eq!(
-        code_of(s.archive(&key(), &id("add-x"), "2026-11-14")),
-        Some(StoreCode::Missing)
-    );
+    assert!(matches!(
+        s.archive(&key(), &id("add-x"), "2026-11-14"),
+        Err(StoreError::Io(_))
+    ));
 
+    assert!(!s.archive_taken(&key(), "2026-11-13-add-a"));
     put(
         &changes(&h, KEY).join("archive").join("2026-11-13-add-a"),
         "a file",
     );
-    assert_eq!(
-        code_of(s.archive(&key(), &id("add-a"), "2026-11-13")),
-        Some(StoreCode::Exists)
-    );
+    assert!(s.archive_taken(&key(), "2026-11-13-add-a"));
+    assert!(!s.archive_taken(&key(), "a/b"));
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(
+            h.join("nowhere"),
+            changes(&h, KEY).join("archive").join("2026-11-12-add-a"),
+        )
+        .expect("symlink");
+        assert!(s.archive_taken(&key(), "2026-11-12-add-a"));
+    }
     assert!(changes(&h, KEY).join("add-a").exists());
 
     assert_eq!(
@@ -450,7 +456,6 @@ fn a_reference_that_leaves_its_folder_is_absent() {
     );
     let change = archived("2026-01-01-add-b/../../add-a");
     {
-        assert!(!s.exists(&key(), &change));
         assert_eq!(s.file_names(&key(), &change), Vec::<String>::new());
         assert_eq!(s.file_count(&key(), &change), 0);
         assert_eq!(s.read_file(&key(), &change, "change.yaml"), None);
@@ -519,5 +524,66 @@ fn a_change_folder_whose_name_is_not_a_change_id_is_left_out_of_the_listings_and
             "changes/a_b",
             "changes/archive/2026-01-03-Bad"
         ]
+    );
+}
+
+#[test]
+fn listing_reads_a_change_the_caller_listed_and_read_in_and_write_in_refuse_a_name_it_does_not_hold()
+ {
+    let (_t, h) = home();
+    let s = file_store(&h);
+    let dir = changes(&h, KEY).join("add-a");
+    for n in [
+        "change.yaml",
+        "zeta.md",
+        "spec.md",
+        "readme.txt",
+        ".hidden.md",
+    ] {
+        put(&dir.join(n), n);
+    }
+    put(
+        &changes(&h, KEY)
+            .join("archive")
+            .join("2026-01-01-add-b")
+            .join("spec.md"),
+        "S",
+    );
+    let ids = s.active_ids(&key()).expect("ids");
+    assert_eq!(s.listing(&key(), &id("add-x"), &ids), None);
+    assert_eq!(s.listing(&key(), &id("add-a"), &[]), None);
+    let listing = s.listing(&key(), &id("add-a"), &ids).expect("listing");
+    assert_eq!(listing.names, ["change.yaml", "spec.md", "zeta.md"]);
+    assert_eq!(listing.file_count, 4);
+    assert_eq!(listing.names, s.file_names(&key(), &active("add-a")));
+    assert_eq!(listing.file_count, s.file_count(&key(), &active("add-a")));
+
+    assert_eq!(
+        s.read_in(&listing, "spec.md").map(|r| r.bytes),
+        Some(b"spec.md".to_vec())
+    );
+    for name in ["readme.txt", ".hidden.md", "nope.md", "../add-a/spec.md"] {
+        assert_eq!(s.read_in(&listing, name), None, "{name}");
+        let refused = s.write_in(&listing, name, b"x", &sha(name));
+        assert_eq!(
+            refused.as_ref().err().map(ToString::to_string),
+            Some(format!("{name} of add-a not found")),
+            "{name}"
+        );
+        assert_eq!(code_of(refused), Some(StoreCode::Missing), "{name}");
+    }
+    assert_eq!(
+        fs::read_to_string(dir.join("readme.txt")).expect("read"),
+        "readme.txt"
+    );
+    assert_eq!(
+        s.write_in(&listing, "spec.md", b"T", &sha("spec.md"))
+            .expect("write"),
+        WriteResult::Written(sha("T"))
+    );
+
+    assert_eq!(
+        code_of(s.write_file(&key(), &id("add-a"), "readme.txt", b"x", &sha("readme.txt"))),
+        Some(StoreCode::Missing)
     );
 }

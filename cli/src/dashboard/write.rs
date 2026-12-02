@@ -18,7 +18,7 @@ use crate::io::{
 };
 use crate::output::warning;
 use crate::store::files::sha256;
-use crate::store::{ChangeRef, ChangeStore, WriteResult};
+use crate::store::{ChangeStore, StoreCode, WriteResult};
 use crate::text::escaped;
 
 use super::context::{Answer, Ctx};
@@ -261,8 +261,8 @@ pub fn restore_version(
 
 /// `PUT /api/projects/:key/changes/:id/files/:name` once its project is listed: writes `text` to the file `name` of
 /// the active change `id` when its current version is `base`. `name` is `change.yaml` or one of the change's listed
-/// Markdown files, and must exist. The `base` check comes first; the same text writes nothing; otherwise the store
-/// writes the file in place, keeping its mode.
+/// Markdown files, and must exist. `changes/` and the change folder are each listed once. The `base` check comes
+/// first; the same text writes nothing; otherwise the store writes the file in place, keeping its mode.
 pub fn write_change_file(
     ctx: &Ctx,
     key: &ProjectKey,
@@ -272,14 +272,14 @@ pub fn write_change_file(
     base: &str,
 ) -> Answer {
     let store = &ctx.store;
-    if !store.active_ids(key).unwrap_or_default().contains(id) {
+    let active = store.active_ids(key).unwrap_or_default();
+    let Some(listing) = store.listing(key, id, &active) else {
         return Answer::error(StatusCode::NOT_FOUND, "unknown change");
-    }
-    let change = ChangeRef::Active(id.clone());
-    if !store.file_names(key, &change).iter().any(|n| n == name) {
-        return Answer::error(StatusCode::NOT_FOUND, "unknown file");
-    }
-    match store.write_file(key, id, name, text.as_bytes(), base) {
+    };
+    match store.write_in(&listing, name, text.as_bytes(), base) {
+        Err(e) if e.code() == Some(StoreCode::Missing) => {
+            Answer::error(StatusCode::NOT_FOUND, "unknown file")
+        }
         Ok(WriteResult::Conflict(None)) => Answer::failed(
             "cannot be read",
             format!("cannot be read: {name} of the change {id} of {key}"),
