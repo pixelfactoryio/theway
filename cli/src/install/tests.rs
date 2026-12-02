@@ -173,6 +173,23 @@ fn plan_refuses_the_users_home_a_parent_of_it_and_a_glob_character() {
     );
 }
 
+/// The drive check runs on the text before any canonicalize, so the share is never contacted.
+#[cfg(windows)]
+#[test]
+fn plan_refuses_a_home_that_is_not_on_a_drive_letter() {
+    let mut m = machine();
+    m.ienv.source = HomeSource::Default;
+    let flag = r"\\server\share\theway";
+    let home = expand_home(flag, &m.ienv.user.dir).expect("absolute");
+    assert_eq!(
+        refusal(plan(&m.ienv, &request(Some(flag), None))),
+        format!(
+            "refusing data home {}: it is not on a drive letter; set THEWAY_HOME or --home to a dedicated folder",
+            shown(&home)
+        )
+    );
+}
+
 #[test]
 fn plan_refuses_an_unknown_or_combined_standards_flag() {
     let m = machine();
@@ -186,6 +203,13 @@ fn plan_refuses_an_unknown_or_combined_standards_flag() {
     assert_eq!(
         refusal(plan(&m.ienv, &request(None, Some("none,sre")))),
         "--standards none cannot be combined with other standards"
+    );
+    assert_eq!(
+        refusal(plan(&m.ienv, &request(None, Some("none,none")))),
+        format!(
+            "unknown standard 'none' in --standards; valid: {}, or none",
+            opt_in_keys().join(", ")
+        )
     );
 }
 
@@ -263,6 +287,24 @@ fn plan_refuses_an_unreadable_settings_file() {
         let message = refusal(plan(&m.ienv, &request(None, None)));
         assert!(message.starts_with(&format!("cannot read {}: ", shown(&settings))));
         assert!(message.ends_with("; nothing was changed"));
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn plan_refuses_a_settings_folder_it_cannot_write() {
+    let m = machine();
+    let settings = m.ienv.claude.join("settings.json");
+    fs::create_dir_all(&m.ienv.claude).expect("mkdir");
+    with_mode(&m.ienv.claude, 0o555, || {
+        assert_eq!(
+            refusal(plan(&m.ienv, &request(None, None))),
+            format!(
+                "cannot write {}: {} is not writable; nothing was changed",
+                shown(&settings),
+                shown(&m.ienv.claude)
+            )
+        );
     });
 }
 
