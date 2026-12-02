@@ -171,10 +171,9 @@ fn split_lines(lines: &[String]) -> Split {
     s
 }
 
-/// Whether a workflow's text sets the default, as the Workflows table reads it: its YAML parses, its root is a map,
+/// Whether a workflow's parsed text sets the default, as the Workflows table reads it: its YAML parses, its root is a map,
 /// its `version` is `theway.workflow/v1beta1` and its `default` is `true`, whatever its `steps`.
-pub fn is_default_text(text: &str) -> bool {
-    let doc = Doc::parse(text);
+pub fn is_default_text(doc: &Doc<'_>) -> bool {
     if doc.error().is_some() {
         return false;
     }
@@ -187,18 +186,17 @@ pub fn is_default_text(text: &str) -> bool {
     }
 }
 
-/// The drawing of a workflow's text as JSON, or the reason it cannot be drawn: its YAML does not parse, its root is
+/// The drawing of a workflow's parsed text as JSON, or the reason it cannot be drawn: its YAML does not parse, its root is
 /// not a map, its `version` is not `theway.workflow/v1beta1`, or its `steps` is present and neither null nor a list.
 /// `lines` are the file's check lines (each without its own file's prefix); `prompts` the prompts list, `project` the
 /// workflow's project (`None` for a global one).
 pub fn draw_workflow(
-    text: &str,
+    doc: &Doc<'_>,
     lines: &[String],
     prompts: &[PromptHead],
     project: Option<&str>,
 ) -> Result<Json, String> {
     let first = lines.first().cloned();
-    let doc = Doc::parse(text);
     if let Some(e) = doc.error() {
         return Err(first.unwrap_or_else(|| e.reason.clone()));
     }
@@ -222,7 +220,7 @@ pub fn draw_workflow(
     }
 
     let split = split_lines(lines);
-    let workflow_runs_on = step_runs_on(runs_on_input(&doc, root).as_ref(), None);
+    let workflow_runs_on = step_runs_on(runs_on_input(doc, root).as_ref(), None);
     let prompt = |name: Option<&str>| name.and_then(|n| find_prompt(prompts, project, n));
     let src = |n: Option<&Node>| doc.source(n);
 
@@ -277,17 +275,17 @@ pub fn draw_workflow(
                     },
                 });
             }
-            let uses = named(&doc, raw.get("uses"), "No prompt");
+            let uses = named(doc, raw.get("uses"), "No prompt");
             let p = prompt(uses.prompt.as_deref());
             let step_runs_on_raw = raw.get("runs-on").and_then(Node::str);
-            let runs_on = step_runs_on(runs_on_input(&doc, raw).as_ref(), workflow_runs_on)
+            let runs_on = step_runs_on(runs_on_input(doc, raw).as_ref(), workflow_runs_on)
                 .map(RunsOn::as_str);
             let step_model = raw.get("model").and_then(Node::str);
 
             let mut matrix = Json::Null;
             let mut matrix_field = Json::Null;
             if let Some(m) = raw.get("matrix") {
-                match matrix_of(&matrix_entries(&doc, m)) {
+                match matrix_of(&matrix_entries(doc, m)) {
                     Some(valid) => {
                         matrix = Json::String(format!("matrix · {}", valid.values.len()));
                         matrix_field = json!({ "key": valid.key, "values": valid.values });
@@ -305,12 +303,12 @@ pub fn draw_workflow(
                 let mut of_with = Json::Null;
                 let mut of_model: Option<&str> = None;
                 let card = if let Some(r) = prompt_ref(of.scalar()) {
-                    let card = named(&doc, Some(of), "No prompt");
+                    let card = named(doc, Some(of), "No prompt");
                     on_fail_shown = shown_prompt(&r);
                     card
                 } else if of.is_map() && of.has("uses") {
-                    let card = named(&doc, of.get("uses"), "No prompt");
-                    of_with = with_of(&doc, of.get("with"));
+                    let card = named(doc, of.get("uses"), "No prompt");
+                    of_with = with_of(doc, of.get("with"));
                     of_model = of.get("model").and_then(Node::str);
                     on_fail_shown = card.shown.clone();
                     card
@@ -318,7 +316,7 @@ pub fn draw_workflow(
                     let source = src(Some(of));
                     on_fail_shown = shown_source(&source);
                     if of.is_map() {
-                        of_with = with_of(&doc, of.get("with"));
+                        of_with = with_of(doc, of.get("with"));
                         of_model = of.get("model").and_then(Node::str);
                     }
                     Named {
@@ -369,7 +367,7 @@ pub fn draw_workflow(
                     "uses": uses.shown,
                     "runsOn": field_text("runs-on", step_runs_on_raw),
                     "model": field_text("model", step_model),
-                    "with": with_of(&doc, raw.get("with")),
+                    "with": with_of(doc, raw.get("with")),
                     "matrix": matrix_field,
                     "onFail": on_fail_shown,
                     "tries": tries,

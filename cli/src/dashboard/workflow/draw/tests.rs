@@ -2,6 +2,7 @@
 
 use crate::dashboard::draw::{draw_workflow, is_default_text};
 use crate::dashboard::find_prompt::PromptHead;
+use crate::yaml_text::Doc;
 use serde_json::{Value as Json, json};
 
 fn prompt(
@@ -58,7 +59,7 @@ steps:
 
 fn drawing(text: &str, lines: &[&str], project: Option<&str>) -> Json {
     let lines: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
-    match draw_workflow(text, &lines, &prompts(), project) {
+    match draw_workflow(&Doc::parse(text), &lines, &prompts(), project) {
         Ok(d) => d,
         Err(reason) => panic!("{reason}"),
     }
@@ -310,7 +311,7 @@ fn an_invalid_step_runs_on_gives_no_badge_on_the_step_nor_its_on_fail_a_rejected
     let complex =
         format!("{text}  - uses: prompts/implement.md\n    matrix:\n      ? [a]\n      : [x]\n");
     assert_eq!(
-        draw_workflow(&complex, &[], &prompts(), None),
+        draw_workflow(&Doc::parse(&complex), &[], &prompts(), None),
         Err("invalid YAML: a key must be a plain value at line 16, column 9".to_string())
     );
 }
@@ -349,26 +350,26 @@ fn an_aliased_runs_on_draws_as_the_resolver_resolves_it_a_matrix_with_too_many_a
 
 #[test]
 fn a_file_is_the_default_from_its_text_whatever_its_steps() {
-    assert!(is_default_text(
+    assert!(is_default_text(&Doc::parse(
         "version: theway.workflow/v1beta1\ndefault: true\nsteps: 5\n"
-    ));
-    assert!(!is_default_text(
+    )));
+    assert!(!is_default_text(&Doc::parse(
         "version: theway.workflow/v1beta1\ndefault: false\nsteps: []\n"
-    ));
-    assert!(!is_default_text(
+    )));
+    assert!(!is_default_text(&Doc::parse(
         "version: theway.workflow/v1\ndefault: true\n"
-    ));
-    assert!(!is_default_text(
+    )));
+    assert!(!is_default_text(&Doc::parse(
         "version: theway.workflow/v1beta1\ndefault: true\nsteps: [\n"
-    ));
-    assert!(!is_default_text("- a\n"));
+    )));
+    assert!(!is_default_text(&Doc::parse("- a\n")));
 }
 
 #[test]
 fn a_file_that_cannot_be_drawn_gives_its_first_line_as_the_reason() {
     let reason = |text: &str, lines: &[&str]| {
         let lines: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
-        draw_workflow(text, &lines, &prompts(), None).err()
+        draw_workflow(&Doc::parse(text), &lines, &prompts(), None).err()
     };
     assert_eq!(
         reason("steps: [\n  - a\n", &["invalid YAML: bad"]).as_deref(),

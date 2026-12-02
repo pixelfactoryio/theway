@@ -13,7 +13,7 @@ use crate::dashboard::edit::{
     set_step_with, set_tries, set_workflow_key,
 };
 use crate::dashboard::find_prompt::{PromptHead, PromptInputRow};
-use crate::dashboard::view::{FieldValue, InputKey};
+use crate::dashboard::requests::{FieldValue, InputKey};
 use crate::dashboard::workflow::form::{step_form, workflow_form};
 use crate::yaml_text::{Doc, parse_yaml};
 
@@ -451,7 +451,7 @@ fn a_field_set_under_a_string_on_fail_makes_it_a_block_map_of_uses_followed_only
 #[test]
 fn tries_an_integer_from_1_to_10_keeps_its_node_null_removes_it() {
     assert_eq!(
-        value(&set_tries(SOURCE, 1, Some(5.0)))["steps"][1]["tries"],
+        value(&set_tries(SOURCE, 1, Some(5)))["steps"][1]["tries"],
         json!(5)
     );
     assert!(
@@ -459,14 +459,14 @@ fn tries_an_integer_from_1_to_10_keeps_its_node_null_removes_it() {
             .get("tries")
             .is_none()
     );
-    assert_eq!(set_tries(SOURCE, 1, Some(11.0)), SOURCE);
+    assert_eq!(set_tries(SOURCE, 1, Some(11)), SOURCE);
 }
 
 #[test]
 fn tries_any_number_shows_as_written_a_value_of_another_kind_cannot_be_shown() {
     let tries_of = |raw: &str| {
         let f = step_form(
-            &format!("version: theway.workflow/v1beta1\nsteps:\n  - uses: prompts/plain.md\n    tries: {raw}\n"),
+            &Doc::parse(&format!("version: theway.workflow/v1beta1\nsteps:\n  - uses: prompts/plain.md\n    tries: {raw}\n")),
             0,
             &[plain()],
             None,
@@ -498,14 +498,14 @@ fn tries_any_number_shows_as_written_a_value_of_another_kind_cannot_be_shown() {
 }
 
 #[test]
-fn tries_a_whole_number_from_1_to_10_replaces_an_out_of_range_one_others_write_nothing() {
+fn tries_from_1_to_10_replaces_an_out_of_range_one_others_write_nothing() {
     let over = "version: theway.workflow/v1beta1\nsteps:\n  - uses: prompts/plain.md\n    tries: 12 # many\n";
     assert_eq!(
-        set_tries(over, 0, Some(3.0)),
+        set_tries(over, 0, Some(3)),
         "version: theway.workflow/v1beta1\nsteps:\n  - uses: prompts/plain.md\n    tries: 3 # many\n"
     );
-    assert_eq!(set_tries(over, 0, Some(11.0)), over);
-    assert_eq!(set_tries(over, 0, Some(2.5)), over);
+    assert_eq!(set_tries(over, 0, Some(11)), over);
+    assert_eq!(set_tries(over, 0, Some(0)), over);
 }
 
 #[test]
@@ -659,7 +659,7 @@ fn anchors_and_aliases_are_detected() {
 #[test]
 fn the_step_form_reads_each_key_and_marks_what_its_controls_cannot_show() {
     let prompts = [implement(), review(), plain(), fix()];
-    let f = step_form(SOURCE, 1, &prompts, None).expect("a form");
+    let f = step_form(&Doc::parse(SOURCE), 1, &prompts, None).expect("a form");
     assert_eq!(f["valid"], json!(true));
     assert_eq!(f["uses"], json!("prompts/review.md"));
     assert_eq!(f["prompt"], json!({ "name": "review", "project": null }));
@@ -672,10 +672,10 @@ fn the_step_form_reads_each_key_and_marks_what_its_controls_cannot_show() {
     assert_eq!(f["tries"], json!(2));
     let odd = "version: theway.workflow/v1beta1\nsteps:\n  - 42\n  - uses: {a: 1}\n    runs-on: nowhere\n    with:\n      a: {b: c}\n      n: 3\n    matrix: {a: [x], b: [y]}\n    tries: 0\n";
     assert_eq!(
-        step_form(odd, 0, &prompts, None),
+        step_form(&Doc::parse(odd), 0, &prompts, None),
         Some(json!({ "valid": false }))
     );
-    let g = step_form(odd, 1, &prompts, None).expect("a form");
+    let g = step_form(&Doc::parse(odd), 1, &prompts, None).expect("a form");
     assert_eq!(
         json!([g["uses"], g["prompt"], g["runsOn"], g["matrix"], g["tries"]]),
         json!(["{a: 1}", null, "nowhere", { "state": "other" }, 0])
@@ -684,10 +684,10 @@ fn the_step_form_reads_each_key_and_marks_what_its_controls_cannot_show() {
         g["with"],
         json!({ "editable": true, "values": [{ "key": "a", "value": null }, { "key": "n", "value": "3" }] })
     );
-    assert_eq!(step_form(odd, 5, &prompts, None), None);
-    let w = workflow_form(
+    assert_eq!(step_form(&Doc::parse(odd), 5, &prompts, None), None);
+    let w = workflow_form(&Doc::parse(
         "description: [x]\ndefault: maybe\ninputs:\n  a:\n  b: 1\n  c:\n    required: yes\n    type: other\n",
-    );
+    ));
     assert_eq!(
         w,
         Some(json!({
@@ -703,7 +703,7 @@ fn the_step_form_reads_each_key_and_marks_what_its_controls_cannot_show() {
         }))
     );
     assert_eq!(
-        workflow_form("inputs: 5\n").map(|f| f["inputsEditable"].clone()),
+        workflow_form(&Doc::parse("inputs: 5\n")).map(|f| f["inputsEditable"].clone()),
         Some(json!(false))
     );
 }
@@ -736,7 +736,7 @@ fn a_boolean_or_a_number_set_on_a_key_with_no_value_is_written_after_a_space() {
         set_tries(
             "version: theway.workflow/v1beta1\nsteps:\n  - uses: prompts/plain.md\n    tries:\n",
             0,
-            Some(3.0)
+            Some(3)
         ),
         "version: theway.workflow/v1beta1\nsteps:\n  - uses: prompts/plain.md\n    tries: 3\n"
     );

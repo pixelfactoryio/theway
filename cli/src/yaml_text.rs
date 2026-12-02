@@ -302,6 +302,12 @@ struct Open {
     keys: HashSet<KeyId>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times `Doc::parse` ran on this thread.
+    pub static PARSES: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// A text's first document as a tree of nodes, with its anchors by id and the first reason the text is not valid
 /// YAML.
 pub struct Doc<'t> {
@@ -318,6 +324,8 @@ impl<'t> Doc<'t> {
     /// second document, a duplicate key, a key that is not a scalar, or aliases that expand past the budget. The tree
     /// is read even when one of the last three is found in it.
     pub fn parse(text: &'t str) -> Doc<'t> {
+        #[cfg(test)]
+        PARSES.with(|n| n.set(n.get() + 1));
         let offsets: Vec<usize> = text
             .char_indices()
             .map(|(b, _)| b)

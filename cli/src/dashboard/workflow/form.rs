@@ -66,9 +66,6 @@ fn matrix_form(step: &Node) -> Json {
     let [(k, v)] = m.pairs() else {
         return other;
     };
-    if !m.is_map() {
-        return other;
-    }
     let Some(key) = k.scalar() else {
         return other;
     };
@@ -95,14 +92,13 @@ fn found(prompts: &[PromptHead], project: Option<&str>, v: Option<&Value>) -> Js
         )
 }
 
-/// Step `index` of a workflow's text as the step panel shows it; `None` when the text has no such step.
+/// Step `index` of a workflow's parsed text as the step panel shows it; `None` when the text has no such step.
 pub fn step_form(
-    text: &str,
+    doc: &Doc<'_>,
     index: usize,
     prompts: &[PromptHead],
     project: Option<&str>,
 ) -> Option<Json> {
-    let doc = Doc::parse(text);
     let root = doc.root.as_ref().filter(|r| r.is_map())?;
     let seq = root.get("steps").filter(|s| s.is_seq())?;
     let step = seq.items().get(index)?;
@@ -123,19 +119,19 @@ pub fn step_form(
                 String::new()
             } else {
                 prompt_ref(raw)
-                    .or_else(|| select_value(&doc, u, true))
+                    .or_else(|| select_value(doc, u, true))
                     .unwrap_or_default()
             };
             json!({
                 "value": value,
                 "prompt": found(prompts, project, raw),
-                "with": with_form(&doc, of),
-                "model": select_value(&doc, of.get("model"), of.has("model")),
+                "with": with_form(doc, of),
+                "model": select_value(doc, of.get("model"), of.has("model")),
             })
         } else {
             let raw = of.scalar();
             let value = prompt_ref(raw)
-                .or_else(|| select_value(&doc, Some(of), true))
+                .or_else(|| select_value(doc, Some(of), true))
                 .unwrap_or_default();
             json!({
                 "value": value,
@@ -161,18 +157,17 @@ pub fn step_form(
         "valid": true,
         "uses": uses,
         "prompt": found(prompts, project, uses_node.and_then(Node::scalar)),
-        "runsOn": select_value(&doc, step.get("runs-on"), step.has("runs-on")),
-        "model": select_value(&doc, step.get("model"), step.has("model")),
-        "with": with_form(&doc, step),
+        "runsOn": select_value(doc, step.get("runs-on"), step.has("runs-on")),
+        "model": select_value(doc, step.get("model"), step.has("model")),
+        "with": with_form(doc, step),
         "matrix": matrix_form(step),
         "onFail": on_fail,
         "tries": tries,
     }))
 }
 
-/// A workflow's text as the workflow panel shows it; `None` when its root is not a map.
-pub fn workflow_form(text: &str) -> Option<Json> {
-    let doc = Doc::parse(text);
+/// A workflow's parsed text as the workflow panel shows it; `None` when its root is not a map.
+pub fn workflow_form(doc: &Doc<'_>) -> Option<Json> {
     let root = doc.root.as_ref().filter(|r| r.is_map())?;
     let inputs = root.get("inputs");
     let inputs_editable = inputs.is_none_or(|i| i.is_map() || i.is_null());
@@ -181,7 +176,7 @@ pub fn workflow_form(text: &str) -> Option<Json> {
             .pairs()
             .iter()
             .map(|(k, d)| {
-                let name = key_string(k, &doc);
+                let name = key_string(k, doc);
                 if !d.is_map() {
                     let editable = d.is_null();
                     return json!({
@@ -202,7 +197,7 @@ pub fn workflow_form(text: &str) -> Option<Json> {
                     }
                 };
                 let kind = if d.has("type") {
-                    select_value(&doc, d.get("type"), true).map_or(Json::Null, Json::String)
+                    select_value(doc, d.get("type"), true).map_or(Json::Null, Json::String)
                 } else {
                     json!("text")
                 };
@@ -228,7 +223,7 @@ pub fn workflow_form(text: &str) -> Option<Json> {
     };
     Some(json!({
         "description": text_value(root.get("description")),
-        "runsOn": select_value(&doc, root.get("runs-on"), root.has("runs-on")),
+        "runsOn": select_value(doc, root.get("runs-on"), root.has("runs-on")),
         "default": default,
         "inputsEditable": inputs_editable,
         "inputs": list,

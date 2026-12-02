@@ -11,7 +11,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
-import { createServer } from "node:net"
+import { connect, createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { basename, join, parse } from "node:path"
 import { keyOf } from "../src/core/project"
@@ -61,7 +61,7 @@ test("a Host other than 127.0.0.1:<port> or localhost:<port> gets 403 with the p
   expect((await get(home, "/", `localhost:${port}`)).status).toBe(200)
 })
 
-/** The secure headers every response carries; the policy's nonce matched by `CSP`. */
+/** The security headers every response carries; the policy matched by `PAGE_CSP` on the page, `CSP` elsewhere. */
 const SECURE = {
   "content-security-policy": "CSP",
   "cross-origin-opener-policy": "same-origin",
@@ -70,16 +70,16 @@ const SECURE = {
   "referrer-policy": "no-referrer",
   "x-content-type-options": "nosniff",
   "x-dns-prefetch-control": "off",
-  "x-download-options": "noopen",
-  "x-frame-options": "SAMEORIGIN",
+  "x-frame-options": "DENY",
   "x-permitted-cross-domain-policies": "none",
-  "x-xss-protection": "0",
 }
 
-const CSP =
+const PAGE_CSP =
   /^default-src 'none'; script-src 'self'; style-src 'self' 'nonce-[^']+'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'$/
+const CSP =
+  "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 
-test("the response headers are hono's secure headers, per route", async () => {
+test("the response headers are the dashboard's security headers, per route", async () => {
   const home = temp()
   const json = "application/json; charset=utf-8"
   const cases: [string, string | undefined, Record<string, string>][] = [
@@ -97,7 +97,8 @@ test("the response headers are hono's secure headers, per route", async () => {
     res.headers.forEach((value, name) => {
       if (!ignored.includes(name)) headers[name] = value
     })
-    expect(CSP.test(headers["content-security-policy"] ?? "")).toBe(true)
+    const csp = headers["content-security-policy"] ?? ""
+    expect([path, host, path === "/" ? PAGE_CSP.test(csp) : csp === CSP]).toEqual([path, host, true])
     headers["content-security-policy"] = "CSP"
     expect([path, host, headers]).toEqual([path, host, { ...SECURE, ...own }])
   }
@@ -492,6 +493,24 @@ test("dashboard --port 0 prints the bound address, serves, and exits 0 on SIGTER
     const code = await run.exited
     if (process.platform !== "win32") expect([signal, code]).toEqual([signal, 0])
   }
+})
+
+test("a signal stops the dashboard within its deadline while a client holds a half-sent request", async () => {
+  const run = start(temp(), "--port", "0")
+  await run.ready
+  const port = Number(/^theway dashboard: http:\/\/127\.0\.0\.1:(\d+)\/\n$/.exec(run.out())?.[1])
+  const socket = connect(port, "127.0.0.1")
+  await new Promise<void>((done) => socket.on("connect", () => done()))
+  // The request line alone: the server waits for the rest of the request.
+  socket.write("GET / HTTP/1.1\r\n")
+  await new Promise((done) => setTimeout(done, 100))
+  const sent = Date.now()
+  run.child.kill("SIGTERM")
+  // Windows terminates the child on a signal: no exit code.
+  const code = await run.exited
+  socket.destroy()
+  expect(Date.now() - sent).toBeLessThan(3000)
+  if (process.platform !== "win32") expect(code).toBe(0)
 })
 
 test("dashboard whose derived key is claimed by another root warns and has no start project", async () => {

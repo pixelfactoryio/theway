@@ -1144,10 +1144,10 @@ pub fn marked_path(key: Option<&str>, name: &str, scope: Scope) -> String {
 }
 
 /// A named file of a scope.
-struct Scoped {
-    name: String,
-    scope: Scope,
-    path: PathBuf,
+pub struct Scoped {
+    pub name: String,
+    pub scope: Scope,
+    pub path: PathBuf,
 }
 
 /// The names of `kind` files in the project folder and the home, a project file hiding the global one, sorted; the
@@ -1196,6 +1196,12 @@ fn scoped_names(
     }
     out.sort_by(|a, b| a.name.cmp(&b.name));
     out
+}
+
+/// The workflow files `list_workflow_files` lists, without reading them: each one's name, scope and path. A `.yaml`
+/// file whose stem is not a valid name is left out.
+pub fn workflow_names(home: &Path, key: Option<&str>, overlay: Option<&Overlay>) -> Vec<Scoped> {
+    scoped_names(home, key, Kind::Workflows, overlay, None)
 }
 
 /// One workflow file of a project, as `list_workflow_files` lists it: `errors` holds every error line of its resolve

@@ -2,6 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
+import { connect } from "node:net"
 import { dirname, join } from "node:path"
 import { dashboardOf, put, stopDashboards } from "./helpers"
 
@@ -104,6 +105,53 @@ test("a body over 1048576 bytes is refused with 413", async () => {
     (await call(h, "POST", "/api/check", { kind: "workflows", project: null, name: "agents", text: under })).status,
   ).toBe(200)
 })
+
+test("a body past the drain cap gets 413 and the connection is closed without reading the rest", async () => {
+  const h = home()
+  const { port, token } = await dashboardOf(h)
+  const socket = connect(port, "127.0.0.1")
+  await new Promise<void>((done) => socket.on("connect", () => done()))
+  let answer = ""
+  socket.setEncoding("utf-8")
+  socket.on("data", (d: string) => (answer += d))
+  const closed = new Promise<void>((done) => socket.on("close", () => done()))
+  // Errors after the answer (a reset of the unread rest) do not matter: the answer and the close do.
+  socket.on("error", () => {})
+  socket.write(
+    `POST /api/check HTTP/1.1\r\nHost: 127.0.0.1:${port}\r\nOrigin: http://127.0.0.1:${port}\r\n` +
+      `X-Theway-Token: ${token}\r\nContent-Type: application/json\r\nContent-Length: 4194304\r\n\r\n`,
+  )
+  // DRAIN_CAP + 1 bytes, then nothing more: without the cap the server would wait for the rest of the body.
+  socket.write(Buffer.alloc(2097153, "x"))
+  await closed
+  expect(answer.split("\r\n")[0]).toBe("HTTP/1.1 413 Payload Too Large")
+  expect(/\r\nconnection: close\r\n/i.test(answer)).toBe(true)
+  expect(JSON.parse(answer.slice(answer.indexOf("\r\n\r\n") + 4))).toEqual({ error: "body too large" })
+})
+
+// Needs a chmod-based permission error.
+test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+  "a write that fails on an I/O error answers 500 and logs its cause",
+  async () => {
+    const h = home()
+    const dashboard = await dashboardOf(h)
+    await dashboard.logged()
+    const folder = join(h, "workflows")
+    chmodSync(folder, 0o555)
+    try {
+      const res = await call(h, "PUT", "/api/workflows/global/new", { text: flow("New"), base: null })
+      expect(res.status).toBe(500)
+      expect(String(res.body.error)).toStartWith("cannot write: ")
+      const lines = await dashboard.logged()
+      expect(lines).toHaveLength(2)
+      expect(lines[0]).toStartWith("PUT /api/workflows/global/new: cannot write: ")
+      expect(lines[0]).toContain(join(folder, "new.yaml"))
+      expect(lines[1]).toMatch(/^PUT \/api\/workflows\/global\/new 500 \d+ms$/)
+    } finally {
+      chmodSync(folder, 0o755)
+    }
+  },
+)
 
 test("a body that is not JSON, misses a field or has one of the wrong type gets 400", async () => {
   const h = home()

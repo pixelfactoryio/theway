@@ -1,35 +1,26 @@
-use crate::dashboard::view::{PromptKey, WorkflowEdit, workflow_edit_of};
-use serde_json::json;
+//! The view of a workflow's text.
+
+use crate::dashboard::find_prompt::PromptHead;
+use crate::dashboard::view::workflow_view;
+use crate::yaml_text::PARSES;
 
 #[test]
-fn workflow_edit_of_keeps_an_edit_s_own_fields_only_and_reads_a_prompt_as_its_name_and_project() {
-    assert_eq!(
-        workflow_edit_of(&json!({ "kind": "remove-step", "index": 1, "extra": true })),
-        Some(WorkflowEdit::RemoveStep { index: 1 })
-    );
-    assert_eq!(
-        workflow_edit_of(
-            &json!({ "kind": "on-fail", "index": 0, "prompt": { "name": "fix", "project": null, "x": 1 } })
-        ),
-        Some(WorkflowEdit::OnFail {
-            index: 0,
-            prompt: Some(PromptKey {
-                name: "fix".to_string(),
-                project: None
-            }),
+fn a_workflow_view_parses_its_text_once() {
+    let text = "version: theway.workflow/v1beta1\ndescription: d\nruns-on: agents\ninputs:\n  a:\n    description: x\nsteps:\n  - uses: prompts/a.md\n  - uses: prompts/b.md\n    on-fail: prompts/a.md\n    tries: 2\n  - uses: prompts/c.md\n    matrix:\n      item: [x, y]\n";
+    let prompts: Vec<PromptHead> = ["a", "b", "c"]
+        .into_iter()
+        .map(|name| PromptHead {
+            name: name.to_string(),
+            project: None,
+            description: None,
+            model: None,
+            inputs: Vec::new(),
         })
-    );
-    assert_eq!(
-        workflow_edit_of(&json!({ "kind": "on-fail", "index": 0, "prompt": null })),
-        Some(WorkflowEdit::OnFail {
-            index: 0,
-            prompt: None
-        })
-    );
-    assert_eq!(
-        workflow_edit_of(&json!({ "kind": "step-key", "index": 0, "key": "uses", "value": "x" })),
-        None
-    );
-    assert_eq!(workflow_edit_of(&json!({ "kind": "toString" })), None);
-    assert_eq!(workflow_edit_of(&json!([])), None);
+        .collect();
+    let before = PARSES.with(|n| n.get());
+    let view = workflow_view(text, &["steps[1]: x".to_string()], &prompts, None);
+    assert_eq!(PARSES.with(|n| n.get()) - before, 1);
+    assert_eq!(view["steps"].as_array().map(Vec::len), Some(3));
+    assert_eq!(view["drawing"]["steps"][2]["index"], 2);
+    assert_eq!(view["steps"][1]["tries"], 2);
 }
