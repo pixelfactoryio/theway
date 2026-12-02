@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.27.2](https://github.com/pixelfactoryio/theway/compare/v0.27.1...v0.27.2) (2026-12-02)
+
+
+### Bug Fixes
+
+* **dashboard:** rename an input's references with it ([#189](https://github.com/pixelfactoryio/theway/issues/189)) ([ae8facc](https://github.com/pixelfactoryio/theway/commit/ae8facc7b7cc5142b88eab84ce44775f6f2c9397))
+
 ## [0.27.1](https://github.com/pixelfactoryio/theway/compare/v0.27.0...v0.27.1) (2026-12-01)
 
 
