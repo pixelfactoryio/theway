@@ -13,10 +13,12 @@ use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, PoisonError};
 
 use crate::ids::{ChangeId, ProjectKey, StepFileName};
-use crate::io::{PathError, is_file, read_bytes, read_names, write_atomic};
+use crate::io::{
+    PathError, create_dir_all, is_file, read_bytes, read_names, remove_file, write_atomic,
+};
 use crate::output::warning;
 use crate::store::files::sha256;
-use crate::store::{ChangeRef, ChangeStore, WriteResult};
+use crate::store::{ChangeStore, StoreCode, WriteResult};
 use crate::text::escaped;
 
 use super::context::{Answer, Ctx};
@@ -90,34 +92,136 @@ fn date_of(id: &str) -> Option<jiff::Timestamp> {
         .ok()
 }
 
-/// Keeps `text` as the newest version of the file and returns its path. The time is now, or 1ms after the newest
-/// version when now falls in the same millisecond or earlier, so the names keep the order of the saves.
-fn keep_version(dir: &Path, text: &[u8]) -> Result<PathBuf, PathError> {
-    fs::create_dir_all(dir).map_err(|e| PathError::new(dir, e))?;
-    let mut at = jiff::Timestamp::now();
-    if let Some(newest) = version_ids(dir).first().and_then(|id| date_of(id))
+/// The id `text` is kept under as the newest version, saved at `now`: its time is `now`, or 1ms after the newest
+/// version `newest` when `now` falls in the same millisecond or earlier, so the names keep the order of the saves.
+fn version_id(now: jiff::Timestamp, newest: Option<&str>, text: &[u8]) -> String {
+    let mut at = now;
+    if let Some(newest) = newest.and_then(date_of)
         && newest.as_millisecond() >= at.as_millisecond()
     {
         at = newest + jiff::SignedDuration::from_millis(1);
     }
-    let path = dir.join(format!("{}-{}", stamp_of(at), &sha256(text)[..12]));
-    write_atomic(&path, text, None)?;
-    Ok(path)
+    format!("{}-{}", stamp_of(at), &sha256(text)[..12])
 }
 
-/// Drops all but the `KEPT` newest versions of a history folder.
-fn prune_versions(dir: &Path) {
-    for old in version_ids(dir).into_iter().skip(KEPT) {
-        let _ = fs::remove_file(dir.join(old));
+/// What a save of a workflow or prompt decides on, read under the write lock: the file's current bytes (`None`: no
+/// file), its version ids, newest first, and the time.
+#[derive(Debug)]
+pub struct SaveInput {
+    pub current: Option<Vec<u8>>,
+    pub versions: Vec<String>,
+    pub now: jiff::Timestamp,
+}
+
+/// The text a save replaces, kept as the version `id`.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Kept {
+    pub id: String,
+    pub text: Vec<u8>,
+}
+
+/// What a save does: answer the current version of a file that already holds the text, refuse a base that is not the
+/// file's current version, or write the text, keeping the text it replaces and pruning the versions past `KEPT`.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Save {
+    Unchanged(String),
+    Exists(String),
+    Changed(Option<String>),
+    Write {
+        keep: Option<Kept>,
+        prune: Vec<String>,
+    },
+}
+
+/// Decides the save of `text` over `input` when the file's current version is `base` (`None`: the file is absent).
+/// The `base` check comes first; the same text writes nothing and keeps no version; otherwise the replaced text is
+/// kept as the newest version and the versions past the `KEPT` newest are pruned.
+pub fn plan_save(input: &SaveInput, text: &[u8], base: Option<&str>) -> Save {
+    let version = input.current.as_deref().map(sha256);
+    if let (None, Some(v)) = (base, &version) {
+        return Save::Exists(v.clone());
+    }
+    if version.as_deref() != base {
+        return Save::Changed(version);
+    }
+    match (&input.current, version) {
+        (Some(current), Some(v)) if current.as_slice() == text => Save::Unchanged(v),
+        (Some(current), _) => Save::Write {
+            keep: Some(Kept {
+                id: version_id(
+                    input.now,
+                    input.versions.first().map(String::as_str),
+                    current,
+                ),
+                text: current.clone(),
+            }),
+            prune: input.versions.iter().skip(KEPT - 1).cloned().collect(),
+        },
+        (None, _) => Save::Write {
+            keep: None,
+            prune: Vec::new(),
+        },
     }
 }
 
+/// Reads what a save of the file `name` decides on: its current bytes, its version ids and the time; the 500 answer
+/// of a file that cannot be read.
+fn resolve_save(
+    ctx: &Ctx,
+    project: Option<&ProjectKey>,
+    name: &StepFileName,
+) -> Result<SaveInput, Answer> {
+    let path = abs_path(ctx, project, name);
+    let current = if is_file(&path) {
+        Some(fs::read(&path).map_err(|e| cannot_read(&path, e))?)
+    } else {
+        None
+    };
+    Ok(SaveInput {
+        current,
+        versions: version_ids(&history_dir(ctx, project, name)),
+        now: jiff::Timestamp::now(),
+    })
+}
+
+/// Writes `text` to `path` as a save decided: keeps the replaced text in the history folder `dir` first, creates the
+/// file's folder when missing, writes the file atomically, then prunes the old versions. A failed write removes the
+/// version it kept and prunes nothing.
+fn apply_save(
+    path: &Path,
+    dir: &Path,
+    keep: Option<&Kept>,
+    prune: &[String],
+    text: &[u8],
+) -> Result<(), PathError> {
+    let mut kept: Option<PathBuf> = None;
+    let written = (|| -> Result<(), PathError> {
+        if let Some(k) = keep {
+            create_dir_all(dir)?;
+            let at = dir.join(&k.id);
+            write_atomic(&at, &k.text, None)?;
+            kept = Some(at);
+        }
+        if let Some(parent) = path.parent() {
+            create_dir_all(parent)?;
+        }
+        write_atomic(path, text, None)
+    })();
+    if let Err(e) = written {
+        if let Some(k) = kept {
+            let _ = remove_file(&k);
+        }
+        return Err(e);
+    }
+    for old in prune {
+        let _ = remove_file(&dir.join(old));
+    }
+    Ok(())
+}
+
 /// Writes `text` to the file `name` in the global folder (`None`) or the project's own, when its current version is
-/// `base` (`None`: the file is absent). The `base` check comes first; the same text writes nothing and keeps no
-/// version; otherwise the replaced text is kept as a version and the file written atomically, its folder created when
-/// missing. Old versions are pruned only after the write lands; a failed write removes the version it kept and answers
-/// 500. It holds the home's write lock from the read of the current text to the write: with no `.await` inside, the
-/// base check and the write are one step for every handler.
+/// `base` (`None`: the file is absent), as `plan_save` decides. It holds the home's write lock from the read of the
+/// current text to the write: with no `.await` inside, the base check and the write are one step for every handler.
 pub fn write_file(
     ctx: &Ctx,
     project: Option<&ProjectKey>,
@@ -126,49 +230,24 @@ pub fn write_file(
     base: Option<&str>,
 ) -> Answer {
     let _held = ctx.writes.lock().unwrap_or_else(PoisonError::into_inner);
-    let path = abs_path(ctx, project, name);
-    let current = if is_file(&path) {
-        match fs::read(&path) {
-            Ok(b) => Some(b),
-            Err(e) => return cannot_read(&path, e),
-        }
-    } else {
-        None
+    let input = match resolve_save(ctx, project, name) {
+        Ok(input) => input,
+        Err(a) => return a,
     };
-    let version = current.as_deref().map(sha256);
-    if base.is_none() && version.is_some() {
-        return conflict("file exists", version.as_deref());
-    }
-    if version.as_deref() != base {
-        return conflict("changed on disk", version.as_deref());
-    }
     let bytes = text.as_bytes();
-    if let (Some(v), Some(c)) = (&version, &current)
-        && c.as_slice() == bytes
-    {
-        return Answer::ok(json!({ "version": v }));
-    }
-    let dir = history_dir(ctx, project, name);
-    let mut kept: Option<PathBuf> = None;
-    let written = (|| -> Result<(), PathError> {
-        if let Some(c) = &current {
-            kept = Some(keep_version(&dir, c)?);
+    match plan_save(&input, bytes, base) {
+        Save::Unchanged(v) => Answer::ok(json!({ "version": v })),
+        Save::Exists(v) => conflict("file exists", Some(&v)),
+        Save::Changed(v) => conflict("changed on disk", v.as_deref()),
+        Save::Write { keep, prune } => {
+            let path = abs_path(ctx, project, name);
+            let dir = history_dir(ctx, project, name);
+            match apply_save(&path, &dir, keep.as_ref(), &prune, bytes) {
+                Ok(()) => Answer::ok(json!({ "version": sha256(bytes) })),
+                Err(e) => cannot_write(&e),
+            }
         }
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(|e| PathError::new(parent, e))?;
-        }
-        write_atomic(&path, bytes, None)
-    })();
-    if let Err(e) = written {
-        if let Some(k) = kept {
-            let _ = fs::remove_file(k);
-        }
-        return cannot_write(&e);
     }
-    if kept.is_some() {
-        prune_versions(&dir);
-    }
-    Answer::ok(json!({ "version": sha256(bytes) }))
 }
 
 /// The lines added and removed from `older` to `newer`.
@@ -259,8 +338,8 @@ pub fn restore_version(
 
 /// `PUT /api/projects/:key/changes/:id/files/:name` once its project is listed: writes `text` to the file `name` of
 /// the active change `id` when its current version is `base`. `name` is `change.yaml` or one of the change's listed
-/// Markdown files, and must exist. The `base` check comes first; the same text writes nothing; otherwise the store
-/// writes the file in place, keeping its mode.
+/// Markdown files, and must exist. `changes/` and the change folder are each listed once. The `base` check comes
+/// first; the same text writes nothing; otherwise the store writes the file in place, keeping its mode.
 pub fn write_change_file(
     ctx: &Ctx,
     key: &ProjectKey,
@@ -270,14 +349,14 @@ pub fn write_change_file(
     base: &str,
 ) -> Answer {
     let store = &ctx.store;
-    if !store.active_ids(key).unwrap_or_default().contains(id) {
+    let active = store.active_ids(key).unwrap_or_default();
+    let Some(listing) = store.listing(key, id, &active) else {
         return Answer::error(StatusCode::NOT_FOUND, "unknown change");
-    }
-    let change = ChangeRef::Active(id.clone());
-    if !store.file_names(key, &change).iter().any(|n| n == name) {
-        return Answer::error(StatusCode::NOT_FOUND, "unknown file");
-    }
-    match store.write_file(key, id, name, text.as_bytes(), base) {
+    };
+    match store.write_in(&listing, name, text.as_bytes(), base) {
+        Err(e) if e.code() == Some(StoreCode::Missing) => {
+            Answer::error(StatusCode::NOT_FOUND, "unknown file")
+        }
         Ok(WriteResult::Conflict(None)) => Answer::failed(
             "cannot be read",
             format!("cannot be read: {name} of the change {id} of {key}"),
@@ -327,15 +406,13 @@ pub fn read_settings(ctx: &Ctx) -> Settings {
 
 /// `PUT /api/dashboard`: writes `settings` whole to `<home>/dashboard.json` and answers them; no version is kept.
 pub fn write_settings(ctx: &Ctx, settings: Settings) -> Answer {
-    let written = fs::create_dir_all(&ctx.home)
-        .map_err(|e| PathError::new(&ctx.home, e))
-        .and_then(|()| {
-            let text = format!(
-                "{}\n",
-                serde_json::to_string_pretty(&settings).unwrap_or_default()
-            );
-            write_atomic(&settings_path(ctx), text.as_bytes(), None)
-        });
+    let written = create_dir_all(&ctx.home).and_then(|()| {
+        let text = format!(
+            "{}\n",
+            serde_json::to_string_pretty(&settings).unwrap_or_default()
+        );
+        write_atomic(&settings_path(ctx), text.as_bytes(), None)
+    });
     match written {
         Ok(()) => Answer::ok(json!(settings)),
         Err(e) => cannot_write(&e),

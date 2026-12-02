@@ -18,9 +18,9 @@ use crate::config::opt_in_keys;
 use crate::error::CliError;
 use crate::init::init;
 use crate::io::{
-    Env, HomeSource, PathError, home_dir, is_dir, is_file, normalize, pointer_path, read_text,
-    remove_file_force, remove_if_empty, resolve_path, shown, sync_dir, temp_path, write_atomic,
-    write_temp,
+    Env, HomeSource, PathError, create_dir_all, home_dir, is_dir, is_file, normalize, pointer_path,
+    read_text, remove_dir_all, remove_file, remove_file_force, remove_if_empty, rename,
+    resolve_path, shown, sync_dir, temp_path, write_atomic, write_bytes, write_temp,
 };
 use crate::output::{info, print, warning};
 
@@ -445,8 +445,7 @@ fn settings_of(path: &Path) -> Result<(PathBuf, Settings), InstallError> {
 
 /// Writes `settings` to `target` (a resolved settings target), keeping its mode, `0600` when new.
 fn write_settings(target: &Path, settings: &Settings) -> Result<(), PathError> {
-    let dir = dirname(target);
-    fs::create_dir_all(&dir).map_err(|e| PathError::new(&dir, e))?;
+    create_dir_all(&dirname(target))?;
     let mode = if target.exists() {
         file_mode(target)?
     } else {
@@ -476,12 +475,12 @@ fn file_mode(_path: &Path) -> Result<u32, PathError> {
 fn remove_all(path: &Path) -> Result<(), PathError> {
     let removed = match fs::symlink_metadata(path) {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => Err(e),
-        Ok(m) if m.is_dir() => fs::remove_dir_all(path),
-        Ok(_) => fs::remove_file(path),
+        Err(e) => Err(PathError::new(path, e)),
+        Ok(m) if m.is_dir() => remove_dir_all(path),
+        Ok(_) => remove_file(path),
     };
     match removed {
-        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(PathError::new(path, e)),
+        Err(e) if e.error.kind() != std::io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }
 }
@@ -506,9 +505,8 @@ fn write_plugin_files(dir: &Path) -> Result<(), PathError> {
         let target = path
             .split('/')
             .fold(dir.to_path_buf(), |p, part| p.join(part));
-        let parent = dirname(&target);
-        fs::create_dir_all(&parent).map_err(|e| PathError::new(&parent, e))?;
-        fs::write(&target, &file.data).map_err(|e| PathError::new(&target, e))?;
+        create_dir_all(&dirname(&target))?;
+        write_bytes(&target, &file.data)?;
     }
     Ok(())
 }
@@ -523,11 +521,11 @@ fn copy_plugin(home: &Path, written: &mut Vec<String>) -> Result<PathBuf, PathEr
     remove_all(&tmp)?;
     let placed = (|| {
         write_plugin_files(&tmp)?;
-        fs::create_dir_all(&skills).map_err(|e| PathError::new(&skills, e))?;
+        create_dir_all(&skills)?;
         if dest.exists() {
-            fs::rename(&dest, &old).map_err(|e| PathError::new(&dest, e))?;
+            rename(&dest, &old)?;
         }
-        fs::rename(&tmp, &dest).map_err(|e| PathError::new(&tmp, e))?;
+        rename(&tmp, &dest)?;
         written.push(format!("the plugin in {}", shown(&dest)));
         Ok(())
     })();
@@ -548,7 +546,7 @@ fn aside_path(dest: &Path) -> PathBuf {
 /// Copies the binary at `source` to `dest`, executable. On Unix one rename replaces any previous copy, even a running
 /// one; on Windows, where a running exe cannot be replaced, the previous copy is renamed aside first.
 fn write_binary(source: Option<&Path>, dir: &Path, dest: &Path) -> Result<(), PathError> {
-    fs::create_dir_all(dir).map_err(|e| PathError::new(dir, e))?;
+    create_dir_all(dir)?;
     let exe = source.ok_or_else(|| {
         PathError::new(
             Path::new("theway"),
@@ -572,23 +570,23 @@ fn replace_aside(dest: &Path, data: &[u8], aside: &Path) -> Result<(), PathError
     }
     let tmp = temp_path(dest);
     if let Err(e) = write_temp(&tmp, data, Some(0o755)) {
-        let _ = fs::remove_file(&tmp);
+        let _ = remove_file(&tmp);
         return Err(e);
     }
-    if let Err(e) = fs::rename(dest, aside) {
-        let _ = fs::remove_file(&tmp);
-        return Err(PathError::new(dest, e));
+    if let Err(e) = rename(dest, aside) {
+        let _ = remove_file(&tmp);
+        return Err(e);
     }
-    if let Err(e) = fs::rename(&tmp, dest) {
-        let _ = fs::rename(aside, dest);
-        let _ = fs::remove_file(&tmp);
-        return Err(PathError::new(dest, e));
+    if let Err(e) = rename(&tmp, dest) {
+        let _ = rename(aside, dest);
+        let _ = remove_file(&tmp);
+        return Err(PathError::new(dest, e.error));
     }
     if let Some(dir) = dest.parent() {
         sync_dir(dir);
     }
     // Windows refuses while that copy runs: not an error, the next sweep deletes it.
-    let _ = fs::remove_file(aside);
+    let _ = remove_file(aside);
     Ok(())
 }
 
@@ -604,7 +602,7 @@ fn sweep_old(dir: &Path) {
         if name.to_string_lossy().starts_with(&prefix)
             && entry.file_type().is_ok_and(|t| t.is_file())
         {
-            let _ = fs::remove_file(entry.path());
+            let _ = remove_file(&entry.path());
         }
     }
 }
@@ -660,9 +658,8 @@ fn installed_files(dir: &Path, windows: bool) -> Vec<Installed> {
 /// Writes the pointer at `path` to `home` for a custom home, removes it for the default home.
 fn write_pointer(path: &Path, home: &Path, custom: bool) -> Result<(), PathError> {
     if custom {
-        let dir = dirname(path);
-        fs::create_dir_all(&dir).map_err(|e| PathError::new(&dir, e))?;
-        fs::write(path, format!("{}\n", shown(home))).map_err(|e| PathError::new(path, e))
+        create_dir_all(&dirname(path))?;
+        write_bytes(path, format!("{}\n", shown(home)).as_bytes())
     } else {
         remove_file_force(path)
     }
@@ -1336,9 +1333,7 @@ fn uninstall_apply(plan: &UninstallPlan) -> Result<(), InstallError> {
         }
         for (i, f) in plan.files.iter().enumerate() {
             match &plan.moved_aside {
-                Some(aside) if i == 0 => {
-                    fs::rename(&f.path, aside).map_err(|e| PathError::new(&f.path, e))?
-                }
+                Some(aside) if i == 0 => rename(&f.path, aside)?,
                 _ => remove_file_force(&f.path)?,
             }
             gone.push(format!("{} at {}", f.label, shown(&f.path)));

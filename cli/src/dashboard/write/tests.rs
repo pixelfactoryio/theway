@@ -1,21 +1,109 @@
-use std::fs;
+use crate::dashboard::write::{
+    KEPT, Kept, Save, SaveInput, date_of, plan_save, stamp_of, version_id,
+};
+use crate::store::files::sha256;
 
-use crate::dashboard::write::{date_of, keep_version, stamp_of};
+/// The version id saved at second `n` of a fixed day, text hash `0…0`.
+fn id_at(n: u32) -> String {
+    format!(
+        "20261202T0000{:02}{:03}Z-{}",
+        n / 1000,
+        n % 1000,
+        "0".repeat(12)
+    )
+}
+
+fn input(current: Option<&str>, versions: Vec<String>) -> SaveInput {
+    SaveInput {
+        current: current.map(|c| c.as_bytes().to_vec()),
+        versions,
+        now: "2026-12-02T09:00:00Z".parse().expect("time"),
+    }
+}
 
 #[test]
 fn a_save_in_the_newest_version_s_millisecond_names_a_later_version() {
-    let t = tempfile::tempdir().expect("temp dir");
-    let dir = t.path();
-    for _ in 0..50 {
-        let newest = format!("{}-{}", stamp_of(jiff::Timestamp::now()), "0".repeat(12));
-        fs::write(dir.join(&newest), "a").expect("write version");
-        let kept = keep_version(dir, b"b").expect("keep version");
-        let name = kept.file_name().and_then(|n| n.to_str()).expect("name");
-        assert!(name[..19] > newest[..19], "{name} is not after {newest}");
-        for e in fs::read_dir(dir).expect("read dir") {
-            fs::remove_file(e.expect("entry").path()).expect("remove");
+    let now = jiff::Timestamp::now();
+    let newest = format!("{}-{}", stamp_of(now), "0".repeat(12));
+    let id = version_id(now, Some(&newest), b"b");
+    assert!(id[..19] > newest[..19], "{id} is not after {newest}");
+    assert_eq!(&id[20..], &sha256(b"b")[..12]);
+    let later = now + jiff::SignedDuration::from_secs(1);
+    assert_eq!(
+        version_id(later, Some(&newest), b"b")[..19],
+        stamp_of(later)
+    );
+    assert_eq!(version_id(now, None, b"b")[..19], stamp_of(now));
+}
+
+#[test]
+fn a_save_of_the_current_text_is_unchanged_and_answers_its_version() {
+    assert_eq!(
+        plan_save(&input(Some("a"), Vec::new()), b"a", Some(&sha256(b"a"))),
+        Save::Unchanged(sha256(b"a"))
+    );
+}
+
+#[test]
+fn a_save_with_no_base_over_an_existing_file_is_file_exists_with_its_version() {
+    assert_eq!(
+        plan_save(&input(Some("a"), Vec::new()), b"b", None),
+        Save::Exists(sha256(b"a"))
+    );
+    assert_eq!(
+        plan_save(&input(Some("a"), Vec::new()), b"a", None),
+        Save::Exists(sha256(b"a"))
+    );
+}
+
+#[test]
+fn a_base_that_is_not_the_current_version_is_changed_on_disk() {
+    assert_eq!(
+        plan_save(&input(Some("a"), Vec::new()), b"b", Some(&sha256(b"x"))),
+        Save::Changed(Some(sha256(b"a")))
+    );
+    assert_eq!(
+        plan_save(&input(None, Vec::new()), b"b", Some(&sha256(b"a"))),
+        Save::Changed(None)
+    );
+}
+
+#[test]
+fn a_new_file_is_written_with_no_version_kept() {
+    assert_eq!(
+        plan_save(&input(None, vec![id_at(1)]), b"b", None),
+        Save::Write {
+            keep: None,
+            prune: Vec::new(),
         }
-    }
+    );
+}
+
+#[test]
+fn a_save_keeps_the_replaced_text_as_the_newest_version_and_prunes_past_the_kept_count() {
+    let i = input(Some("a"), vec![id_at(2), id_at(1)]);
+    assert_eq!(
+        plan_save(&i, b"b", Some(&sha256(b"a"))),
+        Save::Write {
+            keep: Some(Kept {
+                id: format!("20261202T090000000Z-{}", &sha256(b"a")[..12]),
+                text: b"a".to_vec(),
+            }),
+            prune: Vec::new(),
+        }
+    );
+    // With KEPT versions already, the kept one makes KEPT + 1: the oldest goes.
+    let versions: Vec<String> = (0..KEPT as u32 + 2).rev().map(id_at).collect();
+    let Save::Write { keep, prune } = plan_save(
+        &input(Some("a"), versions.clone()),
+        b"b",
+        Some(&sha256(b"a")),
+    ) else {
+        panic!("a write");
+    };
+    assert!(keep.is_some());
+    assert_eq!(prune, versions[KEPT - 1..]);
+    assert_eq!(prune.len(), 3);
 }
 
 #[test]

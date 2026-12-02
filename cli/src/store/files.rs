@@ -9,10 +9,14 @@ use std::sync::LazyLock;
 
 use crate::change_names::CHANGE_FILE;
 use crate::ids::{ChangeId, ProjectKey};
-use crate::io::{PathError, is_dir, is_file, md_files, names_or_none, shown, write_atomic};
+use crate::io::{
+    PathError, create_dir_all, is_dir, is_file, names_or_none, probe_write, read_names, rename,
+    write_atomic,
+};
 use crate::project::project_dir;
 use crate::store::{
-    ArchiveEntry, ChangeRef, ChangeStore, FileRead, StoreCode, StoreError, WriteResult,
+    ArchiveEntry, ChangeListing, ChangeRef, ChangeStore, FileRead, StoreCode, StoreError,
+    WriteResult,
 };
 
 /// The SHA-256 of `data`, as hex: a file's version.
@@ -62,10 +66,10 @@ fn archive_dirs(dir: &Path) -> Result<Vec<String>, PathError> {
     subdirs(&dir.join("changes").join("archive"))
 }
 
-/// The names of the Markdown files directly in `dir`: `spec.md`, `design.md`, `notes.md` when present, then the
-/// others by name, case ignored first.
-fn markdown_names(dir: &Path) -> Vec<String> {
-    let names = md_files(dir, false);
+/// The Markdown file names of `names`: `spec.md`, `design.md`, `notes.md` when present, then the others by name,
+/// case ignored first.
+fn markdown_names(mut names: Vec<String>) -> Vec<String> {
+    names.sort();
     let mut out: Vec<String> = FIRST
         .iter()
         .filter(|f| names.iter().any(|n| n == *f))
@@ -137,6 +141,39 @@ impl FileStore {
         self.project(key).join("changes")
     }
 
+    /// The listing of the change folder `dir`, read once: its non-hidden regular files counted, then `change.yaml`
+    /// when it is a file and the non-hidden regular `.md` files, as `file_names` orders them. A folder that cannot be
+    /// read lists no file.
+    fn read_listing(&self, change: &ChangeRef, dir: PathBuf) -> ChangeListing {
+        let files: Vec<String> = read_names(&dir)
+            .unwrap_or_default()
+            .into_iter()
+            .filter(|n| !n.starts_with('.') && is_file(&dir.join(n)))
+            .collect();
+        let mut names = Vec::new();
+        if is_file(&dir.join(CHANGE_FILE)) {
+            names.push(CHANGE_FILE.to_string());
+        }
+        let markdown = files
+            .iter()
+            .filter(|n| n.ends_with(".md"))
+            .cloned()
+            .collect();
+        names.extend(markdown_names(markdown));
+        ChangeListing {
+            change: change.clone(),
+            dir,
+            file_count: files.len(),
+            names,
+        }
+    }
+
+    /// The listing of a change the store lists, `None` for any other.
+    fn listing_of(&self, key: &ProjectKey, change: &ChangeRef) -> Option<ChangeListing> {
+        let dir = self.listed(key, change)?;
+        Some(self.read_listing(change, dir))
+    }
+
     /// The folder of a change the store lists, `None` for any other.
     fn listed(&self, key: &ProjectKey, change: &ChangeRef) -> Option<PathBuf> {
         let (listed, name) = match change {
@@ -194,40 +231,14 @@ impl ChangeStore for FileStore {
         active.chain(archived).collect()
     }
 
-    fn exists(&self, key: &ProjectKey, change: &ChangeRef) -> bool {
-        self.listed(key, change).is_some()
-    }
-
     fn file_names(&self, key: &ProjectKey, change: &ChangeRef) -> Vec<String> {
-        let Some(dir) = self.listed(key, change) else {
-            return Vec::new();
-        };
-        let mut out = Vec::new();
-        if is_file(&dir.join(CHANGE_FILE)) {
-            out.push(CHANGE_FILE.to_string());
-        }
-        out.extend(markdown_names(&dir));
-        out
-    }
-
-    fn file_count(&self, key: &ProjectKey, change: &ChangeRef) -> usize {
-        let Some(dir) = self.listed(key, change) else {
-            return 0;
-        };
-        visible_names(&dir)
+        self.listing_of(key, change)
+            .map(|l| l.names)
             .unwrap_or_default()
-            .into_iter()
-            .filter(|n| is_file(&dir.join(n)))
-            .count()
     }
 
     fn read_file(&self, key: &ProjectKey, change: &ChangeRef, name: &str) -> Option<FileRead> {
-        if !self.file_names(key, change).iter().any(|n| n == name) {
-            return None;
-        }
-        let bytes = fs::read(self.dir_of(key, change).ok()?.join(name)).ok()?;
-        let version = sha256(&bytes);
-        Some(FileRead { bytes, version })
+        self.read_in(&self.listing_of(key, change)?, name)
     }
 
     fn write_file(
@@ -239,13 +250,46 @@ impl ChangeStore for FileStore {
         base: &str,
     ) -> Result<WriteResult, StoreError> {
         let change = ChangeRef::Active(id.clone());
-        if !self.file_names(key, &change).iter().any(|n| n == name) {
-            return Err(StoreError::Refused(
-                StoreCode::Missing,
-                format!("{name} of {id} not found"),
-            ));
+        match self.listing_of(key, &change) {
+            Some(listing) => self.write_in(&listing, name, bytes, base),
+            None => Err(not_found(name, &change)),
         }
-        let path = self.dir_of(key, &change)?.join(name);
+    }
+
+    fn listing(
+        &self,
+        key: &ProjectKey,
+        id: &ChangeId,
+        active: &[ChangeId],
+    ) -> Option<ChangeListing> {
+        if !active.contains(id) {
+            return None;
+        }
+        let change = ChangeRef::Active(id.clone());
+        let dir = self.dir_of(key, &change).ok()?;
+        Some(self.read_listing(&change, dir))
+    }
+
+    fn read_in(&self, listing: &ChangeListing, name: &str) -> Option<FileRead> {
+        if !listing.holds(name) {
+            return None;
+        }
+        let bytes = fs::read(listing.dir.join(name)).ok()?;
+        let version = sha256(&bytes);
+        Some(FileRead { bytes, version })
+    }
+
+    fn write_in(
+        &self,
+        listing: &ChangeListing,
+        name: &str,
+        bytes: &[u8],
+        base: &str,
+    ) -> Result<WriteResult, StoreError> {
+        if !matches!(listing.change, ChangeRef::Active(_)) || !listing.holds(name) {
+            return Err(not_found(name, &listing.change));
+        }
+        let path = listing.dir.join(name);
         let Ok(current) = fs::read(&path) else {
             return Ok(WriteResult::Conflict(None));
         };
@@ -257,10 +301,7 @@ impl ChangeStore for FileStore {
             return Ok(WriteResult::Unchanged(version));
         }
         // A read-only file is never replaced through its writable folder.
-        fs::OpenOptions::new()
-            .write(true)
-            .open(&path)
-            .map_err(|e| PathError::new(&path, e))?;
+        probe_write(&path)?;
         write_atomic(&path, bytes, mode_of(&path))?;
         Ok(WriteResult::Written(sha256(bytes)))
     }
@@ -269,27 +310,18 @@ impl ChangeStore for FileStore {
         format!("{date}-{id}")
     }
 
+    fn archive_taken(&self, key: &ProjectKey, reference: &str) -> bool {
+        self.dir_of(key, &ChangeRef::Archived(reference.to_string()))
+            .is_ok_and(|dst| fs::symlink_metadata(dst).is_ok())
+    }
+
     fn archive(&self, key: &ProjectKey, id: &ChangeId, date: &str) -> Result<String, StoreError> {
-        let Some(src) = self.listed(key, &ChangeRef::Active(id.clone())) else {
-            let path = self
-                .dir_of(key, &ChangeRef::Active(id.clone()))
-                .map(|p| shown(&p));
-            return Err(StoreError::Refused(
-                StoreCode::Missing,
-                format!("{} not found", path.unwrap_or_else(|_| id.to_string())),
-            ));
-        };
+        let src = self.dir_of(key, &ChangeRef::Active(id.clone()))?;
         let reference = self.archive_ref(id, date);
         let dst = self.dir_of(key, &ChangeRef::Archived(reference.clone()))?;
-        if fs::symlink_metadata(&dst).is_ok() {
-            return Err(StoreError::Refused(
-                StoreCode::Exists,
-                format!("{} already exists", shown(&dst)),
-            ));
-        }
         let archive = self.changes_dir(key).join("archive");
-        fs::create_dir_all(&archive).map_err(|e| PathError::new(&archive, e))?;
-        fs::rename(&src, &dst).map_err(|e| PathError::new(&src, e))?;
+        create_dir_all(&archive)?;
+        rename(&src, &dst)?;
         Ok(reference)
     }
 
@@ -317,6 +349,15 @@ impl ChangeStore for FileStore {
             ChangeRef::Archived(r) => self.changes_dir(key).join("archive").join(segment(r)?),
         })
     }
+}
+
+/// The refusal of a file `name` that the change does not list: `<name> of <id> not found`.
+fn not_found(name: &str, change: &ChangeRef) -> StoreError {
+    let of = match change {
+        ChangeRef::Active(id) => id.as_str(),
+        ChangeRef::Archived(r) => r.as_str(),
+    };
+    StoreError::Refused(StoreCode::Missing, format!("{name} of {of} not found"))
 }
 
 /// The permission bits of a file, which a replace keeps (Unix only).

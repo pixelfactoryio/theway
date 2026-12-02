@@ -41,12 +41,10 @@ pub enum WriteResult {
     Conflict(Option<String>),
 }
 
-/// Why the store refused a call: an unknown change or file, something at the destination, an invalid ID or
-/// reference.
+/// Why the store refused a call: an unknown change or file, an invalid ID or reference.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum StoreCode {
     Missing,
-    Exists,
     Invalid,
 }
 
@@ -82,6 +80,23 @@ impl From<PathError> for StoreError {
     }
 }
 
+/// A change folder read once: its visible regular file count and the names `file_names` gives, in that order.
+/// `read_in` and `write_in` accept only those names.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ChangeListing {
+    pub change: ChangeRef,
+    pub dir: PathBuf,
+    pub file_count: usize,
+    pub names: Vec<String>,
+}
+
+impl ChangeListing {
+    /// Whether the listing holds the file `name`.
+    pub fn holds(&self, name: &str) -> bool {
+        self.names.iter().any(|n| n == name)
+    }
+}
+
 /// Synchronous access to the change data of a home. An `id`, `ref` or file `name` is accepted only when the store
 /// lists it itself (`active_ids`, `archived`, `file_names`); any other is treated as absent.
 pub trait ChangeStore {
@@ -97,14 +112,30 @@ pub trait ChangeStore {
     /// is not a valid change ID, relative to the project folder: `changes/<name>`, then `changes/archive/<name>`,
     /// each sorted; none from a folder that cannot be read.
     fn skipped(&self, key: &ProjectKey) -> Vec<String>;
-    fn exists(&self, key: &ProjectKey, change: &ChangeRef) -> bool;
     /// `change.yaml` when present, then the Markdown files: `spec.md`, `design.md`, `notes.md` first, the others by
     /// name.
     fn file_names(&self, key: &ProjectKey, change: &ChangeRef) -> Vec<String>;
-    /// The number of regular, non-hidden files directly in the change; `0` when it cannot be read.
-    fn file_count(&self, key: &ProjectKey, change: &ChangeRef) -> usize;
     /// A listed file's bytes and version, `None` when it is absent or cannot be read.
     fn read_file(&self, key: &ProjectKey, change: &ChangeRef, name: &str) -> Option<FileRead>;
+    /// The active change `id` read once, when `active` (the IDs the caller read with `active_ids`) holds it, without
+    /// listing `changes/` again; `None` for any other.
+    fn listing(
+        &self,
+        key: &ProjectKey,
+        id: &ChangeId,
+        active: &[ChangeId],
+    ) -> Option<ChangeListing>;
+    /// `read_file` for a name the listing holds, without listing the folder again; `None` for any other name.
+    fn read_in(&self, listing: &ChangeListing, name: &str) -> Option<FileRead>;
+    /// `write_file` for a name the listing of an active change holds, without listing the folder again; the
+    /// `Missing` refusal for any other name.
+    fn write_in(
+        &self,
+        listing: &ChangeListing,
+        name: &str,
+        bytes: &[u8],
+        base: &str,
+    ) -> Result<WriteResult, StoreError>;
     /// Replaces the file `name` of the active change `id` with `bytes` when its current version is `base`, keeping
     /// its mode; equal bytes write nothing. Refuses a read-only file with its I/O error.
     fn write_file(
@@ -117,7 +148,10 @@ pub trait ChangeStore {
     ) -> Result<WriteResult, StoreError>;
     /// The reference the archive of the change `id` on `date` (`YYYY-MM-DD`) gets.
     fn archive_ref(&self, id: &ChangeId, date: &str) -> String;
-    /// Moves the active change `id` to the archive and returns its reference.
+    /// Whether anything (a folder, a file or a link, even a broken one) is at the archive reference `reference`.
+    fn archive_taken(&self, key: &ProjectKey, reference: &str) -> bool;
+    /// Moves the active change `id` to the archive and returns its reference: creates the archive folder, then
+    /// renames the change into it. It checks nothing: the caller has checked the change and the destination.
     fn archive(&self, key: &ProjectKey, id: &ChangeId, date: &str) -> Result<String, StoreError>;
     /// The modification time of `change.yaml`, or of the change when it has none, in UTC.
     fn updated(&self, key: &ProjectKey, change: &ChangeRef) -> Result<String, StoreError>;

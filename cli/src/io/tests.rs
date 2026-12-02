@@ -3,7 +3,10 @@ use std::path::Path;
 
 use std::path::PathBuf;
 
-use crate::io::{home_from, remove_if_empty, temp_path, write_atomic};
+use crate::io::{
+    create_dir_all, home_from, probe_write, remove_dir_all, remove_file, remove_if_empty, rename,
+    temp_path, write_atomic, write_bytes,
+};
 
 fn home() -> tempfile::TempDir {
     tempfile::Builder::new()
@@ -97,4 +100,28 @@ fn home_from_refuses_no_home_and_an_empty_one_and_returns_any_other() {
         home_from(Some(PathBuf::from("/home/me"))).map_err(|e| e.to_string()),
         Ok(PathBuf::from("/home/me"))
     );
+}
+
+#[test]
+fn the_write_helpers_write_move_and_remove_and_each_error_names_its_path() {
+    let t = home();
+    let dir = t.path().join("a").join("b");
+    create_dir_all(&dir).expect("mkdir");
+    create_dir_all(&dir).expect("an existing folder");
+    let file = dir.join("f");
+    write_bytes(&file, b"x").expect("write");
+    assert_eq!(fs::read(&file).expect("read"), b"x");
+    probe_write(&file).expect("a writable file");
+    assert_eq!(fs::read(&file).expect("read"), b"x");
+    let moved = dir.join("g");
+    rename(&file, &moved).expect("rename");
+    let gone = rename(&file, &moved).expect_err("nothing to move");
+    assert_eq!(gone.path, file);
+    remove_file(&moved).expect("remove");
+    assert_eq!(remove_file(&moved).expect_err("nothing there").path, moved);
+    assert_eq!(probe_write(&moved).expect_err("no file").path, moved);
+    let top = t.path().join("a");
+    remove_dir_all(&top).expect("remove the tree");
+    assert!(!top.exists());
+    assert_eq!(remove_dir_all(&top).expect_err("nothing there").path, top);
 }

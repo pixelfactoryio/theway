@@ -40,20 +40,27 @@ pub fn issue_lines(id: &ChangeId, issues: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// Sets `done: true` on the tasks numbered `numbers` (from 1) of the active change `id`, one task after the other,
-/// and writes the last text once, keeping the file's mode, against the version it read; writes nothing when the file
-/// is invalid, an argument is not a task number or names no task, an edit is refused, the file changed since it was
-/// read, or it cannot be written. Returns the error lines, or the counts after.
-fn tick_tasks(
-    store: &dyn ChangeStore,
-    key: &ProjectKey,
+/// What ticking tasks decided: the text to write against the version it was read at, `None` when every task named
+/// is done already, and the counts after.
+#[derive(Debug, PartialEq, Eq)]
+pub struct Ticks {
+    pub write: Option<(String, String)>,
+    pub done: usize,
+    pub total: usize,
+}
+
+/// Decides how to set `done: true` on the tasks numbered `numbers` (from 1) of the change `id`, whose `change.yaml`
+/// is `read`, one task after the other: the last text, or the error lines of a file that is absent or invalid, an
+/// argument that is not a task number or names no task, or an edit that is refused.
+pub fn plan_ticks(
     id: &ChangeId,
+    read: Option<&FileRead>,
     numbers: &[String],
-) -> Result<(usize, usize), Vec<String>> {
-    let Some(read) = store.read_file(key, &ChangeRef::Active(id.clone()), CHANGE_FILE) else {
+) -> Result<Ticks, Vec<String>> {
+    let Some(read) = read else {
         return Err(issue_lines(id, &["not found".to_string()]));
     };
-    let change = check_read(Some(&read)).map_err(|issues| issue_lines(id, &issues))?;
+    let change = check_read(Some(read)).map_err(|issues| issue_lines(id, &issues))?;
     let total = change.tasks.len();
     let mut errors = Vec::new();
     for n in numbers {
@@ -80,6 +87,7 @@ fn tick_tasks(
             todo.push(n);
         }
     }
+    let mut write = None;
     if !todo.is_empty() {
         let mut text = String::from_utf8_lossy(&read.bytes).into_owned();
         let mut checked = change.clone();
@@ -91,16 +99,7 @@ fn tick_tasks(
             (text, checked) = edited_checked(&text, &checked, &edit)
                 .map_err(|reason| vec![format!("{}: {reason}", change_rel(id))])?;
         }
-        match store.write_file(key, id, CHANGE_FILE, text.as_bytes(), &read.version) {
-            Ok(WriteResult::Conflict(_)) => {
-                return Err(vec![format!(
-                    "{}: changed on disk while ticking; run the command again",
-                    change_rel(id)
-                )]);
-            }
-            Ok(_) => {}
-            Err(e) => return Err(vec![format!("{}: cannot write: {e}", change_rel(id))]),
-        }
+        write = Some((text, read.version.clone()));
     }
     let done = change
         .tasks
@@ -108,7 +107,42 @@ fn tick_tasks(
         .enumerate()
         .filter(|(i, t)| t.done || todo.contains(&(i + 1)))
         .count();
-    Ok((done, total))
+    Ok(Ticks { write, done, total })
+}
+
+/// Writes the text `ticks` decided once, keeping the file's mode, against the version it was read at; the error line
+/// of a file that changed since it was read or cannot be written.
+pub fn apply_ticks(
+    store: &dyn ChangeStore,
+    key: &ProjectKey,
+    id: &ChangeId,
+    ticks: &Ticks,
+) -> Result<(), Vec<String>> {
+    let Some((text, base)) = &ticks.write else {
+        return Ok(());
+    };
+    match store.write_file(key, id, CHANGE_FILE, text.as_bytes(), base) {
+        Ok(WriteResult::Conflict(_)) => Err(vec![format!(
+            "{}: changed on disk while ticking; run the command again",
+            change_rel(id)
+        )]),
+        Ok(_) => Ok(()),
+        Err(e) => Err(vec![format!("{}: cannot write: {e}", change_rel(id))]),
+    }
+}
+
+/// Ticks the tasks numbered `numbers` of the active change `id`: one read, the plan, then one write. Returns the
+/// error lines, or the counts after.
+fn tick_tasks(
+    store: &dyn ChangeStore,
+    key: &ProjectKey,
+    id: &ChangeId,
+    numbers: &[String],
+) -> Result<(usize, usize), Vec<String>> {
+    let read = store.read_file(key, &ChangeRef::Active(id.clone()), CHANGE_FILE);
+    let ticks = plan_ticks(id, read.as_ref(), numbers)?;
+    apply_ticks(store, key, id, &ticks)?;
+    Ok((ticks.done, ticks.total))
 }
 
 /// `theway change <change-id> [--project <key>]`: validates `change.yaml` and prints the change as JSON.
@@ -157,3 +191,6 @@ pub fn cmd_task_done(
     print(&format!("{done}/{total} tasks done\n"));
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;
