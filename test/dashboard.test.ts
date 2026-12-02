@@ -11,7 +11,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs"
-import { createServer } from "node:net"
+import { connect, createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { basename, join, parse } from "node:path"
 import { keyOf } from "../src/core/project"
@@ -493,6 +493,24 @@ test("dashboard --port 0 prints the bound address, serves, and exits 0 on SIGTER
     const code = await run.exited
     if (process.platform !== "win32") expect([signal, code]).toEqual([signal, 0])
   }
+})
+
+test("a signal stops the dashboard within its deadline while a client holds a half-sent request", async () => {
+  const run = start(temp(), "--port", "0")
+  await run.ready
+  const port = Number(/^theway dashboard: http:\/\/127\.0\.0\.1:(\d+)\/\n$/.exec(run.out())?.[1])
+  const socket = connect(port, "127.0.0.1")
+  await new Promise<void>((done) => socket.on("connect", () => done()))
+  // The request line alone: the server waits for the rest of the request.
+  socket.write("GET / HTTP/1.1\r\n")
+  await new Promise((done) => setTimeout(done, 100))
+  const sent = Date.now()
+  run.child.kill("SIGTERM")
+  // Windows terminates the child on a signal: no exit code.
+  const code = await run.exited
+  socket.destroy()
+  expect(Date.now() - sent).toBeLessThan(3000)
+  if (process.platform !== "win32") expect(code).toBe(0)
 })
 
 test("dashboard whose derived key is claimed by another root warns and has no start project", async () => {
