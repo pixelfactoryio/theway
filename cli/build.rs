@@ -9,7 +9,8 @@ const EMBEDDED: [&str; 4] = [
     "../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2",
 ];
 
-fn main() {
+/// Fails the build, with Cargo showing the error, when a file the dashboard embeds is missing.
+fn main() -> Result<(), String> {
     println!("cargo:rerun-if-changed=../package.json");
     // rust-embed does not track added or removed files; Cargo scans the folder recursively.
     println!("cargo:rerun-if-changed=../plugin");
@@ -22,7 +23,8 @@ fn main() {
     for path in EMBEDDED {
         println!("cargo:rerun-if-changed={path}");
         if !std::path::Path::new(path).is_file() {
-            panic!("missing {path}: run `bun run build`");
+            return Err(format!("missing {path}: run `bun run build`"));
         }
     }
+    Ok(())
 }

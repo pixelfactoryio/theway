@@ -151,4 +151,5 @@ pub fn matrix_of(entries: &[(Value, Value)]) -> Option<Matrix> {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "tests build fixtures on disk")]
 mod tests;

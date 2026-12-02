@@ -89,6 +89,7 @@ pub fn run(env: &Env, port: u16) -> Result<(), CliError> {
         .build()
         .map_err(message)?;
     let home = env.home.clone();
+    let user_home = env.user_home.clone();
     runtime.block_on(async move {
         let listener = match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
             Ok(l) => l,
@@ -103,7 +104,7 @@ pub fn run(env: &Env, port: u16) -> Result<(), CliError> {
         // Two listeners of the same signals: one starts the graceful shutdown, the other its deadline.
         let stop = stopped().map_err(message)?;
         let deadline = stopped().map_err(message)?;
-        let app = server::app(home, bound, start, token, Arc::new(info));
+        let app = server::app(home, user_home, bound, start, token, Arc::new(info));
         print(&format!("theway dashboard: http://127.0.0.1:{bound}/\n"));
         tokio::select! {
             served = axum::serve(listener, app).with_graceful_shutdown(stop) => served.map_err(message),

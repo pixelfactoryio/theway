@@ -7,6 +7,8 @@ use crate::io::{Env, shown};
 use crate::output::{print, warn_loud, warning};
 use crate::project::{project_dir, project_key};
 use crate::standards::{check_phase, select_standards};
+use crate::store::files::file_store;
+use crate::store::{ChangeRef, ChangeStore};
 use crate::yaml_text::{Value, stringify};
 
 /// `theway context <engineering|develop|document> [<change-id>] [--project <key>]`: `home`, `project` (the key),
@@ -31,11 +33,9 @@ pub fn cmd_context(
         (text("project".into()), text(key.to_string())),
         (text("project_dir".into()), text(shown(&dir))),
     ];
-    if let Some(id) = &change_id {
-        doc.push((
-            text("change_dir".into()),
-            text(shown(&dir.join("changes").join(id.as_str()))),
-        ));
+    if let Some(id) = change_id {
+        let change_dir = file_store(home).dir_of(&key, &ChangeRef::Active(id))?;
+        doc.push((text("change_dir".into()), text(shown(&change_dir))));
     }
     let (paths, warnings) = select_standards(&loaded, phase);
     for w in warnings {

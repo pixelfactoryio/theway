@@ -17,9 +17,8 @@ fn rule_path_is_abs_on_posix_and_drive_form_on_windows() {
 #[cfg(windows)]
 #[test]
 fn expand_home_expands_tilde_backslash_under_the_users_home() {
-    use crate::io::home_dir;
-    let user = home_dir().expect("home");
-    assert_eq!(expand_home(r"~\x", &user), Ok(user.join("x")));
+    let user = std::env::home_dir().expect("home");
+    assert_eq!(expand_home(r"~\x", &user, None), Ok(user.join("x")));
 }
 
 #[test]
@@ -82,10 +81,11 @@ fn machine() -> Machine {
         install_dir: root.join("bin"),
         pointer: dir.join(".config").join("theway").join("home"),
         path_dirs: vec![],
-        running: Some(identity(&exe)),
+        running: Some(identity(&exe, None)),
         exe: Some(exe),
         interactive: false,
         user,
+        cwd: None,
     };
     Machine {
         _temp: temp,
@@ -180,7 +180,7 @@ fn plan_refuses_a_home_that_is_not_on_a_drive_letter() {
     let mut m = machine();
     m.ienv.source = HomeSource::Default;
     let flag = r"\\server\share\theway";
-    let home = expand_home(flag, &m.ienv.user.dir).expect("absolute");
+    let home = expand_home(flag, &m.ienv.user.dir, None).expect("absolute");
     assert_eq!(
         refusal(plan(&m.ienv, &request(Some(flag), None))),
         format!(
@@ -351,7 +351,7 @@ fn plan_skips_the_binary_when_the_running_one_is_already_in_place() {
             .expect("plan")
             .write_binary
     );
-    m.ienv.running = Some(identity(&dest));
+    m.ienv.running = Some(identity(&dest, None));
     assert!(
         !plan(&m.ienv, &request(None, None))
             .expect("plan")
@@ -536,7 +536,7 @@ fn apply_leaves_the_running_binary_in_place() {
     let mut m = machine();
     let dest = m.ienv.install_dir.join(BINARY_NAME);
     put(&dest, &marked(" installed"));
-    m.ienv.running = Some(identity(&dest));
+    m.ienv.running = Some(identity(&dest, None));
     let planned = plan(&m.ienv, &request(None, None)).expect("plan");
     apply(&planned, &mut quiet).expect("apply");
     assert_eq!(

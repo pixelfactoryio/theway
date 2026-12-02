@@ -145,4 +145,5 @@ pub fn cmd_project(env: &Env, over: Option<&str>) -> Result<(), CliError> {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "tests build fixtures on disk")]
 mod tests;

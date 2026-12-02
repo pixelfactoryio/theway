@@ -89,6 +89,7 @@ pub fn path_segments(path: &str) -> Vec<Segment> {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "tests build fixtures on disk")]
 mod tests {
     use super::*;
 

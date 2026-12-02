@@ -193,4 +193,5 @@ pub fn cmd_task_done(
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "tests build fixtures on disk")]
 mod tests;

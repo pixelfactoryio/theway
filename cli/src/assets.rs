@@ -7,10 +7,10 @@ use std::path::Path;
 
 use crate::io::read_text;
 
-/// The plugin's files, `plugin/` of the repository, carried inside the binary.
+/// The plugin's files, `plugin/` of the repository, carried inside the binary; read only through this module.
 #[derive(RustEmbed)]
 #[folder = "../plugin/"]
-pub struct Plugin;
+struct Plugin;
 
 /// The manifest's file in the data home.
 pub const MANIFEST: &str = ".shipped.json";
@@ -50,4 +50,20 @@ pub fn shipped_names(dir: &str, ext: &str) -> Vec<String> {
         .collect();
     names.sort();
     names
+}
+
+/// The embedded files whose first path segment is one of `dirs`, each with its path relative to `plugin/` (`/`
+/// separated) and its bytes, in the embedding's order.
+pub fn plugin_files(dirs: &[&str]) -> Vec<(String, Vec<u8>)> {
+    Plugin::iter()
+        .filter(|path| {
+            path.split('/')
+                .next()
+                .is_some_and(|top| dirs.contains(&top))
+        })
+        .filter_map(|path| {
+            let file = Plugin::get(&path)?;
+            Some((path.into_owned(), file.data.into_owned()))
+        })
+        .collect()
 }

@@ -47,3 +47,16 @@ opt-level = "z"
 lto = true
 codegen-units = 1
 strip = true
+
+[lints.clippy]
+print_stdout = "deny"
+print_stderr = "deny"
+dbg_macro = "deny"
+exit = "deny"
+unwrap_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+mod_module_files = "deny"
+allow_attributes_without_reason = "deny"
+disallowed_methods = "deny"

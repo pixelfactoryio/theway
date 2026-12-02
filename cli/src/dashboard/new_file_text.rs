@@ -20,4 +20,5 @@ pub fn empty_text(kind: &str, description: &str) -> String {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "tests build fixtures on disk")]
 mod tests;
