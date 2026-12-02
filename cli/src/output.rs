@@ -1,6 +1,6 @@
 //! The only writer to stdout and stderr in the library. Helpers return their results, errors and warnings; only the
-//! command functions print them, through these functions. A closed stream is ignored, as a write that cannot reach
-//! its reader has no one to tell.
+//! command functions, `cli::run`, `dashboard::run` and `dashboard::write::read_settings` print them, through these
+//! functions. A closed stream is ignored, as a write that cannot reach its reader has no one to tell.
 
 use std::io::{IsTerminal, Write};
 
