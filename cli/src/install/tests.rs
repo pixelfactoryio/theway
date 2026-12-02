@@ -711,7 +711,8 @@ fn check_path_computes_each_paths_identity_once() {
         }
     }
     fs::create_dir_all(&c).expect("mkdir");
-    m.ienv.path_dirs = vec![a.clone(), b.clone(), a.clone(), c.clone()];
+    // The install folder b comes last, so the on-PATH scan reaches c and the repeated a before it stops.
+    m.ienv.path_dirs = vec![a.clone(), c.clone(), a.clone(), b.clone()];
     let installed = b.join(BINARY_NAME);
     IDENTITY_CALLS.with(|calls| calls.set(0));
     let (hint, warned) = check_path(&m.ienv, &b, &installed);
