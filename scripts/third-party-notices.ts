@@ -1,9 +1,11 @@
 /**
  * Writes `dist/licenses/THIRD-PARTY-NOTICES.txt`: the licence of every package bundled into the dashboard client and
- * the CLI (read from the build's bun metafiles) and of the packages `globals.css` imports. Run last in `build`.
+ * the CLI (read from the build's bun metafiles) and of the packages `globals.css` imports, then of every crate the
+ * binary ships (read from `cargo metadata`). Run last in `build`.
  */
+import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
-import { join } from "node:path"
+import { dirname, join } from "node:path"
 
 const ROOT = join(import.meta.dirname, "..")
 const METAFILES = ["src/dashboard/generated/app.meta.json", "src/dashboard/generated/cli.meta.json"]
@@ -42,8 +44,8 @@ export function collectPackages(): string[] {
   return [...names].sort()
 }
 
-/** The licence file of a package root: the first by name of its regular files that look like one. */
-function licenceFile(dir: string): string | undefined {
+/** The sorted names of the regular files of a folder that look like a licence. */
+function licenceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true })
     .filter((e) => e.isFile())
     .map((e) => e.name)
@@ -51,7 +53,52 @@ function licenceFile(dir: string): string | undefined {
       const lower = n.toLowerCase()
       return ["license", "licence", "copying"].some((p) => lower.startsWith(p)) || lower.endsWith("license.txt")
     })
-    .sort()[0]
+    .sort()
+}
+
+/** A crate the binary ships: its name, version, `license` field as written and manifest folder. */
+export type Crate = { name: string; version: string; license: string | null; dir: string }
+
+type Metadata = {
+  packages: { id: string; name: string; version: string; license: string | null; manifest_path: string }[]
+  resolve: { root: string; nodes: { id: string; deps: { pkg: string; dep_kinds: { kind: string | null }[] }[] }[] }
+}
+
+/**
+ * The crates reachable from `theway` through normal dependencies, on every platform, without dev or build
+ * dependencies, sorted by name then version.
+ */
+export function collectCrates(): Crate[] {
+  const args = ["metadata", "--format-version", "1", "--locked", "--manifest-path", join(ROOT, "cli", "Cargo.toml")]
+  const cargo = spawnSync("cargo", args, { cwd: ROOT, encoding: "utf-8", maxBuffer: 1 << 30 })
+  if (cargo.error) throw new NoticeError("cargo metadata", cargo.error.message)
+  if (cargo.status !== 0) throw new NoticeError("cargo metadata", cargo.stderr.trim())
+  const meta = JSON.parse(cargo.stdout) as Metadata
+  const nodes = new Map(meta.resolve.nodes.map((n) => [n.id, n]))
+  const reached = new Set<string>()
+  const queue = [meta.resolve.root]
+  while (queue.length > 0) {
+    for (const dep of nodes.get(queue.pop() as string)?.deps ?? []) {
+      if (!dep.dep_kinds.some((k) => k.kind === null) || reached.has(dep.pkg)) continue
+      reached.add(dep.pkg)
+      queue.push(dep.pkg)
+    }
+  }
+  reached.delete(meta.resolve.root)
+  return meta.packages
+    .filter((p) => reached.has(p.id))
+    .map((p) => ({ name: p.name, version: p.version, license: p.license, dir: dirname(p.manifest_path) }))
+    .sort((a, b) => a.name.localeCompare(b.name, "en") || a.version.localeCompare(b.version, "en", { numeric: true }))
+}
+
+/** The notice block of one crate: its header line, a blank line, then its licence texts. */
+function crateBlock(crate: Crate): string {
+  const files = licenceFiles(crate.dir)
+  const text =
+    files.length > 0
+      ? files.map((f) => readFileSync(join(crate.dir, f), "utf-8").trimEnd()).join("\n\n")
+      : NO_LICENCE_FILE
+  return `${crate.name}@${crate.version} — ${crate.license}\n\n${text}`
 }
 
 /** The notice block of one package: its header line, a blank line, then its licence text. */
@@ -60,14 +107,14 @@ function block(name: string): string {
   const manifest = join(dir, "package.json")
   if (!existsSync(manifest)) throw new NoticeError(name, "package.json not found")
   const pkg = JSON.parse(readFileSync(manifest, "utf-8")) as { version: string; license?: string }
-  const file = licenceFile(dir)
+  const file = licenceFiles(dir)[0]
   const text = file ? readFileSync(join(dir, file), "utf-8").trimEnd() : NO_LICENCE_FILE
   return `${name}@${pkg.version} — ${pkg.license}\n\n${text}`
 }
 
 if (import.meta.main) {
   try {
-    const notices = collectPackages().map(block).join(`\n\n${SEPARATOR}\n\n`)
+    const notices = [...collectPackages().map(block), ...collectCrates().map(crateBlock)].join(`\n\n${SEPARATOR}\n\n`)
     mkdirSync(join(ROOT, "dist", "licenses"), { recursive: true })
     writeFileSync(NOTICES, `${notices}\n`, "utf-8")
   } catch (err) {

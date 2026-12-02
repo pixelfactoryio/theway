@@ -35,6 +35,9 @@ jobs:
       - name: Install dependencies
         run: bun install --frozen-lockfile
 
+      - name: Install Rust
+        run: rustup toolchain install 1.100.0 --profile minimal --component rustfmt,clippy
+
       - name: Build client
         run: bun run build:js
 

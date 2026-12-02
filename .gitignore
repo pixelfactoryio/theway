@@ -25,5 +25,8 @@ node_modules/
 dist/
 cli/target/
 
+# Release binaries the npm publish puts beside the launcher
+bin/*/
+
 # Dashboard assets written by the build
 src/dashboard/generated/

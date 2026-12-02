@@ -9,7 +9,7 @@
   },
   "type": "module",
   "bin": {
-    "theway": "dist/theway.js"
+    "theway": "bin/theway.js"
   },
   "engines": {
     "node": ">=22.13.0"
@@ -19,8 +19,8 @@
     "access": "public"
   },
   "files": [
-    "dist",
-    "plugin"
+    "bin",
+    "dist/licenses"
   ],
   "scripts": {
     "build": "bun run build:js && bun run build:cli",

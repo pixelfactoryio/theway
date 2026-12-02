@@ -10,6 +10,10 @@ type Job = {
   needs?: string | string[]
   if?: string
   "runs-on"?: string
+  uses?: string
+  with?: Record<string, unknown>
+  permissions?: unknown
+  outputs?: Record<string, string>
   strategy?: { matrix?: { include?: Record<string, string>[] } }
   steps?: Step[]
 }
@@ -21,7 +25,7 @@ const release = load("release-please.yml")
 const build = load("build.yml")
 
 /** The steps of the `test` job that run only on Linux: the platform does not change their result. */
-const LINUX_ONLY_STEPS = ["Install Claude Code CLI", "Validate plugin"]
+const LINUX_ONLY_STEPS = ["Lint install script", "Parse install.ps1", "Install Claude Code CLI", "Validate plugin"]
 
 /** The run lines of a job's steps that mention the Claude Code package. */
 const claudeCodeLines = (job: Job) =>
@@ -33,10 +37,46 @@ test("release-please.yml's checks job runs exactly theway.yml's test steps", () 
   expect(release.jobs.checks.steps).toEqual(theway.jobs.test.steps)
 })
 
-test("checks runs only on a release and publish needs it", () => {
+const RELEASED = "needs.release-please.outputs.release_created == 'true'"
+
+test("release-please exposes the release's tag, version and commit", () => {
+  expect(release.jobs["release-please"].outputs).toEqual({
+    release_created: "${{ steps.release.outputs.release_created }}",
+    tag_name: "${{ steps.release.outputs.tag_name }}",
+    version: "${{ steps.release.outputs.version }}",
+    sha: "${{ steps.release.outputs.sha }}",
+  })
+})
+
+test("every job after release-please runs only on a release, with its own permissions", () => {
+  expect(release.permissions).toBeUndefined()
+  expect(release.jobs["release-please"].permissions).toEqual({})
+  const jobs = Object.entries(release.jobs).filter(([name]) => name !== "release-please")
+  expect(jobs.map(([name]) => name)).toEqual(["checks", "build", "assets", "homebrew", "publish"])
+  expect(jobs.filter(([, job]) => job.if !== RELEASED).map(([name]) => name)).toEqual([])
+  expect(Object.fromEntries(jobs.map(([name, job]) => [name, job.permissions]))).toEqual({
+    checks: { contents: "read" },
+    build: { contents: "read" },
+    assets: { contents: "write" },
+    homebrew: { contents: "read" },
+    publish: { contents: "read", "id-token": "write" },
+  })
+})
+
+test("a release builds the binaries at the release commit, uploads the assets, then publishes", () => {
   expect(release.jobs.checks.needs).toBe("release-please")
-  expect(release.jobs.checks.if).toBe(release.jobs.publish.if)
-  expect(release.jobs.publish.needs).toEqual(["release-please", "checks"])
+  expect(release.jobs.build.needs).toBe("release-please")
+  expect(release.jobs.build.uses).toBe("./.github/workflows/build.yml")
+  expect(release.jobs.build.with).toEqual({ ref: "${{ needs.release-please.outputs.sha }}" })
+  expect(release.jobs.assets.needs).toEqual(["release-please", "checks", "build"])
+  expect(release.jobs.homebrew.needs).toEqual(["release-please", "assets"])
+  expect(release.jobs.publish.needs).toEqual(["release-please", "assets"])
+})
+
+test("publish runs no bun: it packs the built binaries and notices", () => {
+  const runs = (release.jobs.publish.steps ?? []).map((s) => s.run ?? "").join("\n")
+  expect(runs).not.toContain("bun")
+  expect(runs).toContain("npm publish")
 })
 
 test("theway.yml grants its token read-only contents", () => {
