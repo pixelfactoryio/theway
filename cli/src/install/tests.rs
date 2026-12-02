@@ -734,6 +734,33 @@ fn check_path_computes_each_paths_identity_once() {
     );
 }
 
+#[test]
+fn copies_on_path_leaves_out_npms_node_modules_bin_folders() {
+    let m = machine();
+    let npx = m
+        .root
+        .join("_npx")
+        .join("abc")
+        .join("node_modules")
+        .join(".bin");
+    let other = m.root.join("other");
+    for dir in [&npx, &other] {
+        put(&dir.join(BINARY_NAME), "#!/bin/sh\n");
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt;
+            fs::set_permissions(dir.join(BINARY_NAME), fs::Permissions::from_mode(0o755))
+                .expect("chmod");
+        }
+    }
+    let mut ids = Identities::new(None);
+    let copies: Vec<PathBuf> = copies_on_path(&[npx, other.clone()], &mut ids)
+        .into_iter()
+        .map(|(copy, _)| copy)
+        .collect();
+    assert_eq!(copies, [other.join(BINARY_NAME)]);
+}
+
 fn installed_machine() -> Machine {
     let m = machine();
     let planned = plan(&m.ienv, &request(None, None)).expect("plan");
