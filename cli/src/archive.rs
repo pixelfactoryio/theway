@@ -15,6 +15,19 @@ fn local_date() -> String {
     jiff::ZonedDateTime::now().date().to_string()
 }
 
+/// Refuses a change that is not active with `<folder> not found`; a `changes/` folder that cannot be read is that
+/// error instead, naming the folder and the OS reason.
+fn check_active(store: &impl ChangeStore, key: &str, change_id: &str) -> Result<(), CliError> {
+    if store.active_ids(key)?.iter().any(|id| id == change_id) {
+        return Ok(());
+    }
+    let dir = store
+        .dir_of(key, &ChangeRef::Active(change_id.to_string()))
+        .map(|d| shown(&d))
+        .unwrap_or_default();
+    Err(CliError::Message(format!("{dir} not found")))
+}
+
 /// `theway archive <change-id> [--project <key>] [--force]`: moves a change to
 /// `changes/archive/<date>-<change-id>`.
 pub fn cmd_archive(
@@ -31,9 +44,7 @@ pub fn cmd_archive(
     let target = ChangeRef::Archived(store.archive_ref(change_id, &date));
     let dir = |c: &ChangeRef| store.dir_of(&key, c).map(|d| shown(&d)).unwrap_or_default();
     let taken = || CliError::Refused(format!("{} already exists — not archiving.", dir(&target)));
-    if !store.exists(&key, &change) {
-        return Err(CliError::Message(format!("{} not found", dir(&change))));
-    }
+    check_active(&store, &key, change_id)?;
     if store.exists(&key, &target) {
         return Err(taken());
     }
@@ -99,3 +110,6 @@ pub fn cmd_archive(
         Err(e) => Err(CliError::Message(format!("cannot move: {e}"))),
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -326,3 +326,31 @@ fn v1beta1_the_null_key_reads_the_global_folders_only_a_key_reads_as_before() {
         "projects/p/workflows/agents.yaml"
     );
 }
+
+#[test]
+fn tries_written_as_a_whole_float_resolves_as_that_integer_a_fraction_is_refused() {
+    let (_t, dir) = fixture_home();
+    let tries_of = |raw: &str| {
+        put(
+            &dir.join("workflows").join("t.yaml"),
+            &format!(
+                "version: theway.workflow/v1beta1\ndescription: t\nruns-on: agents\nsteps:\n  - uses: prompts/ci.md\n    on-fail: prompts/fix-ci.md\n    tries: {raw}\n"
+            ),
+        );
+        resolve_workflow_file(&dir, None, "t", &IndexMap::new(), None)
+            .map(|w| w.steps[0].tries)
+            .map_err(WorkflowError::lines)
+    };
+    assert_eq!(tries_of("2"), Ok(Some(2)));
+    assert_eq!(tries_of("2.0"), Ok(Some(2)));
+    assert_eq!(tries_of("10.0"), Ok(Some(10)));
+    for bad in ["2.5", "0.0", "11.0", ".nan", ".inf"] {
+        assert_eq!(
+            tries_of(bad),
+            Err(vec![
+                "workflows/t.yaml: steps[0].tries: must be an integer from 1 to 10".to_string()
+            ]),
+            "{bad}"
+        );
+    }
+}

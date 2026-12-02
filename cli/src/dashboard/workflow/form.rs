@@ -149,6 +149,10 @@ pub fn step_form(
         None => Json::Null,
         Some(t) => match t.scalar() {
             Some(Value::Int(n)) => json!(n),
+            // A whole number written as a float (`2.0`) shows as that integer.
+            Some(Value::Float(n)) if n.fract() == 0.0 && n.abs() < i64::MAX as f64 => {
+                json!(*n as i64)
+            }
             Some(Value::Float(n)) if n.is_finite() => json!(n),
             _ => Json::String("bad".to_string()),
         },

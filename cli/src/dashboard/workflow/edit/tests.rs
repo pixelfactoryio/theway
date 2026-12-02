@@ -480,9 +480,10 @@ fn tries_any_number_shows_as_written_a_value_of_another_kind_cannot_be_shown() {
             tries_of("12"),
             tries_of("0"),
             tries_of("-3"),
-            tries_of("2.5")
+            tries_of("2.5"),
+            tries_of("2.0")
         ]),
-        json!([12, 0, -3, 2.5])
+        json!([12, 0, -3, 2.5, 2])
     );
     assert_eq!(
         json!([

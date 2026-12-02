@@ -591,6 +591,10 @@ fn check_step(
     if has("tries") {
         match raw.get("tries") {
             Some(Value::Int(n)) if (1..=10).contains(n) => tries = Some(*n),
+            // A whole number written as a float (`2.0`) is that integer.
+            Some(Value::Float(n)) if n.fract() == 0.0 && (1.0..=10.0).contains(n) => {
+                tries = Some(*n as i64)
+            }
             _ => by_key
                 .entry("tries".to_string())
                 .or_default()
