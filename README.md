@@ -14,13 +14,35 @@ The shipped workflows are spec-first: `/theway:engineering` writes a spec and an
 
 ## Install
 
+macOS, Linux:
+
+```bash
+curl -fsSL https://github.com/pixelfactoryio/theway/releases/latest/download/install.sh | sh
+```
+
+Windows (PowerShell):
+
+```powershell
+irm https://github.com/pixelfactoryio/theway/releases/latest/download/install.ps1 | iex
+```
+
+Homebrew:
+
+```bash
+brew install pixelfactoryio/tools/theway
+theway install
+```
+
+npm:
+
 ```bash
 npx --yes @pixelfactoryio/theway@latest install
 ```
 
-Pin to a release:
+Pin to a release: `THEWAY_VERSION=X.Y.Z` for the install scripts, `@X.Y.Z` for npx:
 
 ```bash
+curl -fsSL https://github.com/pixelfactoryio/theway/releases/latest/download/install.sh | THEWAY_VERSION=X.Y.Z sh
 npx --yes @pixelfactoryio/theway@X.Y.Z install
 ```
 
@@ -30,9 +52,9 @@ npx --yes @pixelfactoryio/theway@X.Y.Z install
 
 ## Requirements
 
-- Node.js 22.13 or later
-- macOS, Linux or Windows
+- macOS, Linux (x86_64, arm64) or Windows (x64, arm64)
 - Claude Code
+- Node.js, for the npm channel only
 
 ## Contributing
 
@@ -40,4 +62,4 @@ See [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## License
 
-MIT, see [LICENSE](LICENSE). The npm package ships the licences of the third-party code it bundles in dist/licenses/THIRD-PARTY-NOTICES.txt.
+MIT, see [LICENSE](LICENSE). The licences of the third-party code theway ships are in THIRD-PARTY-NOTICES.txt, a release asset of each release and in the npm package at dist/licenses/THIRD-PARTY-NOTICES.txt.

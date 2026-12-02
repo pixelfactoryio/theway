@@ -23,11 +23,11 @@ theway validate-id <id> [--series]
 theway next-id <series-id> [--count <n>] [--project <key>]
 ```
 
-Installed at `~/.local/bin/theway` (or `$THEWAY_INSTALL_DIR/theway`). The slash commands call plain `theway`: its folder must be on `PATH`. See [Installation](./installation.mdx#requirements).
+Installed at `~/.local/bin/theway` (or `$THEWAY_INSTALL_DIR/theway`) by the install script and npx; Homebrew and a global npm install keep their own. The slash commands call plain `theway`: its folder must be on `PATH`. See [Installation](./installation.mdx#requirements).
 
-- Node.js 22.13 or later; older versions exit 1 with a message.
 - `--version`, `-V`: prints the version.
 - Errors: `theway: <message>` on stderr, exit 1. Warnings: `theway: warning: <message>` on stderr, exit code unchanged.
+- Every command but install and uninstall warns when the installed plugin is another version: `theway: warning: the plugin in <path> is <version> and theway is <version>; run theway install, then /reload-plugins`.
 - An invalid flag value is refused by the argument parser: `error: option '<flag>' argument '<value>' is invalid. <reason>`.
 
 ## Locations
@@ -51,14 +51,16 @@ Project files: `<home>/projects/<key>/`. The key is derived from the current dir
 ## install
 
 ```text
-npx --yes @pixelfactoryio/theway@latest install [--home <path>] [--standards <keys>]
+theway install [--home <path>] [--standards <keys>]
 ```
 
-Copies the plugin to `~/.claude/skills/theway` and the CLI to the install folder (plus `theway.cmd` on Windows), sets up the data home, writes or removes the pointer file and adds theway's permission rules to `~/.claude/settings.json`. See [What install writes](./installation.mdx#what-install-writes).
+The install script and npx run it; after `brew install` or `brew upgrade`, run it yourself. See [Channels](./installation.mdx#channels).
 
-- Runs only through `npx`: the installed `theway install` exits 1 and prints the `npx` command.
+Copies the plugin to `~/.claude/skills/theway` and, for the install script and npx, the binary to the install folder; sets up the data home, writes or removes the pointer file and adds theway's permission rules to `~/.claude/settings.json`. See [What install writes](./installation.mdx#what-install-writes).
+
 - On a terminal, a first install asks for the data home (only when theway was never installed) and the opt-in standards (only when the home has no `config.yaml`). Without a terminal and without `--standards`, opt-in standards stay off and a line says how to enable one.
-- Prints the `PATH` line to add (`export PATH=…`, or `$env:Path = …` on Windows) when the install folder is not on `PATH`; warns when another `theway` comes first.
+- Install script and npx: prints the `PATH` line to add (`export PATH=…`, or `$env:Path = …` on Windows) when the install folder is not on `PATH`; warns when another `theway` comes first.
+- Homebrew and npm: warns when the install folder holds another copy of theway, which the package manager does not update.
 
 | Option | Meaning |
 |---|---|
@@ -91,10 +93,10 @@ The line ends with `; nothing was written` when nothing was, and `; the previous
 ## uninstall
 
 ```text
-npx --yes @pixelfactoryio/theway@latest uninstall
+theway uninstall
 ```
 
-Removes `~/.claude/skills/theway`, the theway binary (and `theway.cmd` on Windows), the pointer file and the permission rules of `THEWAY_HOME`, the pointer's home and `~/.theway`. Keeps the data home. On Windows, run it through `npx`: see [Uninstall](./installation.mdx#uninstall).
+Removes `~/.claude/skills/theway`, the theway binary when install wrote it, the pointer file and the permission rules of `THEWAY_HOME`, the pointer's home and `~/.theway`. Keeps the data home. Under Homebrew and npm, its last line names the package manager's uninstall command. See [Uninstall](./installation.mdx#uninstall).
 
 - Checks `settings.json` and the folders first; exits 1 with the `cannot read`, `cannot write` or `not valid settings JSON` lines of install.
 - A failure while removing stops without restoring: `theway: uninstall stopped: <reason>; already removed: …`, or `; nothing was removed`.
@@ -277,7 +279,7 @@ theway: warning: <file>: standards.<key> cannot be switched; ignored
 Exits 1, nothing on stdout:
 
 ```text
-theway: config.yaml not found in <home>; run npx --yes @pixelfactoryio/theway@latest install, then /reload-plugins
+theway: config.yaml not found in <home>; run theway install, then /reload-plugins
 theway: <file>: cannot be read
 theway: <file>: invalid YAML: duplicated key in mapping at line 3, column 3
 ```
@@ -446,7 +448,7 @@ Prints the authority text, without trailing blank lines. An empty or whitespace-
 | yes | `<home>/standards/authority.md`, else `authority.default.md` |
 | no (it is a user standard) | `<home>/standards/authority.default.md` |
 
-Nothing to print: exit 1 with `theway: no <path>; run npx --yes @pixelfactoryio/theway@latest install, then /reload-plugins`.
+Nothing to print: exit 1 with `theway: no <path>; run theway install, then /reload-plugins`.
 
 Quoted verbatim in every agent prompt the commands spawn.
 
