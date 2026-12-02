@@ -554,6 +554,37 @@ test("path prints the home without a change id and the change folder with one, o
   expect(verbose.stderr).toBe(`theway: home ${resolve("/p")} (from pointer)\n`)
 })
 
+test("path warns once when the installed plugin is another version, and not when it is the same or absent", () => {
+  const dir = home()
+  const claude = home()
+  const version = JSON.parse(readFileSync(join(import.meta.dirname, "..", "package.json"), "utf-8")).version
+  const plugin = join(claude, "skills", "theway")
+  const manifest = join(plugin, ".claude-plugin", "plugin.json")
+  const runWith = () =>
+    spawnSync(THEWAY_BIN, ["path"], {
+      encoding: "utf-8",
+      env: { ...process.env, THEWAY_HOME: dir, CLAUDE_CONFIG_DIR: claude },
+    })
+
+  const absent = runWith()
+  expect(absent.status).toBe(0)
+  expect(absent.stdout).toBe(`${dir}\n`)
+  expect(absent.stderr).toBe("")
+
+  put(manifest, JSON.stringify({ name: "theway", version: "0.0.1" }))
+  const other = runWith()
+  expect(other.status).toBe(0)
+  expect(other.stdout).toBe(`${dir}\n`)
+  expect(other.stderr).toBe(
+    `theway: warning: the plugin in ${plugin} is 0.0.1 and theway is ${version}; run theway install, then /reload-plugins\n`,
+  )
+
+  put(manifest, JSON.stringify({ name: "theway", version }))
+  const same = runWith()
+  expect(same.status).toBe(0)
+  expect(same.stderr).toBe("")
+})
+
 const CHANGE_ID_REASON = "must be lowercase letters and digits in words separated by single hyphens"
 const PROJECT_REASON = 'must be letters, digits and "-", at most 200 characters'
 const LONG_REASON = "must be at most 200 characters"
@@ -1127,11 +1158,7 @@ test("config exits 1 with nothing on stdout for an invalid project, a missing gl
   const missing = home()
   const cases: [string, string, string][] = [
     [missing, "../x", `theway: invalid project '../x': ${PROJECT_REASON}\n`],
-    [
-      missing,
-      "p",
-      `theway: config.yaml not found in ${missing}; run npx --yes @pixelfactoryio/theway@latest install, then /reload-plugins\n`,
-    ],
+    [missing, "p", `theway: config.yaml not found in ${missing}; run theway install, then /reload-plugins\n`],
   ]
   const badGlobal = home()
   put(join(badGlobal, "config.yaml"), "a: [1\n")
@@ -1408,9 +1435,7 @@ test("context writes config's warnings once and exits 1 on the missing config, a
   const missing = run(dir, "context", "--project", "p", "engineering")
   expect(missing.status).toBe(1)
   expect(missing.stdout).toBe("")
-  expect(missing.stderr).toBe(
-    `theway: config.yaml not found in ${dir}; run npx --yes @pixelfactoryio/theway@latest install, then /reload-plugins\n`,
-  )
+  expect(missing.stderr).toBe(`theway: config.yaml not found in ${dir}; run theway install, then /reload-plugins\n`)
   put(join(dir, "config.yaml"), "bogus: 1\n")
   const warned = run(dir, "context", "--project", "p", "engineering")
   expect(warned.status).toBe(0)
@@ -1433,7 +1458,7 @@ test("authority prints a listed authority.md whole, else authority.default.md, e
   const dir = home()
   const kept = join(dir, "standards", "authority.md")
   const shipped = join(dir, "standards", "authority.default.md")
-  const advice = "; run npx --yes @pixelfactoryio/theway@latest install, then /reload-plugins\n"
+  const advice = "; run theway install, then /reload-plugins\n"
   const missing = `theway: no ${kept}${advice}`
   const missingDefault = `theway: no ${shipped}${advice}`
   put(join(dir, ".shipped.json"), `${JSON.stringify({ "standards/authority.md": "x" })}\n`)

@@ -35,7 +35,7 @@ pub fn cmd_authority(env: &Env) -> Result<(), CliError> {
         .or_else(|| whole_text(&dir.join("authority.default.md")));
     let text = text.ok_or_else(|| {
         CliError::Message(format!(
-            "no {}; run npx --yes @pixelfactoryio/theway@latest install, then /reload-plugins",
+            "no {}; run theway install, then /reload-plugins",
             shown(&path)
         ))
     })?;

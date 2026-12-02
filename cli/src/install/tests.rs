@@ -78,6 +78,7 @@ fn machine() -> Machine {
         source: HomeSource::Env,
         recorded: user.default_home.clone(),
         claude: root.join("claude"),
+        channel: Channel::Standalone,
         install_dir: root.join("bin"),
         pointer: dir.join(".config").join("theway").join("home"),
         path_dirs: vec![],
@@ -803,4 +804,290 @@ fn uninstall_apply_names_what_it_removed_when_a_later_step_fails() {
         ),
         other => panic!("not stopped: {other:?}"),
     }
+}
+
+#[test]
+fn the_channel_is_the_variable_then_a_homebrew_keg_with_its_receipt_else_standalone() {
+    let keg = Path::new("/opt/homebrew/Cellar/theway/1.2.3/bin/theway");
+    let local = Path::new("/home/u/.local/bin/theway");
+    let var = |v: &str| Some(std::ffi::OsString::from(v));
+    assert_eq!(
+        channel(var("npx").as_deref(), Some(local), false),
+        Channel::Npx
+    );
+    assert_eq!(
+        channel(var("npm").as_deref(), Some(local), false),
+        Channel::Npm
+    );
+    // The variable comes first.
+    assert_eq!(
+        channel(var("npm").as_deref(), Some(keg), true),
+        Channel::Npm
+    );
+    assert_eq!(
+        channel(var("npx").as_deref(), Some(keg), true),
+        Channel::Npx
+    );
+    // Any other value goes on to the next rule.
+    for other in ["", "NPM", " npm", "brew", "homebrew"] {
+        assert_eq!(
+            channel(var(other).as_deref(), Some(keg), true),
+            Channel::Homebrew
+        );
+        assert_eq!(
+            channel(var(other).as_deref(), Some(local), true),
+            Channel::Standalone
+        );
+    }
+    assert_eq!(channel(None, Some(keg), true), Channel::Homebrew);
+    assert_eq!(channel(None, Some(keg), false), Channel::Standalone);
+    assert_eq!(channel(None, None, true), Channel::Standalone);
+    for path in [
+        "/opt/homebrew/Cellar/other/1.2.3/bin/theway",
+        "/opt/homebrew/Cellar/theway/1.2.3/bin/other",
+        "/opt/homebrew/Cellar/theway/1.2.3/libexec/theway",
+        "/opt/homebrew/cellar/theway/1.2.3/bin/theway",
+        "/opt/homebrew/Cellar/Theway/1.2.3/bin/theway",
+        "/opt/homebrew/Cellar/theway/bin/theway",
+        "/opt/homebrew/bin/theway",
+        "Cellar/theway/1.2.3/bin/theway.exe",
+    ] {
+        assert_eq!(
+            channel(None, Some(Path::new(path)), true),
+            Channel::Standalone,
+            "{path}"
+        );
+    }
+}
+
+#[test]
+fn the_homebrew_keg_is_the_version_folder_of_the_running_binary() {
+    assert_eq!(
+        homebrew_keg(Path::new("/opt/homebrew/Cellar/theway/1.2.3/bin/theway")),
+        Some(PathBuf::from("/opt/homebrew/Cellar/theway/1.2.3"))
+    );
+    assert_eq!(
+        homebrew_keg(Path::new("Cellar/theway/1.2.3/bin/theway")),
+        Some(PathBuf::from("Cellar/theway/1.2.3"))
+    );
+    assert_eq!(homebrew_keg(Path::new("theway/1.2.3/bin/theway")), None);
+    assert_eq!(
+        homebrew_keg(Path::new("/x/Cellar/theway/1.2.3/bin/theway/..")),
+        None
+    );
+}
+
+#[test]
+fn plan_copies_the_binary_and_names_it_for_standalone_and_npx() {
+    let mut m = machine();
+    for ch in [Channel::Standalone, Channel::Npx] {
+        m.ienv.channel = ch;
+        let planned = plan(&m.ienv, &request(None, None)).expect("plan");
+        assert!(planned.write_binary);
+        assert_eq!(planned.another_copy, None);
+        let plugin = m.ienv.claude.join("skills").join("theway");
+        assert_eq!(
+            install_line(&planned, &plugin),
+            format!(
+                "Installed theway {} to {} (theway@skills-dir), {} and {}. Start a new Claude Code session or run /reload-plugins.\n",
+                env!("THEWAY_VERSION"),
+                shown(&plugin),
+                shown(&m.ienv.install_dir.join(BINARY_NAME)),
+                shown(&m.root.join("data"))
+            )
+        );
+    }
+}
+
+#[test]
+fn plan_writes_no_binary_under_homebrew_and_npm_and_the_line_leaves_it_out() {
+    let mut m = machine();
+    for ch in [Channel::Homebrew, Channel::Npm] {
+        m.ienv.channel = ch;
+        let planned = plan(&m.ienv, &request(None, None)).expect("plan");
+        assert!(!planned.write_binary);
+        assert_eq!(planned.another_copy, None);
+        let plugin = m.ienv.claude.join("skills").join("theway");
+        assert_eq!(
+            install_line(&planned, &plugin),
+            format!(
+                "Installed theway {} to {} (theway@skills-dir) and {}. Start a new Claude Code session or run /reload-plugins.\n",
+                env!("THEWAY_VERSION"),
+                shown(&plugin),
+                shown(&m.root.join("data"))
+            )
+        );
+    }
+}
+
+#[test]
+fn apply_under_npm_writes_no_binary() {
+    let mut m = machine();
+    m.ienv.channel = Channel::Npm;
+    let planned = plan(&m.ienv, &request(None, None)).expect("plan");
+    apply(&planned, &mut quiet).expect("apply");
+    assert!(!occupied(&m.ienv.install_dir.join(BINARY_NAME)));
+    assert!(!m.ienv.install_dir.exists());
+}
+
+#[test]
+fn plan_leaves_an_unrelated_theway_alone_under_homebrew_and_npm() {
+    let mut m = machine();
+    let dest = m.ienv.install_dir.join(BINARY_NAME);
+    put(&dest, "another tool\n");
+    for ch in [Channel::Homebrew, Channel::Npm] {
+        m.ienv.channel = ch;
+        let planned = plan(&m.ienv, &request(None, None)).expect("plan");
+        assert!(!planned.write_binary);
+        assert_eq!(planned.another_copy, None);
+        assert_eq!(another_copy_warning(&planned), None);
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn an_install_dir_it_cannot_write_blocks_only_standalone_and_npx() {
+    let mut m = machine();
+    fs::create_dir_all(&m.ienv.install_dir).expect("mkdir");
+    let dir = m.ienv.install_dir.clone();
+    with_mode(&dir, 0o555, || {
+        for ch in [Channel::Standalone, Channel::Npx] {
+            m.ienv.channel = ch;
+            assert!(
+                refusal(plan(&m.ienv, &request(None, None)))
+                    .starts_with(&format!("cannot write {}: ", shown(&dir)))
+            );
+        }
+        for ch in [Channel::Homebrew, Channel::Npm] {
+            m.ienv.channel = ch;
+            plan(&m.ienv, &request(None, None)).expect("plan");
+        }
+    });
+}
+
+#[test]
+fn plan_warns_of_another_theway_copy_under_homebrew_and_npm_but_not_of_the_running_one() {
+    let mut m = machine();
+    let dest = m.ienv.install_dir.join(BINARY_NAME);
+    put(&dest, &marked(" copy"));
+    for (ch, manager) in [(Channel::Homebrew, "Homebrew"), (Channel::Npm, "npm")] {
+        m.ienv.channel = ch;
+        let planned = plan(&m.ienv, &request(None, None)).expect("plan");
+        assert_eq!(planned.another_copy.as_ref(), Some(&dest));
+        assert_eq!(
+            another_copy_warning(&planned),
+            Some(format!(
+                "{} is another copy of theway, not updated by {manager}; delete it",
+                shown(&dest)
+            ))
+        );
+    }
+    // The package manager's own link to the running binary.
+    m.ienv.running = Some(identity(&dest, None));
+    for ch in [Channel::Homebrew, Channel::Npm] {
+        m.ienv.channel = ch;
+        let planned = plan(&m.ienv, &request(None, None)).expect("plan");
+        assert_eq!(planned.another_copy, None);
+    }
+    m.ienv.channel = Channel::Standalone;
+    m.ienv.running = None;
+    assert_eq!(
+        plan(&m.ienv, &request(None, None))
+            .expect("plan")
+            .another_copy,
+        None
+    );
+}
+
+#[test]
+fn uninstall_under_standalone_and_npx_ends_with_todays_line() {
+    let mut m = installed_machine();
+    for ch in [Channel::Standalone, Channel::Npx] {
+        m.ienv.channel = ch;
+        let planned = uninstall_plan(&m.ienv).expect("plan");
+        assert_eq!(
+            uninstall_line(&planned),
+            format!(
+                "Removed theway from {} and {}. {} was kept.\n",
+                shown(&m.ienv.claude),
+                shown(&m.ienv.install_dir.join(BINARY_NAME)),
+                shown(&m.root.join("data"))
+            )
+        );
+    }
+}
+
+#[test]
+fn uninstall_under_homebrew_and_npm_names_the_package_managers_command() {
+    let mut m = installed_machine();
+    let exe = m.ienv.exe.clone().expect("exe");
+    let dest = m.ienv.install_dir.join(BINARY_NAME);
+    let npm = |at: &str| {
+        format!(
+            " npm manages {at}: run npm uninstall -g @pixelfactoryio/theway, or npm uninstall @pixelfactoryio/theway in the project that installed it."
+        )
+    };
+    for (ch, exe_at, sentence) in [
+        (
+            Channel::Homebrew,
+            Some(exe.clone()),
+            format!(
+                " Homebrew manages {}: run brew uninstall theway.",
+                shown(&exe)
+            ),
+        ),
+        (
+            Channel::Homebrew,
+            None,
+            " Homebrew manages theway: run brew uninstall theway.".to_string(),
+        ),
+        (Channel::Npm, Some(exe.clone()), npm(&shown(&exe))),
+        (Channel::Npm, None, npm("theway")),
+    ] {
+        m.ienv.channel = ch;
+        m.ienv.exe = exe_at;
+        let planned = uninstall_plan(&m.ienv).expect("plan");
+        // The copy in the install dir is not the running binary: it is removed.
+        assert_eq!(
+            uninstall_line(&planned),
+            format!(
+                "Removed theway from {} and {}. {} was kept.{sentence}\n",
+                shown(&m.ienv.claude),
+                shown(&dest),
+                shown(&m.root.join("data"))
+            )
+        );
+    }
+}
+
+#[test]
+fn uninstall_under_homebrew_and_npm_keeps_the_install_dir_path_that_is_the_running_binary() {
+    let mut m = installed_machine();
+    let dest = m.ienv.install_dir.join(BINARY_NAME);
+    m.ienv.running = Some(identity(&dest, None));
+    for ch in [Channel::Homebrew, Channel::Npm] {
+        m.ienv.channel = ch;
+        let planned = uninstall_plan(&m.ienv).expect("plan");
+        assert!(planned.files.is_empty());
+        assert_eq!(planned.moved_aside, None);
+        assert!(
+            uninstall_line(&planned)
+                .starts_with(&format!("Removed theway from {}. ", shown(&m.ienv.claude)))
+        );
+    }
+    m.ienv.channel = Channel::Npm;
+    let planned = uninstall_plan(&m.ienv).expect("plan");
+    uninstall_apply(&planned).expect("apply");
+    assert!(is_theway_file(&dest));
+    // Standalone removes it, as today.
+    m.ienv.channel = Channel::Standalone;
+    assert_eq!(
+        uninstall_plan(&m.ienv)
+            .expect("plan")
+            .files
+            .iter()
+            .map(|f| f.path.clone())
+            .collect::<Vec<_>>(),
+        [dest]
+    );
 }

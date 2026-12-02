@@ -4,8 +4,8 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use crate::io::{
-    create_dir_all, home_from, probe_write, remove_dir_all, remove_file, remove_if_empty, rename,
-    temp_path, write_atomic, write_bytes,
+    claude_dirs, create_dir_all, home_from, probe_write, remove_dir_all, remove_file,
+    remove_if_empty, rename, temp_path, write_atomic, write_bytes,
 };
 
 fn home() -> tempfile::TempDir {
@@ -124,4 +124,27 @@ fn the_write_helpers_write_move_and_remove_and_each_error_names_its_path() {
     remove_dir_all(&top).expect("remove the tree");
     assert!(!top.exists());
     assert_eq!(remove_dir_all(&top).expect_err("nothing there").path, top);
+}
+
+#[test]
+fn claude_dirs_is_the_trimmed_variable_else_claude_under_the_users_home() {
+    let user = Path::new("/u");
+    assert_eq!(
+        claude_dirs(Some(" /c \n".into()), Some(user)),
+        (Some(PathBuf::from("/c")), Some(PathBuf::from("/c")))
+    );
+    assert_eq!(
+        claude_dirs(Some("/c".into()), None),
+        (Some(PathBuf::from("/c")), Some(PathBuf::from("/c")))
+    );
+    assert_eq!(
+        claude_dirs(Some("  ".into()), Some(user)),
+        (None, Some(user.join(".claude")))
+    );
+    assert_eq!(
+        claude_dirs(None, Some(user)),
+        (None, Some(user.join(".claude")))
+    );
+    assert_eq!(claude_dirs(Some("".into()), None), (None, None));
+    assert_eq!(claude_dirs(None, None), (None, None));
 }

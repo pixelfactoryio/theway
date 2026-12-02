@@ -6,7 +6,7 @@
 //! `cmd_install` and `cmd_uninstall` prompt and print.
 
 use std::collections::{HashMap, HashSet};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
@@ -137,6 +137,68 @@ impl UserHome {
     }
 }
 
+/// What put the running binary on the machine: install copies it to the install dir only for `Standalone` and `Npx`,
+/// since Homebrew and npm own the binary they put on `PATH`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Channel {
+    /// The install script, a copied binary, a local build.
+    Standalone,
+    /// The npm launcher run by npx.
+    Npx,
+    /// The launcher of a global or project-local npm install.
+    Npm,
+    /// A Homebrew keg.
+    Homebrew,
+}
+
+impl Channel {
+    /// True when the package manager owns the binary on `PATH`: install neither copies it nor checks `PATH`.
+    fn managed(self) -> bool {
+        matches!(self, Channel::Homebrew | Channel::Npm)
+    }
+
+    /// The package manager that owns the binary, as the lines name it.
+    fn manager(self) -> &'static str {
+        match self {
+            Channel::Homebrew => "Homebrew",
+            _ => "npm",
+        }
+    }
+}
+
+/// The keg folder `<…>/Cellar/theway/<version>` of a running binary whose identity is
+/// `<…>/Cellar/theway/<version>/bin/theway`, compared component by component, case-sensitively.
+fn homebrew_keg(running: &Path) -> Option<PathBuf> {
+    let names: Vec<&OsStr> = running
+        .components()
+        .rev()
+        .take(5)
+        .map(|c| match c {
+            std::path::Component::Normal(name) => Some(name),
+            _ => None,
+        })
+        .collect::<Option<Vec<_>>>()?;
+    let [bin_name, bin, _version, formula, cellar] = names.as_slice() else {
+        return None;
+    };
+    if *bin_name == "theway" && *bin == "bin" && *formula == "theway" && *cellar == "Cellar" {
+        running.parent()?.parent().map(Path::to_path_buf)
+    } else {
+        None
+    }
+}
+
+/// The channel from `THEWAY_CHANNEL`'s value `var` (`npx` or `npm`), else `Homebrew` when the running binary's
+/// identity `running` is in a theway keg whose `INSTALL_RECEIPT.json` is a file (`receipt`), else `Standalone`.
+fn channel(var: Option<&OsStr>, running: Option<&Path>, receipt: bool) -> Channel {
+    match var.and_then(OsStr::to_str) {
+        Some("npx") => Channel::Npx,
+        Some("npm") => Channel::Npm,
+        _ if receipt && running.and_then(homebrew_keg).is_some() => Channel::Homebrew,
+        _ => Channel::Standalone,
+    }
+}
+
 /// Every outside input install and uninstall read, resolved once. The homes in it are resolved paths.
 #[derive(Debug)]
 struct InstallEnv {
@@ -148,6 +210,8 @@ struct InstallEnv {
     recorded: PathBuf,
     /// `${CLAUDE_CONFIG_DIR:-~/.claude}`.
     claude: PathBuf,
+    /// What put the running binary on the machine.
+    channel: Channel,
     /// `${THEWAY_INSTALL_DIR:-~/.local/bin}`: where install writes the theway binary.
     install_dir: PathBuf,
     /// The home pointer file.
@@ -179,6 +243,15 @@ impl InstallEnv {
         };
         let exe = std::env::current_exe().ok();
         let running = exe.as_deref().map(|e| identity(e, cwd.as_deref()));
+        let receipt = running
+            .as_deref()
+            .and_then(homebrew_keg)
+            .is_some_and(|keg| is_file(&keg.join("INSTALL_RECEIPT.json")));
+        let channel = channel(
+            std::env::var_os("THEWAY_CHANNEL").as_deref(),
+            running.as_deref(),
+            receipt,
+        );
         Ok(InstallEnv {
             // THEWAY_HOME and the pointer come resolved; ~/.theway is resolved here, under the resolved user home.
             home: if env.source == HomeSource::Default {
@@ -188,7 +261,11 @@ impl InstallEnv {
             },
             source: env.source,
             recorded,
-            claude: claude_home(std::env::var_os("CLAUDE_CONFIG_DIR"), &user),
+            claude: env
+                .claude_config_dir
+                .clone()
+                .unwrap_or_else(|| user.dir.join(".claude")),
+            channel,
             install_dir: install_dir(
                 std::env::var_os("THEWAY_INSTALL_DIR"),
                 &user,
@@ -202,18 +279,6 @@ impl InstallEnv {
             user,
             cwd,
         })
-    }
-}
-
-/// `${CLAUDE_CONFIG_DIR:-~/.claude}`, the variable trimmed.
-fn claude_home(var: Option<OsString>, user: &UserHome) -> PathBuf {
-    let dir = var.unwrap_or_default();
-    let dir = dir.to_string_lossy();
-    let dir = dir.trim();
-    if dir.is_empty() {
-        user.dir.join(".claude")
-    } else {
-        PathBuf::from(dir)
     }
 }
 
@@ -892,8 +957,14 @@ fn ask_standards() -> Option<Vec<String>> {
     prompt.interact().ok()
 }
 
-/// The folders and files install writes into directly, each of which must be writable before its first write.
-fn install_targets(ienv: &InstallEnv, home: &Path, custom: bool) -> Vec<PathBuf> {
+/// The folders and files install writes into directly, each of which must be writable before its first write;
+/// `install_dir` when install writes into the install dir.
+fn install_targets(
+    ienv: &InstallEnv,
+    home: &Path,
+    custom: bool,
+    install_dir: bool,
+) -> Vec<PathBuf> {
     let c_home = &ienv.claude;
     let pointer = &ienv.pointer;
     let mut targets = Vec::new();
@@ -902,7 +973,9 @@ fn install_targets(ienv: &InstallEnv, home: &Path, custom: bool) -> Vec<PathBuf>
     targets.push(nearest_existing(&c_home.join("skills")));
     targets.extend(folders_in(&c_home.join("skills").join("theway")));
     // write_binary creates the folder when missing, else writes and renames in it.
-    targets.push(nearest_existing(&ienv.install_dir));
+    if install_dir {
+        targets.push(nearest_existing(&ienv.install_dir));
+    }
     targets.push(nearest_existing(home));
     if is_dir(home) {
         // An unreadable home: init's failure is reported once the writes run.
@@ -1023,6 +1096,11 @@ fn chosen_home(ienv: &InstallEnv, req: &Request) -> Result<PathBuf, InstallError
 #[derive(Debug)]
 struct Plan {
     claude: PathBuf,
+    /// What put the running binary on the machine.
+    channel: Channel,
+    /// Under Homebrew and npm, a theway binary in the install dir that is not the running one: it is left in place
+    /// and named in a warning.
+    another_copy: Option<PathBuf>,
     /// The data home, and whether it is a custom one (not `~/.theway`).
     home: PathBuf,
     custom: bool,
@@ -1068,8 +1146,9 @@ fn plan(ienv: &InstallEnv, req: &Request) -> Result<Plan, InstallError> {
 
     let dir = ienv.install_dir.clone();
     let dest = dir.join(BINARY_NAME);
+    let copies = !ienv.channel.managed();
     // Never replace another program that happens to be called theway: uninstall would not remove it either.
-    if occupied(&dest) && !is_theway_file(&dest) {
+    if copies && occupied(&dest) && !is_theway_file(&dest) {
         return Err(InstallError::Refused(format!(
             "{} exists and is not a theway binary; nothing was changed. Remove it, or set THEWAY_INSTALL_DIR to another folder",
             shown(&dest)
@@ -1086,24 +1165,32 @@ fn plan(ienv: &InstallEnv, req: &Request) -> Result<Plan, InstallError> {
     }
     let ask_standards = first_install && req.standards.is_none() && ienv.interactive;
 
-    if let Some((path, reason)) = write_check(&install_targets(ienv, &home, custom)) {
-        return Err(InstallError::Refused(cannot_write(&path, &reason)));
-    }
-
-    // The running binary is already in place: writing it over itself would fail on Windows.
-    let write_binary = ienv
-        .running
-        .as_ref()
-        .is_none_or(|r| *r != identity(&dest, ienv.cwd.as_deref()));
-    let node_era = installed_files(&dir, WINDOWS)
+    let node_era: Vec<PathBuf> = installed_files(&dir, WINDOWS)
         .into_iter()
         .skip(1)
         .map(|f| f.path)
         .filter(|p| is_theway_file(p))
         .collect();
+    let targets = install_targets(ienv, &home, custom, copies || !node_era.is_empty());
+    if let Some((path, reason)) = write_check(&targets) {
+        return Err(InstallError::Refused(cannot_write(&path, &reason)));
+    }
+
+    // The running binary is already in place: writing it over itself would fail on Windows.
+    let is_running = |path: &Path| {
+        ienv.running
+            .as_ref()
+            .is_some_and(|r| *r == identity(path, ienv.cwd.as_deref()))
+    };
+    let write_binary = copies && !is_running(&dest);
+    // A path that is the running binary is the package manager's own link to it.
+    let another_copy =
+        (!copies && is_theway_file(&dest) && !is_running(&dest)).then(|| dest.clone());
     let settings = with_rules(&settings, &home, ienv);
     Ok(Plan {
         claude: ienv.claude.clone(),
+        channel: ienv.channel,
+        another_copy,
         custom,
         enabled,
         ask_standards,
@@ -1216,27 +1303,55 @@ pub fn cmd_install(env: &Env, home: Option<&str>, standards: Option<&str>) -> Re
     }
     let applied = apply(&plan, &mut |text| print(text))?;
 
-    let (hint, warned) = check_path(&ienv, &plan.dir, &plan.dest);
-    if let Some(hint) = hint {
-        print(&hint);
+    if !plan.channel.managed() {
+        let (hint, warned) = check_path(&ienv, &plan.dir, &plan.dest);
+        if let Some(hint) = hint {
+            print(&hint);
+        }
+        if let Some(w) = warned {
+            warning(&w);
+        }
     }
-    if let Some(w) = warned {
+    if let Some(w) = another_copy_warning(&plan) {
         warning(&w);
     }
-    print(&format!(
-        "Installed theway {} to {} (theway@skills-dir), {} and {}. Start a new Claude Code session or run /reload-plugins.\n",
-        env!("THEWAY_VERSION"),
-        shown(&applied.plugin),
-        shown(&plan.dest),
-        shown(&plan.home)
-    ));
+    print(&install_line(&plan, &applied.plugin));
     Ok(())
+}
+
+/// The warning that names a theway binary in the install dir that Homebrew or npm does not update.
+fn another_copy_warning(plan: &Plan) -> Option<String> {
+    plan.another_copy.as_ref().map(|path| {
+        format!(
+            "{} is another copy of theway, not updated by {}; delete it",
+            shown(path),
+            plan.channel.manager()
+        )
+    })
+}
+
+/// The line install ends with: the binary is named only when install copied it.
+fn install_line(plan: &Plan, plugin: &Path) -> String {
+    let binary = if plan.channel.managed() {
+        String::new()
+    } else {
+        format!(", {}", shown(&plan.dest))
+    };
+    format!(
+        "Installed theway {} to {} (theway@skills-dir){binary} and {}. Start a new Claude Code session or run /reload-plugins.\n",
+        env!("THEWAY_VERSION"),
+        shown(plugin),
+        shown(&plan.home)
+    )
 }
 
 /// Everything uninstall removes, decided before the first removal.
 #[derive(Debug)]
 struct UninstallPlan {
     claude: PathBuf,
+    /// What put the running binary on the machine, and where the system says it is.
+    channel: Channel,
+    exe: Option<PathBuf>,
     /// The data home, which uninstall keeps.
     home: PathBuf,
     plugin: PathBuf,
@@ -1294,10 +1409,18 @@ fn uninstall_plan(ienv: &InstallEnv) -> Result<UninstallPlan, InstallError> {
     let plugin = ienv.claude.join("skills").join("theway");
     let had_plugin = occupied(&plugin);
     let dir = ienv.install_dir.clone();
-    // Only theway's own files are removed, never another program that happens to be called theway.
+    // Only theway's own files are removed, never another program that happens to be called theway, nor, under
+    // Homebrew and npm, the package manager's link to the running binary.
     let files: Vec<Installed> = installed_files(&dir, WINDOWS)
         .into_iter()
         .filter(|f| is_theway_file(&f.path))
+        .filter(|f| {
+            !ienv.channel.managed()
+                || ienv
+                    .running
+                    .as_ref()
+                    .is_none_or(|r| *r != identity(&f.path, ienv.cwd.as_deref()))
+        })
         .collect();
     // Windows does not delete a running exe, but renames it: uninstall run from the installed copy moves it aside.
     let exe = dir.join(BINARY_NAME);
@@ -1325,6 +1448,8 @@ fn uninstall_plan(ienv: &InstallEnv) -> Result<UninstallPlan, InstallError> {
     }
     Ok(UninstallPlan {
         claude: ienv.claude.clone(),
+        channel: ienv.channel,
+        exe: ienv.exe.clone(),
         home: ienv.home.clone(),
         plugin,
         had_plugin,
@@ -1379,16 +1504,7 @@ pub fn cmd_uninstall(env: &Env) -> Result<(), CliError> {
     let ienv = InstallEnv::resolve(env)?;
     let plan = uninstall_plan(&ienv)?;
     uninstall_apply(&plan)?;
-    let bin: String = plan
-        .files
-        .iter()
-        .map(|f| format!(" and {}", shown(&f.path)))
-        .collect();
-    print(&format!(
-        "Removed theway from {}{bin}. {} was kept.\n",
-        shown(&plan.claude),
-        shown(&plan.home)
-    ));
+    print(&uninstall_line(&plan));
     if let (Some(aside), Some(exe)) = (&plan.moved_aside, plan.files.first()) {
         info(&format!(
             "{} is still running; it was moved to {} and is deleted by the next install, or by hand once it exits",
@@ -1397,6 +1513,31 @@ pub fn cmd_uninstall(env: &Env) -> Result<(), CliError> {
         ));
     }
     Ok(())
+}
+
+/// The line uninstall ends with; under Homebrew and npm, it names the package manager's uninstall command.
+fn uninstall_line(plan: &UninstallPlan) -> String {
+    let bin: String = plan
+        .files
+        .iter()
+        .map(|f| format!(" and {}", shown(&f.path)))
+        .collect();
+    let exe = plan
+        .exe
+        .as_deref()
+        .map_or_else(|| "theway".to_string(), shown);
+    let manager = match plan.channel {
+        Channel::Homebrew => format!(" Homebrew manages {exe}: run brew uninstall theway."),
+        Channel::Npm => format!(
+            " npm manages {exe}: run npm uninstall -g @pixelfactoryio/theway, or npm uninstall @pixelfactoryio/theway in the project that installed it."
+        ),
+        Channel::Standalone | Channel::Npx => String::new(),
+    };
+    format!(
+        "Removed theway from {}{bin}. {} was kept.{manager}\n",
+        shown(&plan.claude),
+        shown(&plan.home)
+    )
 }
 
 #[cfg(test)]

@@ -3,10 +3,12 @@
 
 use clap::error::{ContextKind, ContextValue, ErrorKind};
 use clap::{Parser, Subcommand};
+use serde_json::Value as Json;
+use std::path::Path;
 use std::process::ExitCode;
 
 use crate::error::CliError;
-use crate::io::Env;
+use crate::io::{Env, read_bytes, shown};
 use crate::{
     archive, authority, change, config, context, dashboard, install, list, next_id, output, path,
     project, standards, validate_id, workflow,
@@ -210,18 +212,17 @@ enum TaskCommand {
 }
 
 impl Command {
-    /// Runs the command; the commands that read the data home or the current directory resolve them first.
-    fn run(self) -> Result<(), CliError> {
-        let env = Env::resolve;
+    /// Runs the command with the environment `cli::run` resolved: a command that reads it reports its error.
+    fn run(self, env: Result<Env, CliError>) -> Result<(), CliError> {
         match self {
-            Command::List { project } => list::cmd_list(&env()?, project.as_deref()),
+            Command::List { project } => list::cmd_list(&env?, project.as_deref()),
             Command::Archive {
                 change_id,
                 project,
                 force,
-            } => archive::cmd_archive(&env()?, &change_id, project.as_deref(), force),
+            } => archive::cmd_archive(&env?, &change_id, project.as_deref(), force),
             Command::Change { change_id, project } => {
-                change::cmd_change(&env()?, &change_id, project.as_deref())
+                change::cmd_change(&env?, &change_id, project.as_deref())
             }
             Command::Task {
                 command:
@@ -230,45 +231,41 @@ impl Command {
                         n,
                         project,
                     },
-            } => change::cmd_task_done(&env()?, &change_id, &n, project.as_deref()),
+            } => change::cmd_task_done(&env?, &change_id, &n, project.as_deref()),
             Command::Path {
                 change_id,
                 project,
                 verbose,
-            } => path::cmd_path(&env()?, change_id.as_deref(), project.as_deref(), verbose),
-            Command::Project { project } => project::cmd_project(&env()?, project.as_deref()),
-            Command::Config { project } => config::cmd_config(&env()?, project.as_deref()),
+            } => path::cmd_path(&env?, change_id.as_deref(), project.as_deref(), verbose),
+            Command::Project { project } => project::cmd_project(&env?, project.as_deref()),
+            Command::Config { project } => config::cmd_config(&env?, project.as_deref()),
             Command::Standards { phase, project } => {
-                standards::cmd_standards(&env()?, &phase, project.as_deref())
+                standards::cmd_standards(&env?, &phase, project.as_deref())
             }
             Command::Context {
                 phase,
                 change_id,
                 project,
-            } => context::cmd_context(&env()?, &phase, change_id.as_deref(), project.as_deref()),
+            } => context::cmd_context(&env?, &phase, change_id.as_deref(), project.as_deref()),
             Command::Workflow {
                 name,
                 project,
                 input,
                 compact,
-            } => workflow::cmd_workflow(
-                &env()?,
-                name.as_deref(),
-                project.as_deref(),
-                &input,
-                compact,
-            ),
-            Command::Authority => authority::cmd_authority(&env()?),
-            Command::Install { home, standards } => {
-                install::cmd_install(&env()?, home.as_deref(), standards.as_deref())
+            } => {
+                workflow::cmd_workflow(&env?, name.as_deref(), project.as_deref(), &input, compact)
             }
-            Command::Uninstall => install::cmd_uninstall(&env()?),
-            Command::Dashboard { port } => dashboard::run(&env()?, port),
+            Command::Authority => authority::cmd_authority(&env?),
+            Command::Install { home, standards } => {
+                install::cmd_install(&env?, home.as_deref(), standards.as_deref())
+            }
+            Command::Uninstall => install::cmd_uninstall(&env?),
+            Command::Dashboard { port } => dashboard::run(&env?, port),
             Command::NextId {
                 series_id,
                 project,
                 count,
-            } => next_id::cmd_next_id(&env()?, &series_id, count, project.as_deref()),
+            } => next_id::cmd_next_id(&env?, &series_id, count, project.as_deref()),
             Command::ValidateId { id, series } => validate_id::cmd_validate_id(&id, series),
         }
     }
@@ -310,13 +307,41 @@ fn parse_error(e: &clap::Error) -> ExitCode {
     }
 }
 
-/// Parses the command line, runs its command and prints its error: success, or failure once the error is printed.
+/// The warning when the plugin's `plugin.json`, read as `manifest` (`None` when it cannot be read), holds a string
+/// `version` other than this binary's `version`; `plugin` is the plugin folder it names.
+fn plugin_warning(plugin: &Path, manifest: Option<&[u8]>, version: &str) -> Option<String> {
+    let data: Json = serde_json::from_slice(manifest?).ok()?;
+    let installed = data.get("version")?.as_str()?;
+    (installed != version).then(|| {
+        format!(
+            "the plugin in {} is {installed} and theway is {version}; run theway install, then /reload-plugins",
+            shown(plugin)
+        )
+    })
+}
+
+/// The plugin-version warning for the Claude home of `env`, none when it has no Claude home.
+fn plugin_check(env: &Env) -> Option<String> {
+    let plugin = env.claude.as_ref()?.join("skills").join("theway");
+    let manifest = read_bytes(&plugin.join(".claude-plugin").join("plugin.json"));
+    plugin_warning(&plugin, manifest.as_deref(), env!("THEWAY_VERSION"))
+}
+
+/// Parses the command line, resolves the environment once, warns when the installed plugin is another version (every
+/// command but install and uninstall), runs the command and prints its error: success, or failure once the error is
+/// printed.
 pub fn run() -> ExitCode {
     let cli = match Cli::try_parse() {
         Ok(cli) => cli,
         Err(e) => return parse_error(&e),
     };
-    match cli.command.run() {
+    let env = Env::resolve();
+    if !matches!(cli.command, Command::Install { .. } | Command::Uninstall)
+        && let Some(w) = env.as_ref().ok().and_then(plugin_check)
+    {
+        output::warning(&w);
+    }
+    match cli.command.run(env) {
         Ok(()) => ExitCode::SUCCESS,
         Err(e) => {
             output::error(&e);
@@ -324,3 +349,6 @@ pub fn run() -> ExitCode {
         }
     }
 }
+
+#[cfg(test)]
+mod tests;
