@@ -1,14 +1,14 @@
 /**
- * Writes `dist/licenses/THIRD-PARTY-NOTICES.txt`: the licence of every package bundled into the dashboard client and
- * the CLI (read from the build's bun metafiles) and of the packages `globals.css` imports, then of every crate the
- * binary ships (read from `cargo metadata`). Run last in `build`.
+ * Writes `dist/licenses/THIRD-PARTY-NOTICES.txt`: the licence of every package bundled into the dashboard client (read
+ * from the build's bun metafile) and of the packages `globals.css` imports, then of every crate the binary ships (read
+ * from `cargo metadata`). Run last in `build`.
  */
 import { spawnSync } from "node:child_process"
 import { existsSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs"
 import { dirname, join } from "node:path"
 
 const ROOT = join(import.meta.dirname, "..")
-const METAFILES = ["src/dashboard/generated/app.meta.json", "src/dashboard/generated/cli.meta.json"]
+const METAFILES = ["src/dashboard/generated/app.meta.json"]
 const GLOBALS_CSS = join(ROOT, "src", "dashboard", "client", "styles", "globals.css")
 const NOTICES = join(ROOT, "dist", "licenses", "THIRD-PARTY-NOTICES.txt")
 const NO_LICENCE_FILE = "No licence file is included in the package."
@@ -28,7 +28,7 @@ function packageName(path: string): string {
   return parts[0].startsWith("@") ? `${parts[0]}/${parts[1]}` : parts[0]
 }
 
-/** The sorted names of the packages of both bundles and of the `@import`/`@plugin` specifiers of `globals.css`. */
+/** The sorted names of the packages of the client bundle and of the `@import`/`@plugin` specifiers of `globals.css`. */
 export function collectPackages(): string[] {
   const names = new Set<string>()
   for (const file of METAFILES) {

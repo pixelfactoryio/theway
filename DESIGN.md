@@ -764,7 +764,7 @@ Fixed values both themes share:
 ## Typography
 
 **Interface Font:** Inter Variable (`--font-sans`, also `--font-heading`: `"Inter Variable", system-ui, sans-serif`), weights 100 to 900 with optical sizes (`font-optical-sizing: auto` on `html`), served at `/fonts/inter.woff2` from `@fontsource-variable/inter`.
-**Code Font:** Geist Mono Variable (`--font-mono`: `"Geist Mono Variable", ui-monospace, monospace`), served at `/fonts/geist-mono.woff2`. Both are embedded by `scripts/embed-fonts.ts`; nothing loads from another host.
+**Code Font:** Geist Mono Variable (`--font-mono`: `"Geist Mono Variable", ui-monospace, monospace`), served at `/fonts/geist-mono.woff2`. Both are embedded in the binary; nothing loads from another host.
 
 **Character:** a neutral, screen-made sans for everything read and clicked, and a monospace for what would be typed: IDs, file names, paths, code, YAML.
 

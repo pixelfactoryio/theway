@@ -1,4 +1,4 @@
-/** Text helpers with no import, shared by the CLI and the dashboard's client bundle. */
+/** Text helpers with no import, for the dashboard's client bundle. */
 
 /** `s` with its newlines and carriage returns written as `\n` and `\r`, for an error line. */
 export const escaped = (s: string): string => s.replaceAll("\n", "\\n").replaceAll("\r", "\\r")
