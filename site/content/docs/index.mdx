@@ -1,6 +1,6 @@
 ---
 title: Introduction
-description: The concepts theway is built on.
+description: "theway's concepts: workflows, changes, TAMM and standards."
 ---
 
 import { ConceptFlow } from '@/components/concept-flow';
@@ -19,11 +19,9 @@ import { FileText, Gauge, ScrollText } from 'lucide-react';
   tries: 1
 ```
 
-Edit a shipped workflow or prompt, or write your own, in its file or in the [dashboard](./dashboard.mdx), for every project or for one.
+## Concepts
 
-## Shipped workflows
-
-Spec-first: `engineering` writes a change, then `develop` or `agents` implements it.
+`engineering` writes a change's spec and tasks; `develop` or `agents` implements them.
 
 <Cards className="concept-cards">
   <Card icon={<FileText />} title="Change" href="/docs/concepts/changes/" description="One unit of work, such as add-rate-limiting: a spec and an ordered task list." />

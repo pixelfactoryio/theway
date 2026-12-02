@@ -34,9 +34,8 @@ Serves the page at `http://127.0.0.1:4870/`, reachable from this machine only, u
 ## Editing
 
 - Files edited: workflows, prompts, and an active change's `change.yaml` and Markdown files. Archived changes are read-only.
-- A draft is checked 400 ms after the last keystroke, as `theway workflow` reads it. Save with errors asks first ("Save anyway").
-- Saving is explicit (Save or Cmd/Ctrl+S). Refused when the file changed on disk since loaded (for example after `theway task done`): Reload drops the draft.
-- Writes are atomic (temporary file, then rename).
+- The editor shows a file's errors while you edit. Saving with errors asks first.
+- Saving is explicit (Save or Cmd/Ctrl+S). If the file changed on disk since you opened it (for example after `theway task done`), Save is refused. Reload loads the file from disk and drops your draft.
 - Do not add, move or remove tasks while a workflow runs on the change: agents address tasks by number.
 
 <DashboardShot shot="workflow" alt="The agents workflow in the editor: its steps as cards, triage's on-fail fix beside it, the workflow's settings in the panel." className="my-6 rounded-xl border border-fd-border" />

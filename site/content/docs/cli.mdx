@@ -65,7 +65,7 @@ Copies the plugin to `~/.claude/skills/theway` and the CLI to the install folder
 | `--home <path>` | Data home: absolute, or starting with `~/` (`~\` on Windows). |
 | `--standards <keys>` | Opt-in standards for a new `config.yaml`, comma-separated: `core_principles`, `sre`, `web_development`, `quality`, or `none`. |
 
-Checks everything before its first write. Exits 1 and changes nothing when:
+Checks everything before its first write. Exits 1 when:
 
 | Condition | Message |
 |---|---|
@@ -117,7 +117,7 @@ Archived changes (1)
 Summary: 1 active change(s), 1 archived.
 ```
 
-- Active line: ID padded to 20 characters, regular non-hidden files directly in the folder, tasks of its [`change.yaml`](#change).
+- Active line: the change ID, its file count and the tasks done in its [`change.yaml`](#change).
 - An invalid `change.yaml` shows its first error in place of the count: `invalid: not found`, `invalid: version: must be theway.change/v1beta1`.
 
 ## archive
@@ -126,7 +126,7 @@ Moves `changes/<change-id>` to `changes/archive/YYYY-MM-DD-<change-id>` (local d
 
 `--force`: archives despite an invalid `change.yaml` or open tasks, with `theway: warning: archiving with an invalid change.yaml (--force)` or `theway: warning: archiving with open tasks (--force):` and the tasks.
 
-Exits 1 and moves nothing when the key or ID is invalid, the folder is missing (`<path> not found`), the target exists (`<path> already exists — not archiving.`), or, without `--force`:
+Exits 1 when the key or ID is invalid, the folder is missing (`<path> not found`), the target exists (`<path> already exists — not archiving.`), or, without `--force`:
 
 ```text
 theway: add-rate-limiting has open tasks — not archiving.
@@ -194,7 +194,7 @@ Sets `done: true` on tasks `<n>` and prints `<done>/<total> tasks done`.
 - Keeps values, comments, line endings and file mode. Other lines may be re-laid out (two-space indent, `>-` text on one line, final newline).
 - A task already done stays done. To undo, edit `change.yaml`. `theway task` alone prints its help.
 
-Exits 1 and writes nothing on an invalid file (the [`change`](#change) lines) or a bad argument, one line each:
+Exits 1 on an invalid file (the [`change`](#change) lines) or a bad argument, one line each:
 
 ```text
 theway: changes/<change-id>/change.yaml: task 01: not a task number
@@ -225,7 +225,7 @@ key: -home-you-code-my-api
 dir: /home/you/.theway/projects/-home-you-code-my-api
 ```
 
-Key: the project root's absolute physical path, every character outside `[A-Za-z0-9]` replaced by `-` (as Claude Code names `~/.claude/projects/`). Root:
+Key: the project root's absolute physical path, every character outside `[A-Za-z0-9]` replaced by `-`. Root:
 
 | Where | Root |
 |---|---|
@@ -419,9 +419,8 @@ theway dashboard: http://127.0.0.1:4870/
 |---|---|
 | `--port <n>` | 0 to 65535, default 4870; `0` picks a free port (the line shows it) |
 
-- Listens on `127.0.0.1` only. Page, scripts, styles and fonts are built in; nothing loads from another host. Reads the home on every request.
-- `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (bare names on port 80), else `403 {"error":"forbidden host"}`. Unknown path: `404 {"error":"not found"}`. Content-Security-Policy: scripts, styles, fonts, images and connections from the server itself only.
-- Writes need the page's `Origin` and its `X-Theway-Token` (made at start), else `403 {"error":"forbidden"}`; `application/json` (`415`); at most 1 MiB (`413`).
+- Listens on `127.0.0.1` only; nothing loads from another host. Reloading the page shows changes made on disk.
+- `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (bare names on port 80), else `403 {"error":"forbidden host"}`. Unknown path: `404 {"error":"not found"}`.
 - Each response with status 400 or more: `theway: <METHOD> <path> <status> <ms>ms` on stderr.
 - Start project: the current directory's project, shown under Recent. None, with a warning, when its key is too long or claimed by another root: `theway: warning: project key <key> is used by <recorded root>; the dashboard has no start project for <root>`.
 - Port taken: `theway: port <n> is in use; pass --port <n>`, exit 1. Other start errors: `theway: <message>`, exit 1. SIGINT or SIGTERM: exit 0.
@@ -436,7 +435,7 @@ Pages, editing and keyboard: [Dashboard](./dashboard.mdx).
 | `<home>/history/global/<kind>/<name>/`, `<home>/history/projects/<key>/<kind>/<name>/` | text replaced by each save or restore; 20 newest kept |
 | `<home>/workflows/`, `<home>/prompts/`, the same in `projects/<key>/` | workflows and prompts saved |
 | `projects/<key>/changes/<id>/` | an active change's `change.yaml` and Markdown files |
-| `projects/<key>/root` | the start project's claim, at start |
+| `projects/<key>/root` | the current project's root, recorded at start when missing |
 
 ## authority
 

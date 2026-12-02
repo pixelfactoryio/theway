@@ -19,14 +19,14 @@ description: "The `add-rate-limiting` change run through the `agents` workflow: 
 |---|---|---|
 | `1.branch` | Session | Syncs `main`, creates branch `add-rate-limiting` |
 | `2.implement` | Agent | Commits (`feat`, from `add-`), ticks the nine tasks, `npm test`: 10 pass |
-| `3.review` | One agent per lens: `conformance`, `correctness` | Three findings, always `pass` |
+| `3.review` | One agent per lens: `conformance`, `correctness` | Three findings. Review always answers `pass`; triage judges them. |
 | `4.triage` | Agent | Two `confirmed`, one `false_positive`: `fail` |
 | `4.fix-review` | Agent | Adds both tests in a `test` commit, writes `notes.md`, `npm test`: 12 pass |
 | `4.triage` (round 2) | Agent | Both findings resolved: `pass` |
 | `5.open-pr` | Agent | Pushes once, opens PR #12 `feat: add per-ip rate limiting` |
 | `6.ci` | Agent | Checks green on the first round; `fix-ci` does not run |
 
-Steps 2 to 6 run as one call of the Workflow tool. One change, so no merge question: the PR waits for your validation.
+One change, so no merge question: the PR waits for your validation.
 
 ## Report
 

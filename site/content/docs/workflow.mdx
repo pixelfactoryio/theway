@@ -14,8 +14,8 @@ description: "The three commands of a change, and the `develop` and `agents` wor
 [`/theway:engineering`](./commands/engineering.mdx) writes `spec.md`, `change.yaml` and, if needed, `design.md`. No code.
 
 - Two critic agents review the spec. Confirmed gaps are fixed; a gap that needs a decision stops the run.
-- `fix-` change: reproduces the bug first. Not reproduced: asks, writes nothing.
-- `--light`: short spec, 1 to 3 tasks, one critic. Refers to the full command on a decision, a contract change, a Medium or High risk, or a series.
+- For a `fix-` change it reproduces the bug first; if it can't, it asks you.
+- `--light`: short spec, 1 to 3 tasks, one critic. It stops and tells you to run the full command when the change needs a decision, changes a contract, carries a Medium or High risk, or is a series.
 
 Files: `~/.theway/projects/<key>/changes/<change-id>/`.
 
@@ -29,11 +29,11 @@ Files: `~/.theway/projects/<key>/changes/<change-id>/`.
 | Commits | None | Yes, then a PR |
 | Review | None | One reviewer per lens, triage, one fix round |
 | CI | Local | On the PR, up to 2 fixes |
-| Series | No | Yes, each PR merged on confirmation |
+| Series | No | Yes: asks before merging each PR |
 
 ## Archive
 
-[`/theway:archive`](./commands/archive.mdx) moves the change to `changes/archive/YYYY-MM-DD-<change-id>/`. Only on request. Refuses open tasks without `--force`.
+[`/theway:archive`](./commands/archive.mdx) moves the change to `changes/archive/YYYY-MM-DD-<change-id>/`. Runs only when you ask. With a task still open, it asks before archiving.
 
 ## See also
 

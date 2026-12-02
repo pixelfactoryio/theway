@@ -14,7 +14,7 @@ npx --yes @pixelfactoryio/theway@latest uninstall
 - Node.js 22.13 or later.
 - Claude Code.
 - macOS, Linux or Windows.
-- `~/.local/bin` (or `THEWAY_INSTALL_DIR`) on `PATH`. The commands call plain `theway`; otherwise they fail with `theway: command not found`. macOS does not have it by default: add `export PATH="$HOME/.local/bin:$PATH"` to the shell profile, then start Claude Code from a new shell.
+- `~/.local/bin` (or `THEWAY_INSTALL_DIR`) on `PATH`. The commands call plain `theway`; otherwise they fail with `theway: command not found`. Not on `PATH`: add `export PATH="$HOME/.local/bin:$PATH"` to the shell profile, then start Claude Code from a new shell.
 
 Windows: install writes `theway` (Git Bash) and `theway.cmd` (cmd, PowerShell) to `%USERPROFILE%\.local\bin`. Paths accept `~\` as well as `~/`. A home not on a drive letter (`\\server\share\…`) is refused.
 
@@ -66,7 +66,7 @@ npx --yes @pixelfactoryio/theway@latest uninstall
 
 - Removes: `~/.claude/skills/theway`, the `theway` binary (and `theway.cmd`) when install wrote it, the pointer file, and theway's permission rules for `THEWAY_HOME`, the pointer's home and `~/.theway`.
 - Keeps: the data home, with its changes and config.
-- Stops and changes nothing when `settings.json` is unreadable or invalid, or a folder it removes from is not writable.
+- Stops when `settings.json` is unreadable or invalid, or a folder it removes from is not writable.
 - Windows: use `npx`. The installed `theway.cmd` removes itself during the run; cmd then prints `The batch file cannot be found.` and exits 1.
 
 See [`theway uninstall`](./cli.mdx#uninstall).
@@ -76,7 +76,7 @@ See [`theway uninstall`](./cli.mdx#uninstall).
 | Path | Content |
 |---|---|
 | `~/.claude/skills/theway/` | The plugin (`theway@skills-dir`). Replaced on each install. |
-| `~/.local/bin/theway` | The [CLI](./cli.mdx), run by `node` on `PATH`. Another program named `theway` there: install stops and changes nothing. |
+| `~/.local/bin/theway` | The [CLI](./cli.mdx), run by `node` on `PATH`. Another program named `theway` there: install stops. |
 | `<home>/config.yaml` | The [configuration](./configuration.mdx). Written on first install, with the chosen opt-in standards on; kept after. |
 | `<home>/config.default.yaml` | The shipped configuration. Written on every install. |
 | `<home>/standards/`, `templates/`, `workflows/`, `prompts/` | Shipped [standards](./concepts/standards.mdx), templates, [workflows and prompts](./concepts/workflows.mdx), beside your own. |
@@ -105,7 +105,7 @@ Permission rules:
 theway: warning: /usr/local/bin/theway comes before /home/you/.local/bin/theway on PATH, so the commands run it; theway copies on PATH: …
 ```
 
-Install stops and changes nothing when `settings.json` is unreadable or invalid, or a folder it writes into directly is not writable. A failure during the writes is not rolled back: the error names what was already written. See [`theway install`](./cli.mdx#install).
+Install stops when `settings.json` is unreadable or invalid, or a folder it writes into directly is not writable. A failure during the writes is not rolled back: the error names what was already written. See [`theway install`](./cli.mdx#install).
 
 ## Other locations
 
@@ -113,12 +113,12 @@ Install stops and changes nothing when `settings.json` is unreadable or invalid,
 |---|---|---|
 | `CLAUDE_CONFIG_DIR` | `~/.claude` | |
 | `THEWAY_INSTALL_DIR` | `~/.local/bin` | Pick a folder on `PATH`. Set it again for uninstall. |
-| `--home <path>`, `THEWAY_HOME` | `~/.theway` | Recorded in the pointer file; nothing written to `~/.theway`. |
+| `--home <path>`, `THEWAY_HOME` | `~/.theway` | Recorded in the pointer file. |
 | `XDG_CONFIG_HOME` | `~/.config` | Pointer file location. |
 
 - Home lookup: `THEWAY_HOME`, then the pointer file, then `~/.theway`. Install uses `--home` first. A reinstall without `--home` or `THEWAY_HOME` keeps the pointer's home.
 - Change the home: install again with the new `--home` or `THEWAY_HOME`. Rewrites the pointer, adds the new home's rules, drops the old home's `Read` rule. Data is not moved. Back to the default: `--home ~/.theway`.
-- Refused homes (exit 1, nothing changed): your home folder or a parent of it; a custom home with a glob character (`*?[]{}`) or a line break; on Windows, a home not on a drive letter.
+- Refused homes (exit 1): your home folder or a parent of it; a custom home with a glob character (`*?[]{}`) or a line break; on Windows, a home not on a drive letter.
 
 ## Upgrading from earlier versions
 

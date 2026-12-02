@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const tagline =
-  'theway is a Claude Code plugin for workflows: YAML lists of steps, each a Markdown prompt that answers pass or fail; a failed step runs its fix prompt, then runs again. The shipped workflows write a spec, then implement it.';
+  'A Claude Code plugin that runs workflows of Markdown prompts. The shipped workflows write a spec, implement it, review it and open the pull request.';
 
 export const title = 'theway · A Claude Code plugin for workflows of prompts';
 
