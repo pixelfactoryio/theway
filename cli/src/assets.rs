@@ -5,7 +5,7 @@ use rust_embed::RustEmbed;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use crate::io::{PathError, read_text, write_atomic};
+use crate::io::read_text;
 
 /// The plugin's files, `plugin/` of the repository, carried inside the binary.
 #[derive(RustEmbed)]
@@ -13,7 +13,7 @@ use crate::io::{PathError, read_text, write_atomic};
 pub struct Plugin;
 
 /// The manifest's file in the data home.
-const MANIFEST: &str = ".shipped.json";
+pub const MANIFEST: &str = ".shipped.json";
 
 /// The shipped files an install wrote, by their path relative to the data home, with the SHA-256 of their shipped
 /// bytes.
@@ -24,13 +24,12 @@ pub fn read_manifest(home: &Path) -> Option<Manifest> {
     serde_json::from_str(&read_text(&home.join(MANIFEST)).ok()?).ok()
 }
 
-/// Writes the manifest of this install into `home`.
-pub fn write_manifest(home: &Path, manifest: &Manifest) -> Result<(), PathError> {
-    let text = format!(
+/// The text of the manifest file.
+pub fn manifest_text(manifest: &Manifest) -> String {
+    format!(
         "{}\n",
         serde_json::to_string_pretty(manifest).unwrap_or_default()
-    );
-    write_atomic(&home.join(MANIFEST), text.as_bytes(), None)
+    )
 }
 
 /// The bytes of the embedded `home/<rel>`, empty when the plugin does not ship it.
