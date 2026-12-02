@@ -7,7 +7,7 @@ use crate::dashboard::requests::{
     ChangeFileBody, CheckBody, EditBody, FieldValue, InputKey, NewFileBody, PromptKey, RestoreBody,
     SaveBody, Settings, StepKey, TextBody, WorkflowEdit, WorkflowKey, decode,
 };
-use crate::step_files::Kind;
+use crate::ids::Kind;
 
 fn read<T: DeserializeOwned>(body: &Json) -> Option<T> {
     decode(body.to_string().as_bytes()).ok()

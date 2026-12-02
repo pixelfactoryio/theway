@@ -15,11 +15,12 @@ use crate::dashboard::edit::{
 use crate::dashboard::find_prompt::{PromptHead, PromptInputRow};
 use crate::dashboard::requests::{FieldValue, InputKey};
 use crate::dashboard::workflow::form::{step_form, workflow_form};
+use crate::ids::PromptName;
 use crate::yaml_text::{Doc, parse_yaml};
 
 fn prompt(name: &str, inputs: &[(&str, bool)]) -> PromptHead {
     PromptHead {
-        name: name.to_string(),
+        name: PromptName::of(name),
         project: None,
         description: None,
         model: None,

@@ -2,6 +2,8 @@
 
 use serde::Serialize;
 
+use crate::ids::{ProjectKey, PromptName};
+
 /// One input of a prompt's header, in the header's order.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct PromptInputRow {
@@ -14,14 +16,15 @@ pub struct PromptInputRow {
 /// What reading a workflow needs of a prompt: its name, project and header fields.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PromptHead {
-    pub name: String,
-    pub project: Option<String>,
+    pub name: PromptName,
+    pub project: Option<ProjectKey>,
     pub description: Option<String>,
     pub model: Option<String>,
     pub inputs: Vec<PromptInputRow>,
 }
 
-/// The prompt of `name` in a workflow's context: its project's own when it has one, else the global one.
+/// The prompt of `name` in a workflow's context: its project's own when it has one, else the global one. `project`
+/// and `name` are values a client or a document gives, matched as written: one no row has matches none.
 pub fn find_prompt<'a>(
     prompts: &'a [PromptHead],
     project: Option<&str>,
@@ -29,13 +32,13 @@ pub fn find_prompt<'a>(
 ) -> Option<&'a PromptHead> {
     project
         .and_then(|p| {
-            prompts
-                .iter()
-                .find(|x| x.name == name && x.project.as_deref() == Some(p))
+            prompts.iter().find(|x| {
+                x.name.as_str() == name && x.project.as_ref().map(ProjectKey::as_str) == Some(p)
+            })
         })
         .or_else(|| {
             prompts
                 .iter()
-                .find(|x| x.name == name && x.project.is_none())
+                .find(|x| x.name.as_str() == name && x.project.is_none())
         })
 }

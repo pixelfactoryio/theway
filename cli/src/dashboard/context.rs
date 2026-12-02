@@ -5,6 +5,7 @@ use serde_json::{Value as Json, json};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
+use crate::ids::ProjectKey;
 use crate::store::ChangeStore;
 use crate::store::files::{FileStore, file_store};
 
@@ -62,12 +63,21 @@ impl Answer {
     }
 }
 
-/// Whether `key` is a project the store lists. Route parameters arrive decoded, so each is checked before use.
-pub fn known_project(ctx: &Ctx, key: &str) -> bool {
-    ctx.store.project_keys().iter().any(|k| k == key)
+/// Whether `key` is a project the store lists.
+pub fn known_project(ctx: &Ctx, key: &ProjectKey) -> bool {
+    ctx.store.project_keys().contains(key)
 }
 
 /// The answer to a route naming a project the store does not list.
 pub fn unknown_project() -> Answer {
     Answer::error(StatusCode::NOT_FOUND, "unknown project")
+}
+
+/// The project a request names, parsed and listed by the store; else the `unknown project` answer. Route parameters
+/// arrive decoded, so each is parsed before use.
+pub fn listed_project(ctx: &Ctx, raw: &str) -> Result<ProjectKey, Answer> {
+    ProjectKey::parse(raw)
+        .ok()
+        .filter(|k| known_project(ctx, k))
+        .ok_or_else(unknown_project)
 }

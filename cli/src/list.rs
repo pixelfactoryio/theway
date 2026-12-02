@@ -13,6 +13,9 @@ use crate::store::{ChangeRef, ChangeStore};
 pub fn cmd_list(env: &Env, over: Option<&str>) -> Result<(), CliError> {
     let key = project_key(env, over, &mut warning)?;
     let store = file_store(&env.home);
+    for folder in store.skipped(&key) {
+        warning(&format!("{folder} is not a valid change id; skipped"));
+    }
     let mut text = format!("theway changes — {key}\n\nActive changes\n\n");
 
     let active = store.active_ids(&key)?;
@@ -30,7 +33,7 @@ pub fn cmd_list(env: &Env, over: Option<&str>) -> Result<(), CliError> {
                 c.tasks.len()
             ),
         };
-        text += &format!("  {name:<20} {files} files   {state}\n");
+        text += &format!("  {:<20} {files} files   {state}\n", name.as_str());
     }
     if active.is_empty() {
         text += "  No active changes.\n";

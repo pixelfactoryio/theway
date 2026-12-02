@@ -4,7 +4,8 @@ use indexmap::IndexMap;
 use std::path::Path;
 
 use crate::error::CliError;
-use crate::io::{Env, check_name};
+use crate::ids::{ProjectKey, WorkflowName, parse_workflow_name};
+use crate::io::Env;
 use crate::language::{list_workflow_files, marked_path, resolve_workflow_file};
 use crate::output::{print, warn_loud, warning};
 use crate::project::project_key;
@@ -34,7 +35,7 @@ fn parse_inputs(given: &[String]) -> Result<IndexMap<String, String>, CliError> 
 /// The name of the workflow a run without a name uses: the one `theway.workflow/v1beta1` file of the project and the
 /// home (a project file hiding the global one) that sets `default: true`; or the lines that refuse: the v1 error of
 /// each v1 file when none sets it and v1 files are left, else that none sets it, or that several do.
-fn default_name(home: &Path, key: &str) -> Result<String, Vec<String>> {
+fn default_name(home: &Path, key: &ProjectKey) -> Result<WorkflowName, Vec<String>> {
     let listed = list_workflow_files(home, Some(key), &mut warn_loud, None);
     let marked: Vec<_> = listed.iter().filter(|w| w.default).collect();
     match marked.as_slice() {
@@ -71,7 +72,7 @@ pub fn cmd_workflow(
     compact: bool,
 ) -> Result<(), CliError> {
     let key = project_key(env, over, &mut warning)?;
-    check_name("workflow", wanted)?;
+    let wanted = wanted.map(parse_workflow_name).transpose()?;
     let home = &env.home;
     let inputs = parse_inputs(given)?;
     let lines = |errors: Vec<String>| CliError::Lines {
@@ -79,7 +80,7 @@ pub fn cmd_workflow(
         details: Vec::new(),
     };
     let name = match wanted {
-        Some(n) => n.to_string(),
+        Some(n) => n,
         None => default_name(home, &key).map_err(lines)?,
     };
     let doc = resolve_workflow_file(home, Some(&key), &name, &inputs, None)

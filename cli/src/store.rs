@@ -7,21 +7,22 @@ pub mod files;
 use std::fmt;
 use std::path::PathBuf;
 
+use crate::ids::{ChangeId, ProjectKey};
 use crate::io::PathError;
 
 /// An active change by ID, or an archived one by its opaque reference (never parsed by a caller).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum ChangeRef {
-    Active(String),
+    Active(ChangeId),
     Archived(String),
 }
 
 /// One archived change. It is dated when its reference names a date and the change's ID; otherwise `id` and `date`
-/// are both `None`.
+/// are both `None`. A reference naming a date and an invalid change ID is not listed.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ArchiveEntry {
     pub reference: String,
-    pub id: Option<String>,
+    pub id: Option<ChangeId>,
     pub date: Option<String>,
 }
 
@@ -85,39 +86,43 @@ impl From<PathError> for StoreError {
 /// lists it itself (`active_ids`, `archived`, `file_names`); any other is treated as absent.
 pub trait ChangeStore {
     /// The project keys, sorted.
-    fn project_keys(&self) -> Vec<String>;
-    /// The active change IDs of the project, sorted; none when it has no `changes` folder, the error when that folder
-    /// cannot be read.
-    fn active_ids(&self, key: &str) -> Result<Vec<String>, StoreError>;
+    fn project_keys(&self) -> Vec<ProjectKey>;
+    /// The active change IDs of the project, sorted, a folder whose name is not a valid change ID left out; none when
+    /// it has no `changes` folder, the error when that folder cannot be read.
+    fn active_ids(&self, key: &ProjectKey) -> Result<Vec<ChangeId>, StoreError>;
     /// Every archived change of the project, dated or not, sorted by reference; none when it has no archive folder,
     /// the error when that folder cannot be read.
-    fn archived(&self, key: &str) -> Result<Vec<ArchiveEntry>, StoreError>;
-    fn exists(&self, key: &str, change: &ChangeRef) -> bool;
+    fn archived(&self, key: &ProjectKey) -> Result<Vec<ArchiveEntry>, StoreError>;
+    /// The change folders `active_ids` and `archived` leave out because their name (a dated archive folder's ID part)
+    /// is not a valid change ID, relative to the project folder: `changes/<name>`, then `changes/archive/<name>`,
+    /// each sorted; none from a folder that cannot be read.
+    fn skipped(&self, key: &ProjectKey) -> Vec<String>;
+    fn exists(&self, key: &ProjectKey, change: &ChangeRef) -> bool;
     /// `change.yaml` when present, then the Markdown files: `spec.md`, `design.md`, `notes.md` first, the others by
     /// name.
-    fn file_names(&self, key: &str, change: &ChangeRef) -> Vec<String>;
+    fn file_names(&self, key: &ProjectKey, change: &ChangeRef) -> Vec<String>;
     /// The number of regular, non-hidden files directly in the change; `0` when it cannot be read.
-    fn file_count(&self, key: &str, change: &ChangeRef) -> usize;
+    fn file_count(&self, key: &ProjectKey, change: &ChangeRef) -> usize;
     /// A listed file's bytes and version, `None` when it is absent or cannot be read.
-    fn read_file(&self, key: &str, change: &ChangeRef, name: &str) -> Option<FileRead>;
+    fn read_file(&self, key: &ProjectKey, change: &ChangeRef, name: &str) -> Option<FileRead>;
     /// Replaces the file `name` of the active change `id` with `bytes` when its current version is `base`, keeping
     /// its mode; equal bytes write nothing. Refuses a read-only file with its I/O error.
     fn write_file(
         &self,
-        key: &str,
-        id: &str,
+        key: &ProjectKey,
+        id: &ChangeId,
         name: &str,
         bytes: &[u8],
         base: &str,
     ) -> Result<WriteResult, StoreError>;
     /// The reference the archive of the change `id` on `date` (`YYYY-MM-DD`) gets.
-    fn archive_ref(&self, id: &str, date: &str) -> String;
+    fn archive_ref(&self, id: &ChangeId, date: &str) -> String;
     /// Moves the active change `id` to the archive and returns its reference.
-    fn archive(&self, key: &str, id: &str, date: &str) -> Result<String, StoreError>;
+    fn archive(&self, key: &ProjectKey, id: &ChangeId, date: &str) -> Result<String, StoreError>;
     /// The modification time of `change.yaml`, or of the change when it has none, in UTC.
-    fn updated(&self, key: &str, change: &ChangeRef) -> Result<String, StoreError>;
+    fn updated(&self, key: &ProjectKey, change: &ChangeRef) -> Result<String, StoreError>;
     /// The absolute folder of the change, whether or not it exists; agents work in it.
-    fn dir_of(&self, key: &str, change: &ChangeRef) -> Result<PathBuf, StoreError>;
+    fn dir_of(&self, key: &ProjectKey, change: &ChangeRef) -> Result<PathBuf, StoreError>;
 }
 
 #[cfg(test)]

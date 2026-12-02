@@ -8,7 +8,7 @@ use serde::{Deserialize, Deserializer, Serialize};
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-use crate::step_files::Kind;
+use crate::ids::Kind;
 
 use super::context::Answer;
 

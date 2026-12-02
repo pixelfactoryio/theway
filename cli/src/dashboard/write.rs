@@ -12,15 +12,15 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, PoisonError};
 
+use crate::ids::{ChangeId, ProjectKey, StepFileName};
 use crate::io::{PathError, is_file, read_bytes, read_names, write_atomic};
 use crate::output::warning;
-use crate::step_files::Kind;
 use crate::store::files::sha256;
 use crate::store::{ChangeRef, ChangeStore, WriteResult};
 use crate::text::escaped;
 
-use super::context::{Answer, Ctx, known_project, unknown_project};
-use super::files::{abs_path, cannot_read, refused};
+use super::context::{Answer, Ctx};
+use super::files::{abs_path, cannot_read};
 use super::requests::{Settings, decode};
 
 /// How many versions a file keeps: the newest.
@@ -46,11 +46,16 @@ fn conflict(error: &str, version: Option<&str>) -> Answer {
 
 /// The folder of a file's versions: `<home>/history/global/<kind>/<name>` or
 /// `<home>/history/projects/<key>/<kind>/<name>`.
-fn history_dir(ctx: &Ctx, kind: Kind, project: Option<&str>, name: &str) -> PathBuf {
+fn history_dir(ctx: &Ctx, project: Option<&ProjectKey>, name: &StepFileName) -> PathBuf {
     let base = ctx.home.join("history");
+    let kind = name.kind().folder();
     match project {
-        None => base.join("global").join(kind.folder()).join(name),
-        Some(p) => base.join("projects").join(p).join(kind.folder()).join(name),
+        None => base.join("global").join(kind).join(name.as_str()),
+        Some(p) => base
+            .join("projects")
+            .join(p.as_str())
+            .join(kind)
+            .join(name.as_str()),
     }
 }
 
@@ -107,37 +112,21 @@ fn prune_versions(dir: &Path) {
     }
 }
 
-/// Writes `text` to the file `name` of `kind` in the global folder (`None`) or the project's own, when its current
-/// version is `base` (`None`: the file is absent). The `base` check comes first; the same text writes nothing and
-/// keeps no version; otherwise the replaced text is kept as a version and the file written atomically, its folder
-/// created when missing. Old versions are pruned only after the write lands; a failed write removes the version it
-/// kept and answers 500.
+/// Writes `text` to the file `name` in the global folder (`None`) or the project's own, when its current version is
+/// `base` (`None`: the file is absent). The `base` check comes first; the same text writes nothing and keeps no
+/// version; otherwise the replaced text is kept as a version and the file written atomically, its folder created when
+/// missing. Old versions are pruned only after the write lands; a failed write removes the version it kept and answers
+/// 500. It holds the home's write lock from the read of the current text to the write: with no `.await` inside, the
+/// base check and the write are one step for every handler.
 pub fn write_file(
     ctx: &Ctx,
-    kind: Kind,
-    project: Option<&str>,
-    name: &str,
-    text: &str,
-    base: Option<&str>,
-) -> Answer {
-    if let Some(r) = refused(ctx, project, name) {
-        return r;
-    }
-    write_checked(ctx, kind, project, name, text, base)
-}
-
-/// `write_file` once its project and name are checked. It holds the home's write lock from the read of the current
-/// text to the write: with no `.await` inside, the base check and the write are one step for every handler.
-fn write_checked(
-    ctx: &Ctx,
-    kind: Kind,
-    project: Option<&str>,
-    name: &str,
+    project: Option<&ProjectKey>,
+    name: &StepFileName,
     text: &str,
     base: Option<&str>,
 ) -> Answer {
     let _held = ctx.writes.lock().unwrap_or_else(PoisonError::into_inner);
-    let path = abs_path(ctx, kind, project, name);
+    let path = abs_path(ctx, project, name);
     let current = if is_file(&path) {
         match fs::read(&path) {
             Ok(b) => Some(b),
@@ -159,7 +148,7 @@ fn write_checked(
     {
         return Answer::ok(json!({ "version": v }));
     }
-    let dir = history_dir(ctx, kind, project, name);
+    let dir = history_dir(ctx, project, name);
     let mut kept: Option<PathBuf> = None;
     let written = (|| -> Result<(), PathError> {
         if let Some(c) = &current {
@@ -200,11 +189,8 @@ pub fn line_counts(older: &str, newer: &str) -> (usize, usize) {
 }
 
 /// `GET /api/<kind>/<file>/history`: the versions, newest first, each with its line counts against the one before it.
-pub fn list_versions(ctx: &Ctx, kind: Kind, project: Option<&str>, name: &str) -> Answer {
-    if let Some(r) = refused(ctx, project, name) {
-        return r;
-    }
-    let dir = history_dir(ctx, kind, project, name);
+pub fn list_versions(ctx: &Ctx, project: Option<&ProjectKey>, name: &StepFileName) -> Answer {
+    let dir = history_dir(ctx, project, name);
     let ids = version_ids(&dir);
     let texts: Vec<String> = ids
         .iter()
@@ -230,15 +216,11 @@ pub fn list_versions(ctx: &Ctx, kind: Kind, project: Option<&str>, name: &str) -
 /// The text of the version `id`, or the answer refusing it.
 fn version_text(
     ctx: &Ctx,
-    kind: Kind,
-    project: Option<&str>,
-    name: &str,
+    project: Option<&ProjectKey>,
+    name: &StepFileName,
     id: &str,
 ) -> Result<String, Answer> {
-    if let Some(r) = refused(ctx, project, name) {
-        return Err(r);
-    }
-    let dir = history_dir(ctx, kind, project, name);
+    let dir = history_dir(ctx, project, name);
     if !VERSION_ID.is_match(id) || !version_ids(&dir).iter().any(|v| v == id) {
         return Err(Answer::error(StatusCode::NOT_FOUND, "unknown version"));
     }
@@ -249,8 +231,13 @@ fn version_text(
 }
 
 /// `GET /api/<kind>/<file>/history/:id`.
-pub fn read_version(ctx: &Ctx, kind: Kind, project: Option<&str>, name: &str, id: &str) -> Answer {
-    match version_text(ctx, kind, project, name, id) {
+pub fn read_version(
+    ctx: &Ctx,
+    project: Option<&ProjectKey>,
+    name: &StepFileName,
+    id: &str,
+) -> Answer {
+    match version_text(ctx, project, name, id) {
         Ok(text) => Answer::ok(json!({ "text": text })),
         Err(a) => a,
     }
@@ -259,43 +246,34 @@ pub fn read_version(ctx: &Ctx, kind: Kind, project: Option<&str>, name: &str, id
 /// `POST /api/<kind>/<file>/history/:id/restore`: the version's text written as `PUT` writes it, checked once.
 pub fn restore_version(
     ctx: &Ctx,
-    kind: Kind,
-    project: Option<&str>,
-    name: &str,
+    project: Option<&ProjectKey>,
+    name: &StepFileName,
     id: &str,
     base: Option<&str>,
 ) -> Answer {
-    match version_text(ctx, kind, project, name, id) {
-        Ok(text) => write_checked(ctx, kind, project, name, &text, base),
+    match version_text(ctx, project, name, id) {
+        Ok(text) => write_file(ctx, project, name, &text, base),
         Err(a) => a,
     }
 }
 
-/// `PUT /api/projects/:key/changes/:id/files/:name`: writes `text` to the file `name` of the active change `id` when
-/// its current version is `base`. `name` is `change.yaml` or one of the change's listed Markdown files, and must
-/// exist. The `base` check comes first; the same text writes nothing; otherwise the store writes the file in place,
-/// keeping its mode.
+/// `PUT /api/projects/:key/changes/:id/files/:name` once its project is listed: writes `text` to the file `name` of
+/// the active change `id` when its current version is `base`. `name` is `change.yaml` or one of the change's listed
+/// Markdown files, and must exist. The `base` check comes first; the same text writes nothing; otherwise the store
+/// writes the file in place, keeping its mode.
 pub fn write_change_file(
     ctx: &Ctx,
-    key: &str,
-    id: &str,
+    key: &ProjectKey,
+    id: &ChangeId,
     name: &str,
     text: &str,
     base: &str,
 ) -> Answer {
     let store = &ctx.store;
-    if !known_project(ctx, key) {
-        return unknown_project();
-    }
-    if !store
-        .active_ids(key)
-        .unwrap_or_default()
-        .iter()
-        .any(|a| a == id)
-    {
+    if !store.active_ids(key).unwrap_or_default().contains(id) {
         return Answer::error(StatusCode::NOT_FOUND, "unknown change");
     }
-    let change = ChangeRef::Active(id.to_string());
+    let change = ChangeRef::Active(id.clone());
     if !store.file_names(key, &change).iter().any(|n| n == name) {
         return Answer::error(StatusCode::NOT_FOUND, "unknown file");
     }

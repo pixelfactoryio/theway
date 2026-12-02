@@ -2,6 +2,7 @@
 
 use crate::dashboard::draw::{draw_workflow, is_default_text};
 use crate::dashboard::find_prompt::PromptHead;
+use crate::ids::{ProjectKey, PromptName};
 use crate::yaml_text::Doc;
 use serde_json::{Value as Json, json};
 
@@ -12,8 +13,8 @@ fn prompt(
     model: Option<&str>,
 ) -> PromptHead {
     PromptHead {
-        name: name.to_string(),
-        project: project.map(str::to_string),
+        name: PromptName::of(name),
+        project: project.map(ProjectKey::of),
         description: description.map(str::to_string),
         model: model.map(str::to_string),
         inputs: Vec::new(),
@@ -59,7 +60,8 @@ steps:
 
 fn drawing(text: &str, lines: &[&str], project: Option<&str>) -> Json {
     let lines: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
-    match draw_workflow(&Doc::parse(text), &lines, &prompts(), project) {
+    let project = project.map(ProjectKey::of);
+    match draw_workflow(&Doc::parse(text), &lines, &prompts(), project.as_ref()) {
         Ok(d) => d,
         Err(reason) => panic!("{reason}"),
     }

@@ -2,9 +2,14 @@ use std::fs;
 use std::path::Path;
 
 use crate::archive::check_active;
+use crate::ids::{ChangeId, ProjectKey};
 use crate::store::files::file_store;
 
 const KEY: &str = "p";
+
+fn key() -> ProjectKey {
+    ProjectKey::of(KEY)
+}
 
 fn changes(h: &Path) -> std::path::PathBuf {
     h.join("projects").join(KEY).join("changes")
@@ -16,8 +21,8 @@ fn an_active_change_passes_another_is_not_found_with_its_folder() {
     let h = t.path();
     fs::create_dir_all(changes(h).join("add-a")).expect("mkdir");
     let s = file_store(h);
-    assert!(check_active(&s, KEY, "add-a").is_ok());
-    let message = check_active(&s, KEY, "add-b")
+    assert!(check_active(&s, &key(), &ChangeId::of("add-a")).is_ok());
+    let message = check_active(&s, &key(), &ChangeId::of("add-b"))
         .expect_err("not active")
         .to_string();
     assert_eq!(
@@ -39,7 +44,8 @@ fn an_unreadable_changes_folder_is_an_error_that_names_it_not_a_missing_change()
         return;
     }
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o000)).expect("chmod");
-    let result = check_active(&file_store(h), KEY, "add-a").map_err(|e| e.to_string());
+    let result =
+        check_active(&file_store(h), &key(), &ChangeId::of("add-a")).map_err(|e| e.to_string());
     fs::set_permissions(&dir, fs::Permissions::from_mode(0o755)).expect("chmod");
     let message = result.expect_err("an unreadable folder");
     assert!(

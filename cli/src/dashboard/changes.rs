@@ -7,6 +7,7 @@ use std::path::{MAIN_SEPARATOR_STR, Path};
 use crate::change::check_read;
 use crate::change_names::{CHANGE_FILE, MEMBER};
 use crate::change_text::{ChangeTask, change_status, change_text_errors};
+use crate::ids::{ChangeId, ProjectKey};
 use crate::io::{home_dir, shown};
 use crate::store::{ArchiveEntry, ChangeRef, ChangeStore};
 
@@ -16,12 +17,12 @@ use super::context::Ctx;
 #[derive(Clone, Debug)]
 pub struct Dated {
     pub reference: String,
-    pub id: String,
+    pub id: ChangeId,
     pub date: String,
 }
 
 /// The dated archive entries of a project, oldest first.
-pub fn dated_archives(ctx: &Ctx, key: &str) -> Vec<Dated> {
+pub fn dated_archives(ctx: &Ctx, key: &ProjectKey) -> Vec<Dated> {
     ctx.store
         .archived(key)
         .unwrap_or_default()
@@ -52,7 +53,7 @@ struct State {
     issues: Vec<String>,
 }
 
-fn read_state(ctx: &Ctx, key: &str, change: &ChangeRef) -> State {
+fn read_state(ctx: &Ctx, key: &ProjectKey, change: &ChangeRef) -> State {
     let c = check_read(ctx.store.read_file(key, change, CHANGE_FILE).as_ref());
     let status = change_status(&c).as_str();
     match c {
@@ -84,13 +85,13 @@ fn tasks_json(tasks: &[ChangeTask]) -> Json {
     )
 }
 
-fn updated(ctx: &Ctx, key: &str, change: &ChangeRef) -> Result<String, String> {
+fn updated(ctx: &Ctx, key: &ProjectKey, change: &ChangeRef) -> Result<String, String> {
     ctx.store.updated(key, change).map_err(|e| e.to_string())
 }
 
 /// One active change of the project `key`, as the list route gives it.
-fn active_row(ctx: &Ctx, key: &str, id: &str) -> Result<(State, Json), String> {
-    let change = ChangeRef::Active(id.to_string());
+fn active_row(ctx: &Ctx, key: &ProjectKey, id: &ChangeId) -> Result<(State, Json), String> {
+    let change = ChangeRef::Active(id.clone());
     let s = read_state(ctx, key, &change);
     let row = json!({
         "id": id,
@@ -106,7 +107,7 @@ fn active_row(ctx: &Ctx, key: &str, id: &str) -> Result<(State, Json), String> {
 
 /// The body of `GET /api/projects/:key/changes`: active by ID, archived newest first: by date, then by the time their
 /// `change.yaml` was last written (the folder's name holds the day only), then by folder, last first.
-pub fn list_changes(ctx: &Ctx, key: &str) -> Result<Json, String> {
+pub fn list_changes(ctx: &Ctx, key: &ProjectKey) -> Result<Json, String> {
     let active = ctx
         .store
         .active_ids(key)
@@ -154,7 +155,11 @@ pub fn tilde(path: &Path) -> String {
 
 /// The Markdown files of a change, in `file_names` order, each with its text and version; one that cannot be read is
 /// left out.
-fn markdown_files(ctx: &Ctx, key: &str, change: &ChangeRef) -> Vec<(String, String, String)> {
+fn markdown_files(
+    ctx: &Ctx,
+    key: &ProjectKey,
+    change: &ChangeRef,
+) -> Vec<(String, String, String)> {
     ctx.store
         .file_names(key, change)
         .into_iter()
@@ -173,18 +178,18 @@ fn markdown_files(ctx: &Ctx, key: &str, change: &ChangeRef) -> Vec<(String, Stri
 /// The series of the change `id` in the project `key`, null unless the ID ends in `-NN`: one member per ordinal from
 /// `01` to the highest found among the active and dated archived changes; an active change fills an ordinal before
 /// archived ones, and the last archived one in the store's order before earlier ones.
-fn series_of(ctx: &Ctx, key: &str, id: &str) -> Result<Json, String> {
-    let Some(m) = MEMBER.captures(id) else {
+fn series_of(ctx: &Ctx, key: &ProjectKey, id: &ChangeId) -> Result<Json, String> {
+    let Some(m) = MEMBER.captures(id.as_str()) else {
         return Ok(Json::Null);
     };
     let series_id = m[1].to_string();
-    let ordinal_of = |change_id: &str| -> Option<usize> {
-        let mm = MEMBER.captures(change_id)?;
+    let ordinal_of = |change_id: &ChangeId| -> Option<usize> {
+        let mm = MEMBER.captures(change_id.as_str())?;
         (mm[1] == *series_id)
             .then(|| mm[2].parse::<usize>().ok())
             .flatten()
     };
-    let mut active: BTreeMap<usize, String> = BTreeMap::new();
+    let mut active: BTreeMap<usize, ChangeId> = BTreeMap::new();
     for a in ctx.store.active_ids(key).unwrap_or_default() {
         if let Some(n) = ordinal_of(&a) {
             active.insert(n, a);
@@ -229,12 +234,12 @@ fn series_of(ctx: &Ctx, key: &str, id: &str) -> Result<Json, String> {
 /// The page of the active change `id`, or of the dated archive entry `archive` when given.
 pub fn change_detail(
     ctx: &Ctx,
-    key: &str,
-    id: &str,
+    key: &ProjectKey,
+    id: &ChangeId,
     archive: Option<&Dated>,
 ) -> Result<Json, String> {
     let change = match archive {
-        None => ChangeRef::Active(id.to_string()),
+        None => ChangeRef::Active(id.clone()),
         Some(a) => ChangeRef::Archived(a.reference.clone()),
     };
     let s = read_state(ctx, key, &change);

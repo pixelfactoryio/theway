@@ -3,7 +3,7 @@
 use std::path::Path;
 
 use crate::error::CliError;
-use crate::ids::check_change_id;
+use crate::ids::parse_change_id;
 use crate::io::{Env, HomeSource, pointer_path, read_pointer, resolve_path, shown};
 use crate::output::{info, print, warning};
 use crate::project::{project_dir, project_key};
@@ -23,9 +23,7 @@ pub fn cmd_path(
             key = Some(k);
         }
     }
-    if let Some(id) = change_id {
-        check_change_id(id)?;
-    }
+    let change_id = change_id.map(parse_change_id).transpose()?;
 
     let home = &env.home;
     if verbose {
@@ -53,7 +51,7 @@ pub fn cmd_path(
     }
 
     let out = match (change_id, key) {
-        (Some(id), Some(k)) => project_dir(home, &k).join("changes").join(id),
+        (Some(id), Some(k)) => project_dir(home, &k).join("changes").join(id.as_str()),
         _ => home.clone(),
     };
     print(&format!("{}\n", shown(&out)));

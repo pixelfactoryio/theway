@@ -8,8 +8,6 @@ use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
 use crate::error::CliError;
-use crate::ids::is_name;
-use crate::text::escaped;
 
 /// An I/O error with the path it happened on, printed as `<path>: <error>`.
 #[derive(Debug)]
@@ -339,17 +337,6 @@ pub fn remove_if_empty(dir: &Path) -> bool {
     match fs::remove_dir(dir) {
         Ok(()) => true,
         Err(e) => gone(e),
-    }
-}
-
-/// The error `invalid <kind> name '<wanted>'` when `wanted` is given and not a name.
-pub fn check_name(kind: &str, wanted: Option<&str>) -> Result<(), CliError> {
-    match wanted {
-        Some(w) if !is_name(w) => Err(CliError::Message(format!(
-            "invalid {kind} name '{}'",
-            escaped(w)
-        ))),
-        _ => Ok(()),
     }
 }
 

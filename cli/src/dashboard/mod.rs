@@ -18,26 +18,25 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use crate::error::CliError;
-use crate::ids::PROJECT_KEY_MAX;
+use crate::ids::{PROJECT_KEY_MAX, ProjectKey};
 use crate::io::{Env, shown};
 use crate::output::{info, print, warning};
-use crate::project::{Claim, claim_key, key_of, project_root};
+use crate::project::{Claim, claim_key, project_root};
 
 /// The start project's key: the key derived from the current directory once it claims its folder (`claim_key`), with
 /// the warnings to print. `None`, with a warning, when that key is longer than 200 characters or its folder is claimed
 /// by another root; the error when the current directory cannot be read.
-fn start_key(env: &Env) -> Result<(Option<String>, Vec<String>), CliError> {
+fn start_key(env: &Env) -> Result<(Option<ProjectKey>, Vec<String>), CliError> {
     let home: &Path = &env.home;
     let root = shown(&project_root(env)?);
-    let key = key_of(&root);
-    if key.chars().count() > PROJECT_KEY_MAX {
+    let Ok(key) = ProjectKey::from_root(&root) else {
         return Ok((
             None,
             vec![format!(
                 "project key for {root} is longer than {PROJECT_KEY_MAX} characters; the dashboard has no start project"
             )],
         ));
-    }
+    };
     Ok(match claim_key(home, &key, &root) {
         Claim::Taken(recorded) => (
             None,

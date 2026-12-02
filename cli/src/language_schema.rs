@@ -5,7 +5,7 @@ use regex::Regex;
 use serde::Serialize;
 use std::sync::LazyLock;
 
-use crate::ids::is_name;
+use crate::ids::PromptName;
 use crate::yaml_text::{Value, key_text};
 
 /// The models an agent or a model config key may name.
@@ -85,16 +85,15 @@ pub const STEP_KEYS: [&str; 7] = [
 pub const ON_FAIL_KEYS: [&str; 3] = ["uses", "with", "model"];
 
 /// The reference to prompt `name`: `prompts/<name>.md`.
-pub fn prompt_uses(name: &str) -> String {
+pub fn prompt_uses(name: &PromptName) -> String {
     format!("prompts/{name}.md")
 }
 
 /// The name a value names when it is a prompt reference, else `None`.
-pub fn prompt_ref(v: Option<&Value>) -> Option<String> {
+pub fn prompt_ref(v: Option<&Value>) -> Option<PromptName> {
     let Some(Value::Str(s)) = v else { return None };
     let m = PROMPT_REF.captures(s)?;
-    let name = m.get(1)?.as_str();
-    is_name(name).then(|| name.to_string())
+    PromptName::parse(m.get(1)?.as_str()).ok()
 }
 
 /// Whether a workflow file's `version` and `default` values set the default: only a file of this version can.

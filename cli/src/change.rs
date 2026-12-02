@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 use crate::change_names::CHANGE_FILE;
 use crate::change_text::{ChangeCheck, ChangeEdit, check_change_text, edited_checked};
 use crate::error::CliError;
-use crate::ids::check_change_id;
+use crate::ids::{ChangeId, ProjectKey, parse_change_id};
 use crate::io::{Env, shown};
 use crate::output::{print, warning};
 use crate::project::project_key;
@@ -20,7 +20,7 @@ static TASK_NUMBER: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"^[1-9][0-9]*$").expect("TASK_NUMBER"));
 
 /// The path of a change's file relative to its project folder, as error lines name it.
-fn change_rel(id: &str) -> String {
+fn change_rel(id: &ChangeId) -> String {
     format!("changes/{id}/{CHANGE_FILE}")
 }
 
@@ -33,7 +33,7 @@ pub fn check_read(read: Option<&FileRead>) -> ChangeCheck {
 }
 
 /// The error lines of `issues` for the change `id`: `changes/<id>/change.yaml: <issue>`.
-pub fn issue_lines(id: &str, issues: &[String]) -> Vec<String> {
+pub fn issue_lines(id: &ChangeId, issues: &[String]) -> Vec<String> {
     issues
         .iter()
         .map(|issue| format!("{}: {issue}", change_rel(id)))
@@ -46,11 +46,11 @@ pub fn issue_lines(id: &str, issues: &[String]) -> Vec<String> {
 /// read, or it cannot be written. Returns the error lines, or the counts after.
 fn tick_tasks(
     store: &dyn ChangeStore,
-    key: &str,
-    id: &str,
+    key: &ProjectKey,
+    id: &ChangeId,
     numbers: &[String],
 ) -> Result<(usize, usize), Vec<String>> {
-    let Some(read) = store.read_file(key, &ChangeRef::Active(id.to_string()), CHANGE_FILE) else {
+    let Some(read) = store.read_file(key, &ChangeRef::Active(id.clone()), CHANGE_FILE) else {
         return Err(issue_lines(id, &["not found".to_string()]));
     };
     let change = check_read(Some(&read)).map_err(|issues| issue_lines(id, &issues))?;
@@ -114,9 +114,9 @@ fn tick_tasks(
 /// `theway change <change-id> [--project <key>]`: validates `change.yaml` and prints the change as JSON.
 pub fn cmd_change(env: &Env, change_id: &str, over: Option<&str>) -> Result<(), CliError> {
     let key = project_key(env, over, &mut warning)?;
-    check_change_id(change_id)?;
+    let change_id = &parse_change_id(change_id)?;
     let store = file_store(&env.home);
-    let change = ChangeRef::Active(change_id.to_string());
+    let change = ChangeRef::Active(change_id.clone());
     let c = check_read(store.read_file(&key, &change, CHANGE_FILE).as_ref()).map_err(|issues| {
         CliError::Lines {
             errors: issue_lines(change_id, &issues),
@@ -146,7 +146,7 @@ pub fn cmd_task_done(
     over: Option<&str>,
 ) -> Result<(), CliError> {
     let key = project_key(env, over, &mut warning)?;
-    check_change_id(change_id)?;
+    let change_id = &parse_change_id(change_id)?;
     let (done, total) =
         tick_tasks(&file_store(&env.home), &key, change_id, numbers).map_err(|errors| {
             CliError::Lines {

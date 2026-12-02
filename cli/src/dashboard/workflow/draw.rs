@@ -7,6 +7,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 
 use crate::dashboard::find_prompt::{PromptHead, find_prompt};
+use crate::ids::ProjectKey;
 use crate::language_schema::{
     RunsOn, VERSION, is_default_workflow, matrix_of, prompt_ref, step_runs_on,
 };
@@ -132,10 +133,10 @@ fn named(doc: &Doc<'_>, node: Option<&Node>, missing: &str) -> Named {
     };
     if let Some(r) = prompt_ref(node.scalar()) {
         return Named {
-            shown: shown_prompt(&r),
-            name: r.clone(),
+            shown: shown_prompt(r.as_str()),
+            name: r.to_string(),
             code: false,
-            prompt: Some(r),
+            prompt: Some(r.to_string()),
         };
     }
     let source = doc.source(Some(node));
@@ -194,7 +195,7 @@ pub fn draw_workflow(
     doc: &Doc<'_>,
     lines: &[String],
     prompts: &[PromptHead],
-    project: Option<&str>,
+    project: Option<&ProjectKey>,
 ) -> Result<Json, String> {
     let first = lines.first().cloned();
     if let Some(e) = doc.error() {
@@ -221,6 +222,7 @@ pub fn draw_workflow(
 
     let split = split_lines(lines);
     let workflow_runs_on = step_runs_on(runs_on_input(doc, root).as_ref(), None);
+    let project = project.map(ProjectKey::as_str);
     let prompt = |name: Option<&str>| name.and_then(|n| find_prompt(prompts, project, n));
     let src = |n: Option<&Node>| doc.source(n);
 
@@ -304,7 +306,7 @@ pub fn draw_workflow(
                 let mut of_model: Option<&str> = None;
                 let card = if let Some(r) = prompt_ref(of.scalar()) {
                     let card = named(doc, Some(of), "No prompt");
-                    on_fail_shown = shown_prompt(&r);
+                    on_fail_shown = shown_prompt(r.as_str());
                     card
                 } else if of.is_map() && of.has("uses") {
                     let card = named(doc, of.get("uses"), "No prompt");

@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::ids::is_name;
+use crate::ids::{Kind, ProjectKey, PromptName, StepFileName, WorkflowName};
 use crate::io::{Overlay, PathError, is_file, read_bytes, read_text_in};
 use crate::language::{
     Scope, WorkflowFileItem, list_prompt_files, list_workflow_files, marked_path,
@@ -20,14 +20,13 @@ use crate::language::{
 use crate::language_schema::{VERSION, is_default_workflow, matrix_of, prompt_ref};
 use crate::output::warn_quiet;
 use crate::project::project_dir;
-use crate::step_files::Kind;
 use crate::store::ChangeStore;
 use crate::store::files::sha256;
 use crate::text::{Segment, join_and, path_segments, split_header};
 use crate::yaml_text::{Doc, Value, parse_yaml};
 
 use super::changes::tilde;
-use super::context::{Answer, Ctx, known_project, unknown_project};
+use super::context::{Answer, Ctx, listed_project};
 use super::draw::FILE_PREFIX;
 use super::edit::apply_workflow_edit;
 use super::find_prompt::{PromptHead, PromptInputRow};
@@ -38,7 +37,8 @@ use super::view::workflow_view;
 const AS_ORDER: [&str; 3] = ["step", "on-fail", "value"];
 
 /// The home-relative path of a file: `<kind>/<name>.<ext>` or `projects/<key>/<kind>/<name>.<ext>`.
-fn rel_path(kind: Kind, project: Option<&str>, name: &str) -> String {
+fn rel_path(project: Option<&ProjectKey>, name: &StepFileName) -> String {
+    let kind = name.kind();
     match project {
         None => format!("{}/{name}{}", kind.folder(), kind.ext()),
         Some(p) => format!("projects/{p}/{}/{name}{}", kind.folder(), kind.ext()),
@@ -46,7 +46,8 @@ fn rel_path(kind: Kind, project: Option<&str>, name: &str) -> String {
 }
 
 /// The absolute path of a file of the global folder (`None`) or of the project's own.
-pub fn abs_path(ctx: &Ctx, kind: Kind, project: Option<&str>, name: &str) -> PathBuf {
+pub fn abs_path(ctx: &Ctx, project: Option<&ProjectKey>, name: &StepFileName) -> PathBuf {
+    let kind = name.kind();
     let dir = match project {
         None => ctx.home.join(kind.folder()),
         Some(p) => project_dir(&ctx.home, p).join(kind.folder()),
@@ -80,13 +81,13 @@ fn by_file(a: (&str, Option<&str>), b: (&str, Option<&str>)) -> Ordering {
 
 /// A workflow file of the home with its check lines, and the workflows of its own context (see `second_default`).
 struct Listed {
-    name: String,
-    project: Option<String>,
+    name: WorkflowName,
+    project: Option<ProjectKey>,
     item: WorkflowFileItem,
     context: std::rc::Rc<Vec<WorkflowFileItem>>,
 }
 
-fn list(ctx: &Ctx, key: Option<&str>, overlay: Option<&Overlay>) -> Vec<WorkflowFileItem> {
+fn list(ctx: &Ctx, key: Option<&ProjectKey>, overlay: Option<&Overlay>) -> Vec<WorkflowFileItem> {
     list_workflow_files(&ctx.home, key, &mut warn_quiet, overlay)
 }
 
@@ -115,8 +116,8 @@ fn workflow_files(ctx: &Ctx) -> Vec<Listed> {
     }
     out.sort_by(|a, b| {
         by_file(
-            (&a.name, a.project.as_deref()),
-            (&b.name, b.project.as_deref()),
+            (a.name.as_str(), a.project.as_ref().map(ProjectKey::as_str)),
+            (b.name.as_str(), b.project.as_ref().map(ProjectKey::as_str)),
         )
     });
     out
@@ -125,7 +126,11 @@ fn workflow_files(ctx: &Ctx) -> Vec<Listed> {
 /// The line `theway workflow` prints when the file `name` of `project` (`None`: a global file) sets `default: true`
 /// and so does another workflow of its own context, without its `theway: ` prefix; `None` otherwise. `marked` are
 /// the workflows of that context that set it, by name and scope.
-fn second_default(marked: &[(&str, Scope)], project: Option<&str>, name: &str) -> Option<String> {
+fn second_default(
+    marked: &[(&WorkflowName, Scope)],
+    project: Option<&ProjectKey>,
+    name: &WorkflowName,
+) -> Option<String> {
     let scope = if project.is_none() {
         Scope::Global
     } else {
@@ -145,9 +150,9 @@ fn second_default(marked: &[(&str, Scope)], project: Option<&str>, name: &str) -
 /// each file's `version` and `default` read, nothing resolved. With `overlay`, the files it holds are read from it.
 fn default_workflows(
     ctx: &Ctx,
-    project: Option<&str>,
+    project: Option<&ProjectKey>,
     overlay: Option<&Overlay>,
-) -> Vec<(String, Scope)> {
+) -> Vec<(WorkflowName, Scope)> {
     workflow_names(&ctx.home, project, overlay)
         .into_iter()
         .filter(|w| {
@@ -158,7 +163,7 @@ fn default_workflows(
                     r.is_map() && is_default_workflow(r.get("version"), r.get("default"))
                 })
         })
-        .map(|w| (w.name, w.scope))
+        .filter_map(|w| Some((w.name.workflow()?.clone(), w.scope)))
         .collect()
 }
 
@@ -188,12 +193,12 @@ pub fn list_workflows(ctx: &Ctx) -> Json {
                  item,
                  context,
              }| {
-                let marked: Vec<(&str, Scope)> = context
+                let marked: Vec<(&WorkflowName, Scope)> = context
                     .iter()
                     .filter(|w| w.default)
-                    .map(|w| (w.name.as_str(), w.scope))
+                    .map(|w| (&w.name, w.scope))
                     .collect();
-                let second = second_default(&marked, project.as_deref(), &name);
+                let second = second_default(&marked, project.as_ref(), &name);
                 let prefix = format!("workflows/{name}.yaml: ");
                 let mut errors: Vec<String> = item.errors.iter().map(|l| own(l, &prefix)).collect();
                 errors.extend(second);
@@ -223,8 +228,8 @@ pub fn list_workflows(ctx: &Ctx) -> Json {
 /// One use of a prompt by a workflow file, as written.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 struct Use {
-    workflow: String,
-    project: Option<String>,
+    workflow: WorkflowName,
+    project: Option<ProjectKey>,
     step: usize,
     #[serde(rename = "as")]
     as_: &'static str,
@@ -233,7 +238,7 @@ struct Use {
 /// The prompts a workflow's text uses, as written: a step's `uses` (`step`), its `on-fail` or its on-fail map's
 /// `uses` (`on-fail`), a value of its `with`, of its on-fail map's `with` or of its valid `matrix` (`value`). Nothing
 /// when the root is not a `theway.workflow/v1beta1` map with a `steps` list.
-fn uses_of(text: &str) -> Vec<(String, usize, &'static str)> {
+fn uses_of(text: &str) -> Vec<(PromptName, usize, &'static str)> {
     let Ok(root) = parse_yaml(text) else {
         return Vec::new();
     };
@@ -285,8 +290,14 @@ fn uses_of(text: &str) -> Vec<(String, usize, &'static str)> {
 
 fn by_use(a: &Use, b: &Use) -> Ordering {
     by_file(
-        (&a.workflow, a.project.as_deref()),
-        (&b.workflow, b.project.as_deref()),
+        (
+            a.workflow.as_str(),
+            a.project.as_ref().map(ProjectKey::as_str),
+        ),
+        (
+            b.workflow.as_str(),
+            b.project.as_ref().map(ProjectKey::as_str),
+        ),
     )
     .then_with(|| a.step.cmp(&b.step))
     .then_with(|| {
@@ -296,21 +307,24 @@ fn by_use(a: &Use, b: &Use) -> Ordering {
 }
 
 /// A prompt file's id in the uses map: `<project>/<name>`, `/<name>` for a global one.
-fn prompt_id(project: Option<&str>, name: &str) -> String {
-    format!("{}/{name}", project.unwrap_or(""))
+fn prompt_id(project: Option<&ProjectKey>, name: &PromptName) -> String {
+    format!("{}/{name}", project.map_or("", ProjectKey::as_str))
 }
 
 /// Every workflow file of the home, the global ones then each project's own, by name and project, with its path;
 /// none is read.
-fn workflow_paths(ctx: &Ctx) -> Vec<(String, Option<String>, PathBuf)> {
-    let mut out: Vec<(String, Option<String>, PathBuf)> = workflow_names(&ctx.home, None, None)
-        .into_iter()
-        .map(|w| (w.name, None, w.path))
-        .collect();
+fn workflow_paths(ctx: &Ctx) -> Vec<(WorkflowName, Option<ProjectKey>, PathBuf)> {
+    let mut out: Vec<(WorkflowName, Option<ProjectKey>, PathBuf)> =
+        workflow_names(&ctx.home, None, None)
+            .into_iter()
+            .filter_map(|w| Some((w.name.workflow()?.clone(), None, w.path)))
+            .collect();
     for key in ctx.store.project_keys() {
         for w in workflow_names(&ctx.home, Some(&key), None) {
-            if w.scope == Scope::Project {
-                out.push((w.name, Some(key.clone()), w.path));
+            if w.scope == Scope::Project
+                && let Some(name) = w.name.workflow()
+            {
+                out.push((name.clone(), Some(key.clone()), w.path));
             }
         }
     }
@@ -319,10 +333,13 @@ fn workflow_paths(ctx: &Ctx) -> Vec<(String, Option<String>, PathBuf)> {
 
 /// The uses of every prompt file, by its id: a global workflow counts for the global prompt of that name, a
 /// project's workflow for its project's own prompt of that name, else the global one. Each workflow file is read once.
-fn uses_by_prompt(ctx: &Ctx, prompts: &[(String, Option<String>)]) -> HashMap<String, Vec<Use>> {
+fn uses_by_prompt(
+    ctx: &Ctx,
+    prompts: &[(PromptName, Option<ProjectKey>)],
+) -> HashMap<String, Vec<Use>> {
     let listed: HashSet<String> = prompts
         .iter()
-        .map(|(n, p)| prompt_id(p.as_deref(), n))
+        .map(|(n, p)| prompt_id(p.as_ref(), n))
         .collect();
     let mut out: HashMap<String, Vec<Use>> = HashMap::new();
     for (name, project, path) in workflow_paths(ctx) {
@@ -330,7 +347,7 @@ fn uses_by_prompt(ctx: &Ctx, prompts: &[(String, Option<String>)]) -> HashMap<St
             continue;
         };
         for (prompt, step, as_) in uses_of(&String::from_utf8_lossy(&bytes)) {
-            let own_id = prompt_id(project.as_deref(), &prompt);
+            let own_id = prompt_id(project.as_ref(), &prompt);
             let target = if project.is_some() && listed.contains(&own_id) {
                 own_id
             } else {
@@ -361,7 +378,7 @@ fn uses_by_prompt(ctx: &Ctx, prompts: &[(String, Option<String>)]) -> HashMap<St
 /// project's.
 fn context_workflows(
     ctx: &Ctx,
-    project: Option<&str>,
+    project: Option<&ProjectKey>,
     overlay: Option<&Overlay>,
 ) -> Vec<WorkflowFileItem> {
     match project {
@@ -375,7 +392,7 @@ fn context_workflows(
 
 /// A prompt's check lines: its header errors, then every line of `workflows` about it, its own prefix removed,
 /// deduplicated.
-fn prompt_lines(name: &str, text: &str, workflows: &[WorkflowFileItem]) -> Vec<String> {
+fn prompt_lines(name: &PromptName, text: &str, workflows: &[WorkflowFileItem]) -> Vec<String> {
     let prefix = format!("prompts/{name}.md: ");
     let mut lines = parse_prompt_file(text).header_errors;
     for w in workflows {
@@ -390,8 +407,8 @@ fn prompt_lines(name: &str, text: &str, workflows: &[WorkflowFileItem]) -> Vec<S
 }
 
 /// Every prompt file of the home: the global ones, then each project's own, sorted.
-fn prompt_files(ctx: &Ctx) -> Vec<(String, Option<String>)> {
-    let mut out: Vec<(String, Option<String>)> = list_prompt_files(&ctx.home, None, None)
+fn prompt_files(ctx: &Ctx) -> Vec<(PromptName, Option<ProjectKey>)> {
+    let mut out: Vec<(PromptName, Option<ProjectKey>)> = list_prompt_files(&ctx.home, None, None)
         .into_iter()
         .map(|p| (p.name, None))
         .collect();
@@ -402,7 +419,12 @@ fn prompt_files(ctx: &Ctx) -> Vec<(String, Option<String>)> {
             }
         }
     }
-    out.sort_by(|a, b| by_file((&a.0, a.1.as_deref()), (&b.0, b.1.as_deref())));
+    out.sort_by(|a, b| {
+        by_file(
+            (a.0.as_str(), a.1.as_ref().map(ProjectKey::as_str)),
+            (b.0.as_str(), b.1.as_ref().map(ProjectKey::as_str)),
+        )
+    });
     out
 }
 
@@ -448,15 +470,16 @@ fn inputs_json(inputs: &[PromptInputRow]) -> Json {
 pub fn list_prompts(ctx: &Ctx) -> Json {
     let files = prompt_files(ctx);
     let uses = uses_by_prompt(ctx, &files);
-    let mut workflows: HashMap<Option<String>, Vec<WorkflowFileItem>> = HashMap::new();
+    let mut workflows: HashMap<Option<ProjectKey>, Vec<WorkflowFileItem>> = HashMap::new();
     let prompts: Vec<Json> = files
         .iter()
         .map(|(name, project)| {
             let used_by: Vec<Json> = uses
-                .get(&prompt_id(project.as_deref(), name))
+                .get(&prompt_id(project.as_ref(), name))
                 .map(|l| l.iter().map(|u| json!(u)).collect())
                 .unwrap_or_default();
-            let Some(bytes) = read_bytes(&abs_path(ctx, Kind::Prompts, project.as_deref(), name)) else {
+            let file = StepFileName::Prompt(name.clone());
+            let Some(bytes) = read_bytes(&abs_path(ctx, project.as_ref(), &file)) else {
                 return json!({
                     "name": name, "project": project, "description": null, "model": null, "header": false,
                     "inputs": [], "errors": ["cannot be read"], "usedBy": used_by,
@@ -466,7 +489,7 @@ pub fn list_prompts(ctx: &Ctx) -> Json {
             let h = prompt_header(&text);
             let context = workflows
                 .entry(project.clone())
-                .or_insert_with(|| context_workflows(ctx, project.as_deref(), None));
+                .or_insert_with(|| context_workflows(ctx, project.as_ref(), None));
             json!({
                 "name": name,
                 "project": project,
@@ -507,17 +530,18 @@ fn prompt_line(text: &str, line: &str) -> Option<usize> {
         .map(|l| l + 1)
 }
 
-/// The answer refusing an unlisted project or an invalid name, `None` when both are valid.
-pub fn refused(ctx: &Ctx, project: Option<&str>, name: &str) -> Option<Answer> {
-    if let Some(p) = project
-        && !known_project(ctx, p)
-    {
-        return Some(unknown_project());
-    }
-    if !is_name(name) {
-        return Some(Answer::error(StatusCode::NOT_FOUND, "unknown file"));
-    }
-    None
+/// The project (`None`: the global folder) and the name of `kind` a request names, parsed: the project first, then
+/// the name. Else the answer refusing them: an invalid or unlisted project, then an invalid name.
+pub fn refused(
+    ctx: &Ctx,
+    kind: Kind,
+    project: Option<&str>,
+    name: &str,
+) -> Result<(Option<ProjectKey>, StepFileName), Answer> {
+    let project = project.map(|p| listed_project(ctx, p)).transpose()?;
+    let name = StepFileName::parse(kind, name)
+        .map_err(|_| Answer::error(StatusCode::NOT_FOUND, "unknown file"))?;
+    Ok((project, name))
 }
 
 /// The 500 answer to a file that cannot be read, its error kept for the error log.
@@ -528,17 +552,13 @@ pub fn cannot_read(path: &Path, e: std::io::Error) -> Answer {
     )
 }
 
-/// The bytes of the file `name` of `kind` in the global folder (`None`) or in the project's own folder.
+/// The bytes of the file `name` in the global folder (`None`) or in the project's own folder.
 fn read_listed(
     ctx: &Ctx,
-    kind: Kind,
-    project: Option<&str>,
-    name: &str,
+    project: Option<&ProjectKey>,
+    name: &StepFileName,
 ) -> Result<Vec<u8>, Answer> {
-    if let Some(r) = refused(ctx, project, name) {
-        return Err(r);
-    }
-    let path = abs_path(ctx, kind, project, name);
+    let path = abs_path(ctx, project, name);
     if !is_file(&path) {
         return Err(Answer::error(StatusCode::NOT_FOUND, "unknown file"));
     }
@@ -555,8 +575,8 @@ fn file_error(text: String, line: Option<usize>) -> Json {
 /// `text` is parsed once for every line. With `overlay`, the files it holds are read from it.
 fn workflow_errors(
     ctx: &Ctx,
-    project: Option<&str>,
-    name: &str,
+    project: Option<&ProjectKey>,
+    name: &WorkflowName,
     text: &str,
     overlay: Option<&Overlay>,
 ) -> Vec<(String, Option<usize>)> {
@@ -575,7 +595,7 @@ fn workflow_errors(
         })
         .collect();
     let defaults = default_workflows(ctx, project, overlay);
-    let marked: Vec<(&str, Scope)> = defaults.iter().map(|(n, s)| (n.as_str(), *s)).collect();
+    let marked: Vec<(&WorkflowName, Scope)> = defaults.iter().map(|(n, s)| (n, *s)).collect();
     if let Some(second) = second_default(&marked, project, name) {
         out.push((
             second,
@@ -588,8 +608,8 @@ fn workflow_errors(
 /// The check lines of the prompt `name` of `project` if it held `text`, each with its line.
 fn prompt_errors(
     ctx: &Ctx,
-    project: Option<&str>,
-    name: &str,
+    project: Option<&ProjectKey>,
+    name: &PromptName,
     text: &str,
     overlay: Option<&Overlay>,
 ) -> Vec<Json> {
@@ -607,7 +627,8 @@ fn prompt_heads(ctx: &Ctx) -> Vec<PromptHead> {
     prompt_files(ctx)
         .into_iter()
         .map(|(name, project)| {
-            let h = read_bytes(&abs_path(ctx, Kind::Prompts, project.as_deref(), &name))
+            let file = StepFileName::Prompt(name.clone());
+            let h = read_bytes(&abs_path(ctx, project.as_ref(), &file))
                 .map(|b| prompt_header(&String::from_utf8_lossy(&b)));
             let (description, model, inputs) = match h {
                 None => (None, None, Vec::new()),
@@ -627,7 +648,7 @@ fn prompt_heads(ctx: &Ctx) -> Vec<PromptHead> {
 /// The view of the workflow of `project` holding `text`, with its check lines `errors`.
 fn view_of(
     ctx: &Ctx,
-    project: Option<&str>,
+    project: Option<&ProjectKey>,
     text: &str,
     errors: &[(String, Option<usize>)],
 ) -> Json {
@@ -644,9 +665,10 @@ fn errors_json(errors: &[(String, Option<usize>)]) -> Json {
     )
 }
 
-/// `GET /api/workflows/global/:name` and `…/projects/:key/:name`.
-pub fn workflow_file(ctx: &Ctx, project: Option<&str>, name: &str) -> Answer {
-    let bytes = match read_listed(ctx, Kind::Workflows, project, name) {
+/// `GET /api/workflows/global/:name` and `…/projects/:key/:name`, once `refused` parsed them.
+pub fn workflow_file(ctx: &Ctx, project: Option<&ProjectKey>, name: &WorkflowName) -> Answer {
+    let file = StepFileName::Workflow(name.clone());
+    let bytes = match read_listed(ctx, project, &file) {
         Ok(b) => b,
         Err(a) => return a,
     };
@@ -655,7 +677,7 @@ pub fn workflow_file(ctx: &Ctx, project: Option<&str>, name: &str) -> Answer {
     Answer::ok(json!({
         "name": name,
         "project": project,
-        "path": rel_path(Kind::Workflows, project, name),
+        "path": rel_path(project, &file),
         "text": text,
         "version": sha256(&bytes),
         "errors": errors_json(&errors),
@@ -663,9 +685,10 @@ pub fn workflow_file(ctx: &Ctx, project: Option<&str>, name: &str) -> Answer {
     }))
 }
 
-/// `GET /api/prompts/global/:name` and `…/projects/:key/:name`.
-pub fn prompt_file(ctx: &Ctx, project: Option<&str>, name: &str) -> Answer {
-    let bytes = match read_listed(ctx, Kind::Prompts, project, name) {
+/// `GET /api/prompts/global/:name` and `…/projects/:key/:name`, once `refused` parsed them.
+pub fn prompt_file(ctx: &Ctx, project: Option<&ProjectKey>, name: &PromptName) -> Answer {
+    let file = StepFileName::Prompt(name.clone());
+    let bytes = match read_listed(ctx, project, &file) {
         Ok(b) => b,
         Err(a) => return a,
     };
@@ -677,7 +700,7 @@ pub fn prompt_file(ctx: &Ctx, project: Option<&str>, name: &str) -> Answer {
     Answer::ok(json!({
         "name": name,
         "project": project,
-        "path": rel_path(Kind::Prompts, project, name),
+        "path": rel_path(project, &file),
         "text": text,
         "version": sha256(&bytes),
         "errors": prompt_errors(ctx, project, name, &text, None),
@@ -685,25 +708,30 @@ pub fn prompt_file(ctx: &Ctx, project: Option<&str>, name: &str) -> Answer {
     }))
 }
 
-/// An overlay holding `text` at the path of the file `name` of `kind`.
-fn overlay_of(ctx: &Ctx, kind: Kind, project: Option<&str>, name: &str, text: &str) -> Overlay {
-    Overlay::from([(abs_path(ctx, kind, project, name), Some(text.to_string()))])
+/// An overlay holding `text` at the path of the file `name`.
+fn overlay_of(ctx: &Ctx, project: Option<&ProjectKey>, name: &StepFileName, text: &str) -> Overlay {
+    Overlay::from([(abs_path(ctx, project, name), Some(text.to_string()))])
 }
 
-/// `POST /api/check`: the lines the file route would give if the file `name` of `kind` held `text`, read through an
-/// overlay that holds it at the file's path; nothing is written.
-pub fn check_draft(ctx: &Ctx, kind: Kind, project: Option<&str>, name: &str, text: &str) -> Answer {
-    if let Some(r) = refused(ctx, project, name) {
-        return r;
-    }
-    let overlay = overlay_of(ctx, kind, project, name, text);
-    if kind == Kind::Workflows {
-        let errors = workflow_errors(ctx, project, name, text, Some(&overlay));
-        return Answer::ok(json!({
-            "errors": errors_json(&errors),
-            "view": view_of(ctx, project, text, &errors),
-        }));
-    }
+/// `POST /api/check`, once `refused` parsed it: the lines the file route would give if the file `name` held `text`,
+/// read through an overlay that holds it at the file's path; nothing is written.
+pub fn check_draft(
+    ctx: &Ctx,
+    project: Option<&ProjectKey>,
+    name: &StepFileName,
+    text: &str,
+) -> Answer {
+    let overlay = overlay_of(ctx, project, name, text);
+    let name = match name {
+        StepFileName::Workflow(w) => {
+            let errors = workflow_errors(ctx, project, w, text, Some(&overlay));
+            return Answer::ok(json!({
+                "errors": errors_json(&errors),
+                "view": view_of(ctx, project, text, &errors),
+            }));
+        }
+        StepFileName::Prompt(p) => p,
+    };
     let h = prompt_header(text);
     let mut body = Map::new();
     body.insert(
@@ -717,21 +745,19 @@ pub fn check_draft(ctx: &Ctx, kind: Kind, project: Option<&str>, name: &str, tex
     Answer::ok(Json::Object(body))
 }
 
-/// `POST /api/workflows/edit`: `text`, a draft of the workflow `name` of `project`, with `edit` applied (`text` itself
-/// when the edit cannot apply), and the lines and view of the result, checked as `check_draft` checks; nothing is
-/// written.
+/// `POST /api/workflows/edit`, once `refused` parsed it: `text`, a draft of the workflow `name` of `project`, with
+/// `edit` applied (`text` itself when the edit cannot apply), and the lines and view of the result, checked as
+/// `check_draft` checks; nothing is written.
 pub fn edit_workflow(
     ctx: &Ctx,
-    project: Option<&str>,
-    name: &str,
+    project: Option<&ProjectKey>,
+    name: &WorkflowName,
     text: &str,
     edit: &WorkflowEdit,
 ) -> Answer {
-    if let Some(r) = refused(ctx, project, name) {
-        return r;
-    }
     let edited = apply_workflow_edit(text, edit, &prompt_heads(ctx));
-    let overlay = overlay_of(ctx, Kind::Workflows, project, name, &edited);
+    let file = StepFileName::Workflow(name.clone());
+    let overlay = overlay_of(ctx, project, &file, &edited);
     let errors = workflow_errors(ctx, project, name, &edited, Some(&overlay));
     Answer::ok(json!({
         "text": edited,

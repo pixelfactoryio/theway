@@ -28,7 +28,7 @@ pub fn cmd_next_id(
     let archived = store.archived(&key)?.into_iter().filter_map(|e| e.id);
     let mut max: u64 = 0;
     for id in store.active_ids(&key)?.into_iter().chain(archived) {
-        if let Some(m) = MEMBER.captures(&id)
+        if let Some(m) = MEMBER.captures(id.as_str())
             && m[1] == rest
         {
             max = max.max(m[2].parse().unwrap_or(0));
