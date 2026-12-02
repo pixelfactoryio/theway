@@ -85,12 +85,12 @@ fn date_of(id: &str) -> Option<jiff::Timestamp> {
 }
 
 /// Keeps `text` as the newest version of the file and returns its path. The time is now, or 1ms after the newest
-/// version when that is not earlier, so the names keep the order of the saves.
+/// version when now falls in the same millisecond or earlier, so the names keep the order of the saves.
 fn keep_version(dir: &Path, text: &[u8]) -> Result<PathBuf, PathError> {
     fs::create_dir_all(dir).map_err(|e| PathError::new(dir, e))?;
     let mut at = jiff::Timestamp::now();
     if let Some(newest) = version_ids(dir).first().and_then(|id| date_of(id))
-        && newest >= at
+        && newest.as_millisecond() >= at.as_millisecond()
     {
         at = newest + jiff::SignedDuration::from_millis(1);
     }
@@ -286,7 +286,12 @@ pub fn write_change_file(
     if !known_project(ctx, key) {
         return unknown_project();
     }
-    if !store.active_ids(key).iter().any(|a| a == id) {
+    if !store
+        .active_ids(key)
+        .unwrap_or_default()
+        .iter()
+        .any(|a| a == id)
+    {
         return Answer::error(404, "unknown change");
     }
     let change = ChangeRef::Active(id.to_string());
@@ -318,15 +323,15 @@ static SIDEBAR_ID: LazyLock<Regex> = LazyLock::new(|| {
         .expect("SIDEBAR_ID")
 });
 
-/// Whether `s` is an entry of `pinned` and `recent`, as `DashboardSettingsSchema` has it: a group id of 1 to 80
-/// characters as JavaScript counts them, in UTF-16 code units.
+/// Whether `s` is an entry of `pinned` and `recent`, as `DashboardSettingsSchema` has it: a group id of 1 to 80 UTF-16
+/// code units.
 fn sidebar_id(s: &str) -> bool {
     SIDEBAR_ID
         .captures(s)
         .is_some_and(|c| c.get(1).is_none_or(|id| js_len(id.as_str()) <= 80))
 }
 
-/// A text's length as JavaScript counts it, in UTF-16 code units.
+/// A text's length in UTF-16 code units.
 fn js_len(s: &str) -> usize {
     s.encode_utf16().count()
 }
@@ -440,3 +445,6 @@ pub fn write_settings(ctx: &Ctx, settings: Json) -> Answer {
         Err(e) => cannot_write(&e),
     }
 }
+
+#[cfg(test)]
+mod tests;

@@ -22,7 +22,7 @@ import { changeIdReason } from "../src/core/path"
 import { projectReason } from "../src/core/project"
 import { parseYaml } from "../src/core/yaml-text"
 import { seriesReason, standaloneReason } from "../src/core/validate-id"
-import { put, THEWAY_BIN } from "./helpers"
+import { escapeRegExp, put, THEWAY_BIN } from "./helpers"
 
 const homes: string[] = []
 
@@ -804,7 +804,9 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
       const res = run(dir, "standards", "--project", "p", phase)
       expect(res.status).toBe(0)
       expect(res.stdout).toBe(`${join(p, "a.md")}\n${join(p, "c.md")}\n`)
-      expect(res.stderr).toBe(`theway: warning: ${join(p, "b.md")}: cannot be read; skipped\n`)
+      expect(res.stderr).toMatch(
+        new RegExp(`^theway: warning: ${escapeRegExp(join(p, "b.md"))}: cannot be read: [^\\n]+; skipped\\n$`),
+      )
     }
   },
 )
@@ -1145,11 +1147,10 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     put(join(dir, "projects", "p", "config.yaml"), "standards:\n  sre:\n    enabled: false\n")
     chmodSync(join(dir, "projects", "p", "config.yaml"), 0o000)
     const res = run(dir, "config", "--project", "p")
-    expect([res.status, res.stdout, res.stderr]).toEqual([
-      1,
-      "",
-      `theway: ${join("projects", "p", "config.yaml")}: cannot be read\n`,
-    ])
+    expect([res.status, res.stdout]).toEqual([1, ""])
+    expect(res.stderr).toMatch(
+      new RegExp(`^theway: ${escapeRegExp(join("projects", "p", "config.yaml"))}: cannot be read: [^\\n]+\\n$`),
+    )
   },
 )
 

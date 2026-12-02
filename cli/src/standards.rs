@@ -4,10 +4,11 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::config::{Loaded, effective_config, enabled};
-use crate::io::{read_text, shown, theway_home};
-use crate::output::{error, print, warn_quiet, warning};
-use crate::project::project_key_or_exit;
-use crate::text::escaped;
+use crate::error::CliError;
+use crate::io::{Env, read_text, shown};
+use crate::output::{print, warn_quiet, warning};
+use crate::project::project_key;
+use crate::text::{escaped, split_header};
 use crate::yaml_text::{Value, parse_yaml};
 
 /// The phases a standard can apply to.
@@ -16,26 +17,21 @@ pub const PHASES: [&str; 3] = ["engineering", "develop", "document"];
 /// The phases a standard applies to: its `applies_to`, all three without one; none, with the warning message, when
 /// it is invalid or cannot be read.
 fn phases_of(path: &Path) -> (Vec<&'static str>, Option<String>) {
-    let Some(text) = read_text(path) else {
-        return (
-            vec![],
-            Some(format!("{}: cannot be read; skipped", shown(path))),
-        );
+    let text = match read_text(path) {
+        Ok(t) => t,
+        Err(e) => {
+            return (
+                vec![],
+                Some(format!("{}: cannot be read: {e}; skipped", shown(path))),
+            );
+        }
     };
     let all = (PHASES.to_vec(), None);
-    let lines: Vec<&str> = text.split('\n').map(str::trim_end).collect();
-    if lines.first() != Some(&"---") {
-        return all;
-    }
-    let Some(close) = lines
-        .iter()
-        .skip(1)
-        .position(|l| *l == "---")
-        .map(|i| i + 1)
-    else {
+    let header = split_header(&text);
+    let Some(close) = header.end else {
         return all;
     };
-    let front = &lines[1..close];
+    let front = &header.lines[1..close];
     let invalid = (
         vec![],
         Some(format!(
@@ -76,15 +72,15 @@ fn phases_of(path: &Path) -> (Vec<&'static str>, Option<String>) {
     }
 }
 
-/// The message `invalid phase '<phase>': …` when `phase` is not a phase; `None` when it is one.
-pub fn check_phase(phase: &str) -> Option<String> {
+/// The error `invalid phase '<phase>': …` when `phase` is not a phase.
+pub fn check_phase(phase: &str) -> Result<(), CliError> {
     if PHASES.contains(&phase) {
-        return None;
+        return Ok(());
     }
-    Some(format!(
+    Err(CliError::Message(format!(
         "invalid phase '{}': must be engineering, develop or document",
         escaped(phase)
-    ))
+    )))
 }
 
 /// The paths of the enabled standards that apply to a phase, global ones first, and one warning per standard whose
@@ -121,18 +117,10 @@ pub fn select_standards(loaded: &Loaded, phase: &str) -> (Vec<PathBuf>, Vec<Stri
 
 /// `theway standards <engineering|develop|document> [--project <key>]`: the paths `select_standards` gives, one per
 /// line.
-pub fn cmd_standards(phase: &str, over: Option<&str>) -> i32 {
-    let key = match project_key_or_exit(over) {
-        Ok(k) => k,
-        Err(code) => return code,
-    };
-    if let Some(invalid) = check_phase(phase) {
-        return error(&invalid);
-    }
-    let loaded = match effective_config(&theway_home(), &key, &mut warn_quiet) {
-        Ok(l) => l,
-        Err(e) => return error(&e),
-    };
+pub fn cmd_standards(env: &Env, phase: &str, over: Option<&str>) -> Result<(), CliError> {
+    let key = project_key(env, over, &mut warning)?;
+    check_phase(phase)?;
+    let loaded = effective_config(&env.home, &key, &mut warn_quiet)?;
     let (paths, warnings) = select_standards(&loaded, phase);
     for w in warnings {
         warning(&w);
@@ -143,5 +131,8 @@ pub fn cmd_standards(phase: &str, over: Option<&str>) -> i32 {
             .map(|p| format!("{}\n", shown(p)))
             .collect::<String>(),
     );
-    0
+    Ok(())
 }
+
+#[cfg(test)]
+mod tests;

@@ -933,3 +933,6 @@ pub fn apply_workflow_edit(text: &str, edit: &WorkflowEdit, prompts: &[PromptHea
         WorkflowEdit::InputField { name, key, value } => set_input_field(text, name, *key, value),
     }
 }
+
+#[cfg(test)]
+mod tests;

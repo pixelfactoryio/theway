@@ -18,3 +18,6 @@ pub fn empty_text(kind: &str, description: &str) -> String {
         format!("---\ndescription: {d}\nmodel: opus\n---\n")
     }
 }
+
+#[cfg(test)]
+mod tests;

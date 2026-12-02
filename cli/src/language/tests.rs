@@ -1,11 +1,12 @@
-//! The ports of the `theway.workflow/v1beta1` unit tests of `test/core.test.ts`.
-
+use indexmap::IndexMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use theway::language::{Scope, list_prompt_files, list_workflow_files, resolve_workflow_file};
-use theway::step_files::{Kind, dirs_of, file_of, searched};
-use theway::workflow::marked_path;
+use crate::language::{
+    Scope, WorkflowError, list_prompt_files, list_workflow_files, marked_path,
+    resolve_workflow_file,
+};
+use crate::step_files::{Kind, dirs_of, file_of, searched};
 
 /// The shipped `plugin/home`.
 fn fixture() -> PathBuf {
@@ -306,11 +307,11 @@ fn v1beta1_the_null_key_reads_the_global_folders_only_a_key_reads_as_before() {
     );
 
     assert_eq!(
-        resolve_workflow_file(&dir, None, "nope", &[], None),
-        Err(vec![format!(
+        resolve_workflow_file(&dir, None, "nope", &IndexMap::new(), None),
+        Err(WorkflowError::Lines(vec![format!(
             "workflows/nope.yaml: not found in {}",
             dir.join("workflows").to_string_lossy()
-        )])
+        )]))
     );
     assert_eq!(
         marked_path(None, "agents", Scope::Global),
@@ -324,4 +325,32 @@ fn v1beta1_the_null_key_reads_the_global_folders_only_a_key_reads_as_before() {
         marked_path(Some("p"), "agents", Scope::Project),
         "projects/p/workflows/agents.yaml"
     );
+}
+
+#[test]
+fn tries_written_as_a_whole_float_resolves_as_that_integer_a_fraction_is_refused() {
+    let (_t, dir) = fixture_home();
+    let tries_of = |raw: &str| {
+        put(
+            &dir.join("workflows").join("t.yaml"),
+            &format!(
+                "version: theway.workflow/v1beta1\ndescription: t\nruns-on: agents\nsteps:\n  - uses: prompts/ci.md\n    on-fail: prompts/fix-ci.md\n    tries: {raw}\n"
+            ),
+        );
+        resolve_workflow_file(&dir, None, "t", &IndexMap::new(), None)
+            .map(|w| w.steps[0].tries)
+            .map_err(WorkflowError::lines)
+    };
+    assert_eq!(tries_of("2"), Ok(Some(2)));
+    assert_eq!(tries_of("2.0"), Ok(Some(2)));
+    assert_eq!(tries_of("10.0"), Ok(Some(10)));
+    for bad in ["2.5", "0.0", "11.0", ".nan", ".inf"] {
+        assert_eq!(
+            tries_of(bad),
+            Err(vec![
+                "workflows/t.yaml: steps[0].tries: must be an integer from 1 to 10".to_string()
+            ]),
+            "{bad}"
+        );
+    }
 }

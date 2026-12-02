@@ -415,7 +415,13 @@ async fn api_change(
         return Ok(reply(unknown_project()));
     }
     use crate::store::ChangeStore;
-    if !s.ctx.store.active_ids(&key).contains(&id) {
+    if !s
+        .ctx
+        .store
+        .active_ids(&key)
+        .unwrap_or_default()
+        .contains(&id)
+    {
         return Ok(reply(Answer::error(404, "unknown change")));
     }
     Ok(ok(change_detail(&s.ctx, &key, &id, None)?))
@@ -697,3 +703,6 @@ pub fn app(
         .layer(from_fn(secure_headers))
         .layer(from_fn_with_state(state, error_log))
 }
+
+#[cfg(test)]
+mod tests;

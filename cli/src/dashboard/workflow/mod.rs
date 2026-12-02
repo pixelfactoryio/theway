@@ -4,4 +4,3 @@ pub mod draw;
 pub mod edit;
 pub mod form;
 pub mod view;
-pub mod yaml_nodes;

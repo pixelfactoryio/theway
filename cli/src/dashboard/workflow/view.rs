@@ -4,10 +4,10 @@
 use serde_json::{Map, Value as Json, json};
 
 use crate::dashboard::find_prompt::PromptHead;
+use crate::yaml_text::Doc;
 
 use super::draw::{draw_workflow, is_default_text};
 use super::form::{step_form, workflow_form};
-use super::yaml_nodes::has_anchors;
 
 /// The view of a workflow's text: `lines` are its check lines (each without its own file's prefix), `prompts` the
 /// prompts of every scope, `project` the workflow's project (`None` for a global one).
@@ -42,7 +42,7 @@ pub fn workflow_view(
         "drawing": drawing,
         "reason": reason,
         "default": is_default_text(text),
-        "anchors": has_anchors(text),
+        "anchors": Doc::has_anchors(text),
         "form": workflow_form(text),
         "steps": steps,
     })
@@ -184,7 +184,7 @@ pub enum WorkflowEdit {
     },
 }
 
-/// An integer, as `Number.isInteger` reads a JSON number.
+/// An integer: a JSON number with no fraction, in the range of `i64`.
 fn int(v: Option<&Json>) -> Option<i64> {
     let n = v?.as_number()?;
     if let Some(i) = n.as_i64() {
@@ -362,3 +362,6 @@ pub fn workflow_edit_of(body: &Json) -> Option<WorkflowEdit> {
         _ => return None,
     })
 }
+
+#[cfg(test)]
+mod tests;

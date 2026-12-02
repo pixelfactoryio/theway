@@ -4,9 +4,17 @@ use serde_json::{Value as Json, json};
 
 use crate::dashboard::find_prompt::{PromptHead, find_prompt};
 use crate::language_schema::prompt_ref;
-use crate::yaml_text::{Value, num_json, scalar_text};
+use crate::yaml_text::{Doc, Node, Value, key_text, scalar_text};
 
-use super::yaml_nodes::{Doc, Node, key_string};
+/// The text of a map key: a scalar's text, an alias's value's, else the key's source (a key that is not a scalar
+/// makes the YAML invalid).
+fn key_string(key: &Node, doc: &Doc<'_>) -> String {
+    match key.scalar() {
+        Some(v) => key_text(v),
+        None if key.is_alias() => doc.resolve(key).map(|v| key_text(&v)).unwrap_or_default(),
+        None => doc.source(Some(key)),
+    }
+}
 
 /// A select's value: `None` when absent, else the value as written (a scalar's text, or the node's source).
 fn select_value(doc: &Doc<'_>, node: Option<&Node>, present: bool) -> Option<String> {
@@ -94,7 +102,7 @@ pub fn step_form(
     prompts: &[PromptHead],
     project: Option<&str>,
 ) -> Option<Json> {
-    let doc = Doc::parse(text)?;
+    let doc = Doc::parse(text);
     let root = doc.root.as_ref().filter(|r| r.is_map())?;
     let seq = root.get("steps").filter(|s| s.is_seq())?;
     let step = seq.items().get(index)?;
@@ -140,7 +148,12 @@ pub fn step_form(
     let tries = match step.get("tries") {
         None => Json::Null,
         Some(t) => match t.scalar() {
-            Some(Value::Num(n)) if n.is_finite() => num_json(*n),
+            Some(Value::Int(n)) => json!(n),
+            // A whole number written as a float (`2.0`) shows as that integer.
+            Some(Value::Float(n)) if n.fract() == 0.0 && n.abs() < i64::MAX as f64 => {
+                json!(*n as i64)
+            }
+            Some(Value::Float(n)) if n.is_finite() => json!(n),
             _ => Json::String("bad".to_string()),
         },
     };
@@ -159,7 +172,7 @@ pub fn step_form(
 
 /// A workflow's text as the workflow panel shows it; `None` when its root is not a map.
 pub fn workflow_form(text: &str) -> Option<Json> {
-    let doc = Doc::parse(text)?;
+    let doc = Doc::parse(text);
     let root = doc.root.as_ref().filter(|r| r.is_map())?;
     let inputs = root.get("inputs");
     let inputs_editable = inputs.is_none_or(|i| i.is_map() || i.is_null());

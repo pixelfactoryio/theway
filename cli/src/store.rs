@@ -86,10 +86,12 @@ impl From<PathError> for StoreError {
 pub trait ChangeStore {
     /// The project keys, sorted.
     fn project_keys(&self) -> Vec<String>;
-    /// The active change IDs of the project, sorted.
-    fn active_ids(&self, key: &str) -> Vec<String>;
-    /// Every archived change of the project, dated or not, sorted by reference.
-    fn archived(&self, key: &str) -> Vec<ArchiveEntry>;
+    /// The active change IDs of the project, sorted; none when it has no `changes` folder, the error when that folder
+    /// cannot be read.
+    fn active_ids(&self, key: &str) -> Result<Vec<String>, StoreError>;
+    /// Every archived change of the project, dated or not, sorted by reference; none when it has no archive folder,
+    /// the error when that folder cannot be read.
+    fn archived(&self, key: &str) -> Result<Vec<ArchiveEntry>, StoreError>;
     fn exists(&self, key: &str, change: &ChangeRef) -> bool;
     /// `change.yaml` when present, then the Markdown files: `spec.md`, `design.md`, `notes.md` first, the others by
     /// name.
@@ -109,7 +111,7 @@ pub trait ChangeStore {
         base: &str,
     ) -> Result<WriteResult, StoreError>;
     /// The reference the archive of the change `id` on `date` (`YYYY-MM-DD`) gets.
-    fn archive_ref(&self, key: &str, id: &str, date: &str) -> String;
+    fn archive_ref(&self, id: &str, date: &str) -> String;
     /// Moves the active change `id` to the archive and returns its reference.
     fn archive(&self, key: &str, id: &str, date: &str) -> Result<String, StoreError>;
     /// The modification time of `change.yaml`, or of the change when it has none, in UTC.
@@ -117,3 +119,6 @@ pub trait ChangeStore {
     /// The absolute folder of the change, whether or not it exists; agents work in it.
     fn dir_of(&self, key: &str, change: &ChangeRef) -> Result<PathBuf, StoreError>;
 }
+
+#[cfg(test)]
+mod tests;

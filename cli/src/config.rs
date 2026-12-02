@@ -1,12 +1,14 @@
 //! A project's config: the switch of each standard, from the defaults, the global and the project `config.yaml`;
 //! and `theway config`.
 
+use indexmap::IndexMap;
 use std::path::{Path, PathBuf};
 
-use crate::init::read_manifest;
-use crate::io::{is_file, read_names, read_text, theway_home};
-use crate::output::{error, print, warn_loud};
-use crate::project::{project_dir, project_key_or_exit};
+use crate::assets::read_manifest;
+use crate::error::CliError;
+use crate::io::{Env, is_file, md_files, read_text};
+use crate::output::{print, warn_loud, warning};
+use crate::project::{project_dir, project_key};
 use crate::yaml_text::{Value, key_text, parse_yaml, stringify};
 
 /// The shipped opt-in standards of `<home>/standards/`, in output order: off unless their switch is on.
@@ -24,13 +26,13 @@ const CORE: [&str; 3] = ["interaction.md", "develop.md", "authority.md"];
 const CONVENTIONS: [&str; 2] = ["commits.md", "git-host.md"];
 
 /// The `standards.<key>` of a standard file: its stem with `-` turned into `_`.
-fn key_of(name: &str) -> String {
+fn standard_key(name: &str) -> String {
     name.strip_suffix(".md").unwrap_or(name).replace('-', "_")
 }
 
 /// The `standards.<key>` of the opt-in standards.
 pub fn opt_in_keys() -> Vec<String> {
-    OPT_IN.iter().map(|n| key_of(n)).collect()
+    OPT_IN.iter().map(|n| standard_key(n)).collect()
 }
 
 /// The `standards.<key>` names that warn `cannot be switched`: the core ones (unless a project file holds one) and
@@ -38,7 +40,7 @@ pub fn opt_in_keys() -> Vec<String> {
 fn is_fixed_key(key: &str) -> bool {
     CORE.iter()
         .chain(CONVENTIONS.iter())
-        .any(|n| key_of(n) == key)
+        .any(|n| standard_key(n) == key)
 }
 
 /// A standard a project can read: its path, its switch, whether it is a shipped opt-in one and, for a global file,
@@ -51,29 +53,18 @@ pub struct Standard {
     pub shadowed_by: Option<PathBuf>,
 }
 
-/// The names of the regular `.md` files directly in `dir`, sorted; none when it is missing.
-fn md_files(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = read_names(dir)
-        .unwrap_or_default()
-        .into_iter()
-        .filter(|n| n.ends_with(".md") && is_file(&dir.join(n)))
-        .collect();
-    names.sort();
-    names
-}
-
 /// Every standard of a project before any phase filter: the global folder's files, sorted, then the project's,
 /// sorted.
 fn standards_of(home: &Path, key: &str) -> Vec<Standard> {
     let global_dir = home.join("standards");
     let own_dir = project_dir(home, key).join("standards");
-    let project_names: Vec<String> = md_files(&own_dir)
+    let project_names: Vec<String> = md_files(&own_dir, true)
         .into_iter()
         .filter(|n| !CONVENTIONS.contains(&n.as_str()))
         .collect();
     let shipped = read_manifest(home).unwrap_or_default();
     let mut out = Vec::new();
-    for name in md_files(&global_dir) {
+    for name in md_files(&global_dir, true) {
         let core = if name == "authority.md" {
             shipped.contains_key("standards/authority.md")
         } else {
@@ -91,7 +82,7 @@ fn standards_of(home: &Path, key: &str) -> Vec<Standard> {
         let shadowed_by = project_names.contains(&name).then(|| own_dir.join(&name));
         out.push(Standard {
             path: global_dir.join(&name),
-            key: key_of(&name),
+            key: standard_key(&name),
             opt_in,
             shadowed_by,
         });
@@ -99,7 +90,7 @@ fn standards_of(home: &Path, key: &str) -> Vec<Standard> {
     for name in &project_names {
         out.push(Standard {
             path: own_dir.join(name),
-            key: key_of(name),
+            key: standard_key(name),
             opt_in: false,
             shadowed_by: None,
         });
@@ -110,7 +101,7 @@ fn standards_of(home: &Path, key: &str) -> Vec<Standard> {
 /// A project's config: the switch of each standard key, in output order.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Config {
-    pub standards: Vec<(String, bool)>,
+    pub standards: IndexMap<String, bool>,
 }
 
 impl Config {
@@ -178,13 +169,13 @@ fn apply(
 fn apply_standards(
     file: &str,
     layer: &[(Value, Value)],
-    switches: &mut [(String, bool)],
+    switches: &mut IndexMap<String, bool>,
     warn: &mut dyn FnMut(&str, &str),
 ) {
     for (raw_key, value) in layer {
         let key = key_text(raw_key);
         let dotted = format!("standards.{key}");
-        let Some(into) = switches.iter_mut().find(|(k, _)| *k == key) else {
+        let Some(into) = switches.get_mut(&key) else {
             if is_fixed_key(&key) {
                 warn(file, &format!("{dotted} cannot be switched"));
             } else {
@@ -201,7 +192,7 @@ fn apply_standards(
             if leaf != "enabled" {
                 warn(file, &format!("unknown key {dotted}.{leaf}"));
             } else if let Value::Bool(b) = v {
-                into.1 = *b;
+                *into = *b;
             } else {
                 warn(file, &format!("{dotted}.enabled must be true or false"));
             }
@@ -209,10 +200,13 @@ fn apply_standards(
     }
 }
 
-/// The parsed root of `<home>/<file>`, or the error message when it cannot be read or is not valid YAML.
-fn load(home: &Path, file: &str) -> Result<Value, String> {
-    let text = read_text(&home.join(file)).ok_or_else(|| format!("{file}: cannot be read"))?;
-    parse_yaml(&text).map_err(|e| format!("{file}: {}", e.reason))
+/// The parsed root of `<home>/<file>`, or the error when it cannot be read or is not valid YAML.
+fn load(home: &Path, file: &str) -> Result<Value, CliError> {
+    let text = read_text(&home.join(file)).map_err(|source| CliError::Io {
+        path: PathBuf::from(file),
+        source,
+    })?;
+    parse_yaml(&text).map_err(|e| CliError::Message(format!("{file}: {}", e.reason)))
 }
 
 /// A project's effective config and its standards before any phase filter.
@@ -228,7 +222,7 @@ pub fn effective_config(
     home: &Path,
     key: &str,
     warn: &mut dyn FnMut(&str, &str),
-) -> Result<Loaded, String> {
+) -> Result<Loaded, CliError> {
     let own: String = PathBuf::from("projects")
         .join(key)
         .join("config.yaml")
@@ -261,11 +255,7 @@ pub fn effective_config(
 
 /// Whether a standard is on in an effective config; a key with no switch is always on.
 pub fn enabled(config: &Config, key: &str) -> bool {
-    config
-        .standards
-        .iter()
-        .find(|(k, _)| k == key)
-        .is_none_or(|(_, on)| *on)
+    config.standards.get(key).is_none_or(|on| *on)
 }
 
 /// A project's effective config as `theway config` loads it, its warnings sent to `warn`; or the message that stops
@@ -274,27 +264,20 @@ pub fn load_config_result(
     home: &Path,
     key: &str,
     warn: &mut dyn FnMut(&str, &str),
-) -> Result<Loaded, String> {
+) -> Result<Loaded, CliError> {
     if !is_file(&home.join("config.yaml")) {
-        return Err(format!(
+        return Err(CliError::Message(format!(
             "config.yaml not found in {}; run npx --yes @pixelfactoryio/theway@latest install, then /reload-plugins",
             home.to_string_lossy()
-        ));
+        )));
     }
     effective_config(home, key, warn)
 }
 
 /// `theway config [--project <key>]`: the effective config of the project, as YAML on stdout.
-pub fn cmd_config(over: Option<&str>) -> i32 {
-    let key = match project_key_or_exit(over) {
-        Ok(k) => k,
-        Err(code) => return code,
-    };
-    match load_config_result(&theway_home(), &key, &mut warn_loud) {
-        Err(e) => error(&e),
-        Ok(loaded) => {
-            print(&stringify(&loaded.config.to_value()));
-            0
-        }
-    }
+pub fn cmd_config(env: &Env, over: Option<&str>) -> Result<(), CliError> {
+    let key = project_key(env, over, &mut warning)?;
+    let loaded = load_config_result(&env.home, &key, &mut warn_loud)?;
+    print(&stringify(&loaded.config.to_value()));
+    Ok(())
 }

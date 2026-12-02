@@ -5,13 +5,13 @@ use regex::Regex;
 use serde_json::json;
 use std::sync::LazyLock;
 
-use crate::change_text::{
-    CHANGE_FILE, ChangeCheck, ChangeEdit, check_change_text, edited_change_text,
-};
-use crate::io::{shown, theway_home};
-use crate::output::{error, print};
-use crate::path::invalid_change_id;
-use crate::project::project_key_or_exit;
+use crate::change_names::CHANGE_FILE;
+use crate::change_text::{ChangeCheck, ChangeEdit, check_change_text, edited_checked};
+use crate::error::CliError;
+use crate::ids::check_change_id;
+use crate::io::{Env, shown};
+use crate::output::{print, warning};
+use crate::project::project_key;
 use crate::store::files::file_store;
 use crate::store::{ChangeRef, ChangeStore, FileRead, WriteResult};
 use crate::text::escaped;
@@ -82,17 +82,14 @@ fn tick_tasks(
     }
     if !todo.is_empty() {
         let mut text = String::from_utf8_lossy(&read.bytes).into_owned();
+        let mut checked = change.clone();
         for n in &todo {
-            match edited_change_text(
-                &text,
-                &ChangeEdit::Done {
-                    index: *n as i64 - 1,
-                    done: true,
-                },
-            ) {
-                Ok(t) => text = t,
-                Err(reason) => return Err(vec![format!("{}: {reason}", change_rel(id))]),
-            }
+            let edit = ChangeEdit::Done {
+                index: *n as i64 - 1,
+                done: true,
+            };
+            (text, checked) = edited_checked(&text, &checked, &edit)
+                .map_err(|reason| vec![format!("{}: {reason}", change_rel(id))])?;
         }
         match store.write_file(key, id, CHANGE_FILE, text.as_bytes(), &read.version) {
             Ok(WriteResult::Conflict(_)) => {
@@ -115,29 +112,18 @@ fn tick_tasks(
 }
 
 /// `theway change <change-id> [--project <key>]`: validates `change.yaml` and prints the change as JSON.
-pub fn cmd_change(change_id: &str, over: Option<&str>) -> i32 {
-    let key = match project_key_or_exit(over) {
-        Ok(k) => k,
-        Err(code) => return code,
-    };
-    if let Some(invalid) = invalid_change_id(change_id) {
-        return error(&invalid);
-    }
-    let store = file_store(&theway_home());
+pub fn cmd_change(env: &Env, change_id: &str, over: Option<&str>) -> Result<(), CliError> {
+    let key = project_key(env, over, &mut warning)?;
+    check_change_id(change_id)?;
+    let store = file_store(&env.home);
     let change = ChangeRef::Active(change_id.to_string());
-    let c = match check_read(store.read_file(&key, &change, CHANGE_FILE).as_ref()) {
-        Ok(c) => c,
-        Err(issues) => {
-            for line in issue_lines(change_id, &issues) {
-                error(&line);
-            }
-            return 1;
+    let c = check_read(store.read_file(&key, &change, CHANGE_FILE).as_ref()).map_err(|issues| {
+        CliError::Lines {
+            errors: issue_lines(change_id, &issues),
+            details: Vec::new(),
         }
-    };
-    let dir = match store.dir_of(&key, &change) {
-        Ok(d) => d,
-        Err(e) => return error(&e.to_string()),
-    };
+    })?;
+    let dir = store.dir_of(&key, &change)?;
     let tasks: Vec<serde_json::Value> = c
         .tasks
         .iter()
@@ -149,28 +135,25 @@ pub fn cmd_change(change_id: &str, over: Option<&str>) -> i32 {
         "{}\n",
         serde_json::to_string_pretty(&doc).unwrap_or_default()
     ));
-    0
+    Ok(())
 }
 
 /// `theway task done <change-id> <n>... [--project <key>]`: ticks the tasks numbered `<n>`.
-pub fn cmd_task_done(change_id: &str, numbers: &[String], over: Option<&str>) -> i32 {
-    let key = match project_key_or_exit(over) {
-        Ok(k) => k,
-        Err(code) => return code,
-    };
-    if let Some(invalid) = invalid_change_id(change_id) {
-        return error(&invalid);
-    }
-    match tick_tasks(&file_store(&theway_home()), &key, change_id, numbers) {
-        Err(lines) => {
-            for line in lines {
-                error(&line);
+pub fn cmd_task_done(
+    env: &Env,
+    change_id: &str,
+    numbers: &[String],
+    over: Option<&str>,
+) -> Result<(), CliError> {
+    let key = project_key(env, over, &mut warning)?;
+    check_change_id(change_id)?;
+    let (done, total) =
+        tick_tasks(&file_store(&env.home), &key, change_id, numbers).map_err(|errors| {
+            CliError::Lines {
+                errors,
+                details: Vec::new(),
             }
-            1
-        }
-        Ok((done, total)) => {
-            print(&format!("{done}/{total} tasks done\n"));
-            0
-        }
-    }
+        })?;
+    print(&format!("{done}/{total} tasks done\n"));
+    Ok(())
 }

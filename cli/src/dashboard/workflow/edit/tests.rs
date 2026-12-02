@@ -1,5 +1,4 @@
-//! The port of the server-code tests of `test/dashboard-workflow-edit-client.test.ts`: the workflow edits, the step
-//! and workflow forms, and the anchor check. Each output is asserted as the Rust edits write it.
+//! The workflow edits, the step and workflow forms, and the anchor check, each output asserted as the edits write it.
 
 use regex::Regex;
 use serde_json::{Value as Json, json};
@@ -7,17 +6,16 @@ use std::fs;
 use std::path::Path;
 use std::str::FromStr;
 
-use theway::dashboard::edit::{
+use crate::dashboard::edit::{
     NoEdit, add_input, add_step, change_step_prompt, edit_text, move_step, next_input_name,
     remove_input, remove_step, rename_input, rename_matrix_key, set_default, set_input_field,
     set_matrix, set_matrix_values, set_on_fail, set_on_fail_model, set_on_fail_with, set_step_key,
     set_step_with, set_tries, set_workflow_key,
 };
-use theway::dashboard::find_prompt::{PromptHead, PromptInputRow};
-use theway::dashboard::form::{step_form, workflow_form};
-use theway::dashboard::view::{FieldValue, InputKey};
-use theway::dashboard::yaml_nodes::has_anchors;
-use theway::yaml_text::{Value, key_text, num_json, parse_yaml};
+use crate::dashboard::find_prompt::{PromptHead, PromptInputRow};
+use crate::dashboard::view::{FieldValue, InputKey};
+use crate::dashboard::workflow::form::{step_form, workflow_form};
+use crate::yaml_text::{Doc, parse_yaml};
 
 fn prompt(name: &str, inputs: &[(&str, bool)]) -> PromptHead {
     PromptHead {
@@ -96,25 +94,9 @@ fn comments_of(text: &str) -> Vec<String> {
         .collect()
 }
 
-fn to_json(v: &Value) -> Json {
-    match v {
-        Value::Null => Json::Null,
-        Value::Bool(b) => json!(b),
-        Value::Num(n) => num_json(*n),
-        Value::Str(s) => json!(s),
-        Value::Seq(items) => Json::Array(items.iter().map(to_json).collect()),
-        Value::Map(entries) => Json::Object(
-            entries
-                .iter()
-                .map(|(k, v)| (key_text(k), to_json(v)))
-                .collect(),
-        ),
-    }
-}
-
 /// The parsed value of a text.
 fn value(text: &str) -> Json {
-    to_json(&parse_yaml(text).expect("the text parses"))
+    serde_json::to_value(parse_yaml(text).expect("the text parses")).expect("JSON")
 }
 
 fn keys(v: &Json) -> Vec<String> {
@@ -498,9 +480,10 @@ fn tries_any_number_shows_as_written_a_value_of_another_kind_cannot_be_shown() {
             tries_of("12"),
             tries_of("0"),
             tries_of("-3"),
-            tries_of("2.5")
+            tries_of("2.5"),
+            tries_of("2.0")
         ]),
-        json!([12, 0, -3, 2.5])
+        json!([12, 0, -3, 2.5, 2])
     );
     assert_eq!(
         json!([
@@ -668,9 +651,9 @@ fn a_crlf_file_keeps_crlf_on_every_line() {
 
 #[test]
 fn anchors_and_aliases_are_detected() {
-    assert!(!has_anchors(SOURCE));
-    assert!(has_anchors("a: &x 1\nb: *x\n"));
-    assert!(has_anchors("a: &x {b: 1}\n"));
+    assert!(!Doc::has_anchors(SOURCE));
+    assert!(Doc::has_anchors("a: &x 1\nb: *x\n"));
+    assert!(Doc::has_anchors("a: &x {b: 1}\n"));
 }
 
 #[test]

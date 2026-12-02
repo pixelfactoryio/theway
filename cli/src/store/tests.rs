@@ -1,15 +1,13 @@
-//! The port of `test/store.test.ts`.
-
 use std::fs::{self, FileTimes};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
+#[cfg(unix)]
+use crate::store::WriteResult;
+use crate::store::files::{file_store, sha256};
+use crate::store::{ArchiveEntry, ChangeRef, ChangeStore, StoreCode, StoreError};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
-#[cfg(unix)]
-use theway::store::WriteResult;
-use theway::store::files::{file_store, sha256};
-use theway::store::{ArchiveEntry, ChangeRef, ChangeStore, StoreCode, StoreError};
 
 const KEY: &str = "-p";
 
@@ -20,7 +18,7 @@ fn home() -> (TempDir, PathBuf) {
         .tempdir()
         .expect("temp dir");
     let path = fs::canonicalize(dir.path()).expect("canonical");
-    (dir, theway::project::without_verbatim(path))
+    (dir, crate::project::without_verbatim(path))
 }
 
 fn changes(h: &Path, key: &str) -> PathBuf {
@@ -91,7 +89,13 @@ fn active_ids_and_archived_list_the_change_folders_an_archive_entry_is_dated_whe
  {
     let (_t, h) = home();
     let s = file_store(&h);
-    assert_eq!((s.active_ids(KEY), s.archived(KEY)), (vec![], vec![]));
+    assert_eq!(
+        (
+            s.active_ids(KEY).expect("ids"),
+            s.archived(KEY).expect("archived")
+        ),
+        (vec![], vec![])
+    );
     for n in [
         "add-b",
         "add-a",
@@ -108,14 +112,14 @@ fn active_ids_and_archived_list_the_change_folders_an_archive_entry_is_dated_whe
         &changes(&h, KEY).join("archive").join("2026-01-03-file"),
         "x",
     );
-    assert_eq!(s.active_ids(KEY), vec!["add-a", "add-b"]);
+    assert_eq!(s.active_ids(KEY).expect("ids"), vec!["add-a", "add-b"]);
     let entry = |r: &str, id: Option<&str>, date: Option<&str>| ArchiveEntry {
         reference: r.to_string(),
         id: id.map(str::to_string),
         date: date.map(str::to_string),
     };
     assert_eq!(
-        s.archived(KEY),
+        s.archived(KEY).expect("archived"),
         vec![
             entry("2025-12-01-add-y", Some("add-y"), Some("2025-12-01")),
             entry("2026-01-02-add-x-01", Some("add-x-01"), Some("2026-01-02")),
@@ -293,10 +297,7 @@ fn archive_moves_an_active_change_to_its_reference_and_refuses_a_missing_change_
     let (_t, h) = home();
     let s = file_store(&h);
     put(&changes(&h, KEY).join("add-a").join("change.yaml"), "Y");
-    assert_eq!(
-        s.archive_ref(KEY, "add-a", "2026-11-14"),
-        "2026-11-14-add-a"
-    );
+    assert_eq!(s.archive_ref("add-a", "2026-11-14"), "2026-11-14-add-a");
     assert_eq!(
         code_of(s.archive(KEY, "add-x", "2026-11-14")),
         Some(StoreCode::Missing)
@@ -329,6 +330,7 @@ fn archive_moves_an_active_change_to_its_reference_and_refuses_a_missing_change_
     );
     assert_eq!(
         s.archived(KEY)
+            .expect("archived")
             .into_iter()
             .map(|e| e.reference)
             .collect::<Vec<_>>(),
@@ -453,4 +455,24 @@ fn an_id_or_reference_that_leaves_its_folder_is_absent() {
         Some(StoreCode::Missing)
     );
     assert!(changes(&h, KEY).join("add-a").join("change.yaml").exists());
+}
+
+#[cfg(unix)]
+#[test]
+fn an_unreadable_changes_folder_is_an_error_that_names_it() {
+    let (_t, h) = home();
+    if is_root(&h) {
+        return;
+    }
+    let s = file_store(&h);
+    let dir = changes(&h, KEY);
+    fs::create_dir_all(dir.join("add-a")).expect("mkdir");
+    chmod(&dir, 0o000);
+    let ids = s.active_ids(KEY).map_err(|e| e.to_string());
+    chmod(&dir, 0o755);
+    let message = ids.expect_err("an unreadable folder");
+    assert!(
+        message.starts_with(&format!("{}: ", dir.display())),
+        "{message}"
+    );
 }

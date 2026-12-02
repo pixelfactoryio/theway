@@ -10,27 +10,30 @@ pub mod server;
 mod workflow;
 pub mod write;
 
-pub use workflow::{draw, edit, form, view, yaml_nodes};
+pub use workflow::{draw, edit, view};
 
 use axum::Router;
 use std::path::Path;
 use std::sync::Arc;
 
-use crate::io::{shown, theway_home};
-use crate::output::{error, info, print, warning};
+use crate::error::CliError;
+use crate::ids::PROJECT_KEY_MAX;
+use crate::io::{Env, shown};
+use crate::output::{info, print, warning};
 use crate::project::{Claim, claim_key, key_of, project_root};
 
 /// The start project's key: the key derived from the current directory once it claims its folder (`claim_key`), with
 /// the warnings to print. `None`, with a warning, when that key is longer than 200 characters or its folder is claimed
-/// by another root; the error line when the current directory cannot be read.
-fn start_key(home: &Path) -> Result<(Option<String>, Vec<String>), String> {
-    let root = shown(&project_root()?);
+/// by another root; the error when the current directory cannot be read.
+fn start_key(env: &Env) -> Result<(Option<String>, Vec<String>), CliError> {
+    let home: &Path = &env.home;
+    let root = shown(&project_root(env)?);
     let key = key_of(&root);
-    if key.chars().count() > 200 {
+    if key.chars().count() > PROJECT_KEY_MAX {
         return Ok((
             None,
             vec![format!(
-                "project key for {root} is longer than 200 characters; the dashboard has no start project"
+                "project key for {root} is longer than {PROJECT_KEY_MAX} characters; the dashboard has no start project"
             )],
         ));
     }
@@ -68,52 +71,37 @@ fn stopped() -> std::io::Result<impl Future<Output = ()>> {
     })
 }
 
-/// `theway dashboard [--port <n>]`: serves the dashboard on `127.0.0.1` until SIGINT or SIGTERM. Returns the exit
-/// code: 0 once stopped by a signal, 1 when the server cannot start.
-pub fn cmd_dashboard(port: u16) -> i32 {
-    let token = match server::random_hex(32) {
-        Ok(t) => t,
-        Err(e) => return error(&e),
-    };
-    let home = theway_home();
-    let (start, warnings) = match start_key(&home) {
-        Ok(s) => s,
-        Err(e) => return error(&e),
-    };
+/// `theway dashboard [--port <n>]`: serves the dashboard on `127.0.0.1` until SIGINT or SIGTERM; the error when the
+/// server cannot start.
+pub fn run(env: &Env, port: u16) -> Result<(), CliError> {
+    let token = server::random_hex(32).map_err(CliError::Message)?;
+    let (start, warnings) = start_key(env)?;
     for w in warnings {
         warning(&w);
     }
-    let runtime = match tokio::runtime::Builder::new_current_thread()
+    let message = |e: std::io::Error| CliError::Message(e.to_string());
+    let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()
-    {
-        Ok(r) => r,
-        Err(e) => return error(&e.to_string()),
-    };
+        .map_err(message)?;
+    let home = env.home.clone();
     runtime.block_on(async move {
         let listener = match tokio::net::TcpListener::bind(("127.0.0.1", port)).await {
             Ok(l) => l,
             Err(e) if e.kind() == std::io::ErrorKind::AddrInUse => {
-                return error(&format!("port {port} is in use; pass --port <n>"));
+                return Err(CliError::Message(format!(
+                    "port {port} is in use; pass --port <n>"
+                )));
             }
-            Err(e) => return error(&e.to_string()),
+            Err(e) => return Err(message(e)),
         };
-        let bound = match listener.local_addr() {
-            Ok(a) => a.port(),
-            Err(e) => return error(&e.to_string()),
-        };
-        let stop = match stopped() {
-            Ok(s) => s,
-            Err(e) => return error(&e.to_string()),
-        };
+        let bound = listener.local_addr().map_err(message)?.port();
+        let stop = stopped().map_err(message)?;
         let app = server::app(home, bound, start, token, Arc::new(info), Router::new());
         print(&format!("theway dashboard: http://127.0.0.1:{bound}/\n"));
-        match axum::serve(listener, app)
+        axum::serve(listener, app)
             .with_graceful_shutdown(stop)
             .await
-        {
-            Ok(()) => 0,
-            Err(e) => error(&e.to_string()),
-        }
+            .map_err(message)
     })
 }
