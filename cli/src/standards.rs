@@ -135,4 +135,5 @@ pub fn cmd_standards(env: &Env, phase: &str, over: Option<&str>) -> Result<(), C
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "tests build fixtures on disk")]
 mod tests;

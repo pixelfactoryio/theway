@@ -113,6 +113,20 @@ test("the change text modules of cli/src read no file, stream or environment", (
   expect(readers).toEqual([])
 })
 
+test("the code map of cli/ARCHITECTURE.md names every module of lib.rs and dashboard.rs and no other", () => {
+  const modules = (file: string) =>
+    [...read(join(REPO, "cli", "src", file)).matchAll(/^\s*(?:pub(?:\([^)]*\))?\s+)?mod\s+([a-z_][a-z0-9_]*)\s*;/gm)]
+      .map((m) => m[1] ?? "")
+      .filter((m) => m !== "tests")
+      .sort()
+  const doc = read(join(REPO, "cli", "ARCHITECTURE.md"))
+  const map = /^## Code map\n([\s\S]*?)(?=^## |(?![\s\S]))/m.exec(doc)?.[1] ?? ""
+  const headings = (level: string) =>
+    [...map.matchAll(new RegExp(`^${level} \`([^\`]+)\`\\s*$`, "gm"))].map((m) => m[1] ?? "")
+  expect(headings("###").sort()).toEqual(modules("lib.rs"))
+  expect(headings("####").sort()).toEqual(modules("dashboard.rs").map((m) => `dashboard::${m}`))
+})
+
 test("the scaffolds get the change folder from theway path, the change prompts their context from theway context", () => {
   const missing = [
     ...["scaffold.md", "scaffold-light.md"].filter(

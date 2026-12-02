@@ -940,4 +940,5 @@ pub fn apply_workflow_edit(text: &str, edit: &WorkflowEdit, prompts: &[PromptHea
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "tests build fixtures on disk")]
 mod tests;

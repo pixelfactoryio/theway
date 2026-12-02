@@ -9,8 +9,7 @@ use crate::project::project_key;
 use crate::store::ChangeStore;
 use crate::store::files::file_store;
 
-/// `theway list [--project <key>]`: the active and archived changes of the project; `changes/` listed once by
-/// `active_ids` and each change folder once.
+/// `theway list [--project <key>]`: the active and archived changes of the project, each change folder listed once.
 pub fn cmd_list(env: &Env, over: Option<&str>) -> Result<(), CliError> {
     let key = project_key(env, over, &mut warning)?;
     let store = file_store(&env.home);

@@ -420,4 +420,5 @@ pub fn write_settings(ctx: &Ctx, settings: Settings) -> Answer {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "tests build fixtures on disk")]
 mod tests;

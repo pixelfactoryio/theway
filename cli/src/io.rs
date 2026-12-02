@@ -65,16 +65,21 @@ pub fn normalize(path: &Path) -> PathBuf {
     out
 }
 
-/// `path` made absolute against the current directory and normalized; normalized only when the current directory
-/// cannot be read.
-pub fn resolve_path(path: &Path) -> PathBuf {
+/// `path` made absolute against `cwd`, the current directory `Env` read, and normalized; normalized only when the
+/// current directory could not be read (`None`).
+pub fn resolve_path(path: &Path, cwd: Option<&Path>) -> PathBuf {
     if path.is_absolute() {
         return normalize(path);
     }
-    match std::env::current_dir() {
-        Ok(cwd) => normalize(&cwd.join(path)),
-        Err(_) => normalize(path),
+    match cwd {
+        Some(cwd) => normalize(&cwd.join(path)),
+        None => normalize(path),
     }
+}
+
+/// The error of a command that needs the user's home folder when none can be found.
+pub fn no_home() -> CliError {
+    CliError::Message("cannot find your home folder; set HOME".to_string())
 }
 
 /// The user's home folder from what the system gives (`HOME` on Unix, `USERPROFILE` on Windows, else its record):
@@ -83,38 +88,45 @@ pub fn resolve_path(path: &Path) -> PathBuf {
 pub fn home_from(home: Option<PathBuf>) -> Result<PathBuf, CliError> {
     match home {
         Some(h) if !h.as_os_str().is_empty() => Ok(h),
-        _ => Err(CliError::Message(
-            "cannot find your home folder; set HOME".to_string(),
-        )),
+        _ => Err(no_home()),
     }
 }
 
 /// The user's home folder (see `home_from`).
-pub fn home_dir() -> Result<PathBuf, CliError> {
+#[expect(
+    clippy::disallowed_methods,
+    reason = "one of Env::resolve's readers of the environment"
+)]
+fn home_dir() -> Result<PathBuf, CliError> {
     home_from(std::env::home_dir())
 }
 
-/// `~/.theway`, the data home when neither `THEWAY_HOME` nor the pointer names one.
-pub fn default_home() -> Result<PathBuf, CliError> {
-    Ok(home_dir()?.join(".theway"))
+/// `~/.theway` under the user's home `user`, the data home when neither `THEWAY_HOME` nor the pointer names one.
+fn default_home(user: Option<&Path>) -> Result<PathBuf, CliError> {
+    Ok(home_from(user.map(Path::to_path_buf))?.join(".theway"))
 }
 
-/// `${XDG_CONFIG_HOME:-~/.config}/theway/home`: the data home recorded at install for a custom `THEWAY_HOME`.
-pub fn pointer_path() -> Result<PathBuf, CliError> {
+/// `${XDG_CONFIG_HOME:-~/.config}/theway/home`, with `user` as `~`: the data home recorded at install for a custom
+/// `THEWAY_HOME`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "one of Env::resolve's readers of the environment"
+)]
+fn pointer_path(user: Option<&Path>) -> Result<PathBuf, CliError> {
     let xdg = std::env::var_os("XDG_CONFIG_HOME").unwrap_or_default();
     let base = if xdg.is_empty() {
-        home_dir()?.join(".config")
+        home_from(user.map(Path::to_path_buf))?.join(".config")
     } else {
         PathBuf::from(xdg)
     };
     Ok(normalize(&base.join("theway").join("home")))
 }
 
-/// The trimmed contents of the pointer file, `""` when it is absent, unreadable or empty.
-pub fn read_pointer() -> Result<String, CliError> {
-    Ok(read_text(&pointer_path()?)
-        .map(|t| t.trim().to_string())
-        .unwrap_or_default())
+/// The trimmed contents of the pointer file at `path`, `None` when it is absent, unreadable or empty.
+fn read_pointer(path: &Path) -> Option<String> {
+    let text = read_text(path).ok()?;
+    let trimmed = text.trim();
+    (!trimmed.is_empty()).then(|| trimmed.to_string())
 }
 
 /// Where the data home came from: `THEWAY_HOME`, the pointer file, or the default `~/.theway`.
@@ -135,36 +147,70 @@ impl HomeSource {
     }
 }
 
-/// The data home and its source: a non-empty `THEWAY_HOME`, else a non-empty pointer, else `~/.theway`.
-fn theway_home() -> Result<(PathBuf, HomeSource), CliError> {
+/// The data home and its source: a non-empty `THEWAY_HOME`, else the pointer's contents `pointer`, else `~/.theway`
+/// under the user's home `user`; relative paths resolved against `cwd`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "one of Env::resolve's readers of the environment"
+)]
+fn theway_home(
+    cwd: Option<&Path>,
+    user: Option<&Path>,
+    pointer: Option<&str>,
+) -> Result<(PathBuf, HomeSource), CliError> {
     let env = std::env::var_os("THEWAY_HOME").unwrap_or_default();
     if !env.is_empty() {
-        return Ok((resolve_path(Path::new(&env)), HomeSource::Env));
+        return Ok((resolve_path(Path::new(&env), cwd), HomeSource::Env));
     }
-    let pointer = read_pointer()?;
-    if !pointer.is_empty() {
-        return Ok((resolve_path(Path::new(&pointer)), HomeSource::Pointer));
+    if let Some(named) = pointer {
+        return Ok((resolve_path(Path::new(named), cwd), HomeSource::Pointer));
     }
-    Ok((default_home()?, HomeSource::Default))
+    Ok((default_home(user)?, HomeSource::Default))
 }
 
-/// What the commands that read the data home or the current directory run in, resolved once.
+/// What the commands run in, resolved once: the only reader of the process environment, the current directory and
+/// the user's home folder besides install's `InstallEnv::resolve`.
 #[derive(Debug)]
 pub struct Env {
     /// The data home.
     pub home: PathBuf,
     /// Where `home` came from.
     pub source: HomeSource,
+    /// The user's home folder as the system gives it, `None` when it cannot be found.
+    pub user_home: Option<PathBuf>,
+    /// The home pointer file, `None` when neither `XDG_CONFIG_HOME` nor the user's home is known.
+    pub pointer: Option<PathBuf>,
+    /// The pointer's trimmed contents, `None` when it is absent, unreadable or empty.
+    pub pointer_text: Option<String>,
     cwd: io::Result<PathBuf>,
 }
 
 impl Env {
-    /// The data home and the current directory; the error when the data home cannot be found. A current directory
-    /// that cannot be read is an error only for the commands that read it (`cwd`).
+    /// The data home, the current directory, the user's home folder and the pointer; the error when the data home
+    /// cannot be found. A current directory that cannot be read is an error only for the commands that read it
+    /// (`cwd`); a user home or pointer that cannot be found or read is `None`.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "Env::resolve is where the commands read the environment"
+    )]
     pub fn resolve() -> Result<Env, CliError> {
         let cwd = std::env::current_dir();
-        let (home, source) = theway_home()?;
-        Ok(Env { home, source, cwd })
+        let user_home = home_dir().ok();
+        let pointer = pointer_path(user_home.as_deref()).ok();
+        let pointer_text = pointer.as_deref().and_then(read_pointer);
+        let (home, source) = theway_home(
+            cwd.as_deref().ok(),
+            user_home.as_deref(),
+            pointer_text.as_deref(),
+        )?;
+        Ok(Env {
+            home,
+            source,
+            user_home,
+            pointer,
+            pointer_text,
+            cwd,
+        })
     }
 
     /// The current directory, or the error that says it cannot be read.
@@ -175,6 +221,11 @@ impl Env {
                 "cannot read the current directory: {e}"
             ))),
         }
+    }
+
+    /// The current directory, `None` when it cannot be read: what `resolve_path` resolves against.
+    pub fn cwd_if_read(&self) -> Option<&Path> {
+        self.cwd.as_deref().ok()
     }
 }
 
@@ -257,6 +308,10 @@ pub fn temp_path(target: &Path) -> PathBuf {
 /// Writes `data` to `target` through a temp file in the same folder, so an interrupted write never leaves a truncated
 /// target. With `mode`, the target gets that mode (on Unix). The data is flushed before the rename and the folder after
 /// it, so the new content is on disk when it returns.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "io.rs's write helpers are where the crate writes the filesystem"
+)]
 pub fn write_atomic(target: &Path, data: &[u8], mode: Option<u32>) -> Result<(), PathError> {
     let tmp = temp_path(target);
     let written = write_then_rename(&tmp, target, data, mode);
@@ -268,6 +323,10 @@ pub fn write_atomic(target: &Path, data: &[u8], mode: Option<u32>) -> Result<(),
     Ok(())
 }
 
+#[expect(
+    clippy::disallowed_methods,
+    reason = "io.rs's write helpers are where the crate writes the filesystem"
+)]
 fn write_then_rename(
     tmp: &Path,
     target: &Path,
@@ -280,6 +339,10 @@ fn write_then_rename(
 
 /// Writes `data` to the temp file `tmp` and flushes it to disk; with `mode`, the file gets that mode (on Unix). The
 /// caller renames it into place, and removes it when anything fails.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "io.rs's write helpers are where the crate writes the filesystem"
+)]
 pub fn write_temp(tmp: &Path, data: &[u8], mode: Option<u32>) -> Result<(), PathError> {
     let mut options = fs::OpenOptions::new();
     options.write(true).create(true).truncate(true);
@@ -310,32 +373,56 @@ pub fn sync_dir(dir: &Path) {
 }
 
 /// Creates the folder `dir` and every missing folder above it; one that exists is not an error.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "io.rs's write helpers are where the crate writes the filesystem"
+)]
 pub fn create_dir_all(dir: &Path) -> Result<(), PathError> {
     fs::create_dir_all(dir).map_err(|e| PathError::new(dir, e))
 }
 
 /// Writes `data` to `path` in place, creating or truncating it.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "io.rs's write helpers are where the crate writes the filesystem"
+)]
 pub fn write_bytes(path: &Path, data: &[u8]) -> Result<(), PathError> {
     fs::write(path, data).map_err(|e| PathError::new(path, e))
 }
 
 /// Renames `from` to `to`; the error names `from`.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "io.rs's write helpers are where the crate writes the filesystem"
+)]
 pub fn rename(from: &Path, to: &Path) -> Result<(), PathError> {
     fs::rename(from, to).map_err(|e| PathError::new(from, e))
 }
 
 /// Removes the file at `path`; nothing there is an error.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "io.rs's write helpers are where the crate writes the filesystem"
+)]
 pub fn remove_file(path: &Path) -> Result<(), PathError> {
     fs::remove_file(path).map_err(|e| PathError::new(path, e))
 }
 
 /// Removes the folder `dir` with its contents.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "io.rs's write helpers are where the crate writes the filesystem"
+)]
 pub fn remove_dir_all(dir: &Path) -> Result<(), PathError> {
     fs::remove_dir_all(dir).map_err(|e| PathError::new(dir, e))
 }
 
 /// Opens the file at `path` for writing and closes it, writing nothing: the error of a file that cannot be written,
 /// such as a read-only one.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "io.rs's write helpers are where the crate writes the filesystem"
+)]
 pub fn probe_write(path: &Path) -> Result<(), PathError> {
     fs::OpenOptions::new()
         .write(true)
@@ -345,6 +432,10 @@ pub fn probe_write(path: &Path) -> Result<(), PathError> {
 }
 
 /// Removes the file at `path`; nothing there is not an error, a folder is.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "io.rs's write helpers are where the crate writes the filesystem"
+)]
 pub fn remove_file_force(path: &Path) -> Result<(), PathError> {
     match fs::remove_file(path) {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(PathError::new(path, e)),
@@ -354,6 +445,10 @@ pub fn remove_file_force(path: &Path) -> Result<(), PathError> {
 
 /// Removes `dir` when it is an empty folder, never following a symlink; true when it is gone. False when it is a
 /// file, a symlink, not empty or unreadable.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "io.rs's write helpers are where the crate writes the filesystem"
+)]
 pub fn remove_if_empty(dir: &Path) -> bool {
     let gone = |e: io::Error| e.kind() == io::ErrorKind::NotFound;
     match fs::symlink_metadata(dir) {
@@ -376,4 +471,5 @@ pub fn remove_if_empty(dir: &Path) -> bool {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "tests build fixtures on disk")]
 mod tests;

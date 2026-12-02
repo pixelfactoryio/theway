@@ -652,18 +652,19 @@ async fn api_save_settings(State(s): S, Extension(body): Extension<Collected>) -
     }
 }
 
-/// What the app's routes and guards read, for the home `home`: `port` is the port the Host and Origin guards compare
-/// with, `start` the key of the project the command was started in, `token` the process's write token, `log` the
-/// sink of the error log.
+/// What the app's routes and guards read, for the home `home`: `user_home` is the user's home folder the paths are
+/// shown under as `~`, `port` the port the Host and Origin guards compare with, `start` the key of the project the
+/// command was started in, `token` the process's write token, `log` the sink of the error log.
 fn shared(
     home: PathBuf,
+    user_home: Option<PathBuf>,
     port: u16,
     start: Option<ProjectKey>,
     token: String,
     log: Log,
 ) -> Arc<Shared> {
     Arc::new(Shared {
-        ctx: Ctx::new(home),
+        ctx: Ctx::new(home, user_home),
         port,
         start,
         token,
@@ -741,8 +742,15 @@ fn layered(routes: Router, state: Arc<Shared>) -> Router {
 }
 
 /// The app for the home `home`, as `shared` describes its arguments.
-pub fn app(home: PathBuf, port: u16, start: Option<ProjectKey>, token: String, log: Log) -> Router {
-    let state = shared(home, port, start, token, log);
+pub fn app(
+    home: PathBuf,
+    user_home: Option<PathBuf>,
+    port: u16,
+    start: Option<ProjectKey>,
+    token: String,
+    log: Log,
+) -> Router {
+    let state = shared(home, user_home, port, start, token, log);
     layered(routes(state.clone()), state)
 }
 
@@ -750,15 +758,17 @@ pub fn app(home: PathBuf, port: u16, start: Option<ProjectKey>, token: String, l
 #[cfg(test)]
 fn app_with(
     home: PathBuf,
+    user_home: Option<PathBuf>,
     port: u16,
     start: Option<ProjectKey>,
     token: String,
     log: Log,
     extra: Router,
 ) -> Router {
-    let state = shared(home, port, start, token, log);
+    let state = shared(home, user_home, port, start, token, log);
     layered(routes(state.clone()).merge(extra), state)
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "tests build fixtures on disk")]
 mod tests;

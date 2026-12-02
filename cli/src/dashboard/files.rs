@@ -222,7 +222,7 @@ pub fn list_workflows(ctx: &Ctx) -> Json {
             },
         )
         .collect();
-    json!({ "folder": tilde(&ctx.home.join("workflows")), "workflows": workflows })
+    json!({ "folder": tilde(ctx, &ctx.home.join("workflows")), "workflows": workflows })
 }
 
 /// One use of a prompt by a workflow file, as written.
@@ -502,7 +502,7 @@ pub fn list_prompts(ctx: &Ctx) -> Json {
             })
         })
         .collect();
-    json!({ "folder": tilde(&ctx.home.join("prompts")), "prompts": prompts })
+    json!({ "folder": tilde(ctx, &ctx.home.join("prompts")), "prompts": prompts })
 }
 
 /// The line of a workflow's check line in its parsed text, the line's own prefix already removed.

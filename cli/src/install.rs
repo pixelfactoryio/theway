@@ -8,21 +8,20 @@
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs;
-use std::io::IsTerminal;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
 use serde_json::{Map, Value as Json};
 
-use crate::assets::Plugin;
+use crate::assets::plugin_files;
 use crate::config::opt_in_keys;
 use crate::error::CliError;
 use crate::init::init;
 use crate::io::{
-    Env, HomeSource, PathError, create_dir_all, home_dir, is_dir, is_file, normalize, pointer_path,
-    read_text, remove_dir_all, remove_file, remove_file_force, remove_if_empty, rename,
-    resolve_path, shown, sync_dir, temp_path, write_atomic, write_bytes, write_temp,
+    Env, HomeSource, PathError, create_dir_all, home_from, is_dir, is_file, no_home, normalize,
+    remove_dir_all, remove_file, remove_file_force, remove_if_empty, rename, resolve_path, shown,
+    sync_dir, temp_path, write_atomic, write_bytes, write_temp,
 };
-use crate::output::{info, print, warning};
+use crate::output::{info, interactive, print, warning};
 
 /// The plugin folders install copies into `<claude home>/skills/theway`; `home/` goes to the data home through init.
 const PLUGIN_DIRS: [&str; 3] = [".claude-plugin", "commands", "workflows"];
@@ -130,8 +129,9 @@ struct UserHome {
 }
 
 impl UserHome {
-    fn find() -> Result<UserHome, CliError> {
-        let dir = resolve_path(&home_dir()?);
+    /// The user's home `Env` found, resolved; the error when it found none.
+    fn find(env: &Env) -> Result<UserHome, CliError> {
+        let dir = resolve_path(&home_from(env.user_home.clone())?, env.cwd_if_read());
         let default_home = dir.join(".theway");
         Ok(UserHome { dir, default_home })
     }
@@ -159,22 +159,26 @@ struct InstallEnv {
     running: Option<PathBuf>,
     /// Whether stdin, stdout and stderr are all terminals: only then does install ask.
     interactive: bool,
+    /// The current directory relative paths are resolved against, `None` when it cannot be read.
+    cwd: Option<PathBuf>,
 }
 
 impl InstallEnv {
+    /// `env` and the variables only install reads; with `Env::resolve`, the only reader of the process environment.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "InstallEnv::resolve is where install reads the environment"
+    )]
     fn resolve(env: &Env) -> Result<InstallEnv, CliError> {
-        let user = UserHome::find()?;
-        let pointer = pointer_path()?;
-        let named = read_text(&pointer)
-            .map(|t| t.trim().to_string())
-            .unwrap_or_default();
-        let recorded = if named.is_empty() {
-            user.default_home.clone()
-        } else {
-            resolve_path(Path::new(&named))
+        let cwd = env.cwd_if_read().map(Path::to_path_buf);
+        let user = UserHome::find(env)?;
+        let pointer = env.pointer.clone().ok_or_else(no_home)?;
+        let recorded = match &env.pointer_text {
+            None => user.default_home.clone(),
+            Some(named) => resolve_path(Path::new(named), cwd.as_deref()),
         };
         let exe = std::env::current_exe().ok();
-        let running = exe.as_deref().map(identity);
+        let running = exe.as_deref().map(|e| identity(e, cwd.as_deref()));
         Ok(InstallEnv {
             // THEWAY_HOME and the pointer come resolved; ~/.theway is resolved here, under the resolved user home.
             home: if env.source == HomeSource::Default {
@@ -185,13 +189,18 @@ impl InstallEnv {
             source: env.source,
             recorded,
             claude: claude_home(std::env::var_os("CLAUDE_CONFIG_DIR"), &user),
-            install_dir: install_dir(std::env::var_os("THEWAY_INSTALL_DIR"), &user),
+            install_dir: install_dir(
+                std::env::var_os("THEWAY_INSTALL_DIR"),
+                &user,
+                cwd.as_deref(),
+            ),
             pointer,
             path_dirs: path_dirs(std::env::var_os("PATH")),
             exe,
             running,
             interactive: interactive(),
             user,
+            cwd,
         })
     }
 }
@@ -208,13 +217,13 @@ fn claude_home(var: Option<OsString>, user: &UserHome) -> PathBuf {
     }
 }
 
-/// `${THEWAY_INSTALL_DIR:-~/.local/bin}`.
-fn install_dir(var: Option<OsString>, user: &UserHome) -> PathBuf {
+/// `${THEWAY_INSTALL_DIR:-~/.local/bin}`, resolved against `cwd`.
+fn install_dir(var: Option<OsString>, user: &UserHome, cwd: Option<&Path>) -> PathBuf {
     let dir = var.unwrap_or_default();
     if dir.is_empty() {
         user.dir.join(".local").join("bin")
     } else {
-        resolve_path(Path::new(&dir))
+        resolve_path(Path::new(&dir), cwd)
     }
 }
 
@@ -223,13 +232,6 @@ fn path_dirs(path: Option<OsString>) -> Vec<PathBuf> {
     std::env::split_paths(&path.unwrap_or_default())
         .filter(|d| !d.as_os_str().is_empty())
         .collect()
-}
-
-/// True when stdin, stdout and stderr are all terminals. The prompts draw on stderr.
-fn interactive() -> bool {
-    std::io::stdin().is_terminal()
-        && std::io::stdout().is_terminal()
-        && std::io::stderr().is_terminal()
 }
 
 /// `~/.theway` when `home` is the default home, else its absolute path.
@@ -400,8 +402,9 @@ fn write_check(paths: &[PathBuf]) -> Option<(PathBuf, String)> {
     None
 }
 
-/// Where writing `path` lands: the end of its symlink chain (even a missing file), or why it cannot be written.
-fn settings_target(path: &Path) -> Result<PathBuf, String> {
+/// Where writing `path` lands: the end of its symlink chain (even a missing file), resolved against `cwd`, or why it
+/// cannot be written.
+fn settings_target(path: &Path, cwd: Option<&Path>) -> Result<PathBuf, String> {
     let mut target = path.to_path_buf();
     let mut seen = HashSet::new();
     // A missing file ends the chain.
@@ -416,7 +419,7 @@ fn settings_target(path: &Path) -> Result<PathBuf, String> {
         let Ok(link) = fs::read_link(&target) else {
             break;
         };
-        target = resolve_path(&dirname(&target).join(link));
+        target = resolve_path(&dirname(&target).join(link), cwd);
     }
     // write_settings creates the missing folders, so the nearest existing one must be writable.
     let dir = nearest_existing(&dirname(&target));
@@ -434,9 +437,9 @@ fn cannot_write(path: &Path, reason: &str) -> String {
 }
 
 /// Where writing the settings file at `path` lands and what it holds (`{}` when absent), or the refusal.
-fn settings_of(path: &Path) -> Result<(PathBuf, Settings), InstallError> {
+fn settings_of(path: &Path, cwd: Option<&Path>) -> Result<(PathBuf, Settings), InstallError> {
     let target =
-        settings_target(path).map_err(|e| InstallError::Refused(cannot_write(path, &e)))?;
+        settings_target(path, cwd).map_err(|e| InstallError::Refused(cannot_write(path, &e)))?;
     match read_settings(&target) {
         SettingsRead::Settings(s) => Ok((target, s)),
         read => Err(InstallError::Refused(refuse_settings(path, &read))),
@@ -492,21 +495,12 @@ fn old_plugin(home: &Path) -> PathBuf {
 
 /// Writes the embedded files under `PLUGIN_DIRS` into `dir`, at their paths relative to `plugin/`.
 fn write_plugin_files(dir: &Path) -> Result<(), PathError> {
-    for path in Plugin::iter() {
-        let Some(top) = path.split('/').next() else {
-            continue;
-        };
-        if !PLUGIN_DIRS.contains(&top) {
-            continue;
-        }
-        let Some(file) = Plugin::get(&path) else {
-            continue;
-        };
+    for (path, data) in plugin_files(&PLUGIN_DIRS) {
         let target = path
             .split('/')
             .fold(dir.to_path_buf(), |p, part| p.join(part));
         create_dir_all(&dirname(&target))?;
-        write_bytes(&target, &file.data)?;
+        write_bytes(&target, &data)?;
     }
     Ok(())
 }
@@ -671,12 +665,12 @@ thread_local! {
     static IDENTITY_CALLS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// What a path is compared by: its physical path, else its resolved path; on Windows lowercased, since paths there
-/// are case-insensitive.
-fn identity(path: &Path) -> PathBuf {
+/// What a path is compared by: its physical path, else its path resolved against `cwd`; on Windows lowercased, since
+/// paths there are case-insensitive.
+fn identity(path: &Path, cwd: Option<&Path>) -> PathBuf {
     #[cfg(test)]
     IDENTITY_CALLS.with(|calls| calls.set(calls.get() + 1));
-    let found = dunce::canonicalize(path).unwrap_or_else(|_| resolve_path(path));
+    let found = dunce::canonicalize(path).unwrap_or_else(|_| resolve_path(path, cwd));
     if WINDOWS {
         PathBuf::from(shown(&found).to_lowercase())
     } else {
@@ -684,15 +678,25 @@ fn identity(path: &Path) -> PathBuf {
     }
 }
 
-/// The identities of the paths one run compares, each computed once.
-#[derive(Default)]
-struct Identities(HashMap<PathBuf, PathBuf>);
+/// The identities of the paths one run compares, each computed once, against the current directory `cwd`.
+struct Identities<'a> {
+    cwd: Option<&'a Path>,
+    known: HashMap<PathBuf, PathBuf>,
+}
 
-impl Identities {
+impl<'a> Identities<'a> {
+    fn new(cwd: Option<&'a Path>) -> Self {
+        Self {
+            cwd,
+            known: HashMap::new(),
+        }
+    }
+
     fn of(&mut self, path: &Path) -> PathBuf {
-        self.0
+        let cwd = self.cwd;
+        self.known
             .entry(path.to_path_buf())
-            .or_insert_with(|| identity(path))
+            .or_insert_with(|| identity(path, cwd))
             .clone()
     }
 }
@@ -704,15 +708,20 @@ fn on_drive(path: &str) -> bool {
 }
 
 /// Why install must not write rules for `home` (resolved): the rules would cover far more than theway's files.
-fn unsafe_home_reason(home: &Path, custom: bool, user: &UserHome) -> Result<(), &'static str> {
+fn unsafe_home_reason(
+    home: &Path,
+    custom: bool,
+    user: &UserHome,
+    cwd: Option<&Path>,
+) -> Result<(), &'static str> {
     let text = shown(home);
     // Checked before any canonicalize, so a network host is never contacted: Claude Code's rules name only drive
     // paths.
     if WINDOWS && !on_drive(&text) {
         return Err("it is not on a drive letter");
     }
-    let real = identity(home);
-    let user = identity(&user.dir);
+    let real = identity(home, cwd);
+    let user = identity(&user.dir, cwd);
     let below = format!("{}{MAIN_SEPARATOR}", shown(&real));
     if real == user || shown(&user).starts_with(&below) || real.parent().is_none() {
         return Err("it is your home folder or one of its parents");
@@ -752,7 +761,7 @@ fn copy_in(dir: &Path) -> Option<PathBuf> {
 
 /// Every theway copy on `PATH` with its identity, in `PATH` order, each physical file once; on Windows outside npm's
 /// `node_modules\.bin` folders.
-fn copies_on_path(dirs: &[PathBuf], ids: &mut Identities) -> Vec<(PathBuf, PathBuf)> {
+fn copies_on_path(dirs: &[PathBuf], ids: &mut Identities<'_>) -> Vec<(PathBuf, PathBuf)> {
     let mut seen = HashSet::new();
     let mut copies = Vec::new();
     for dir in dirs {
@@ -772,12 +781,13 @@ fn copies_on_path(dirs: &[PathBuf], ids: &mut Identities) -> Vec<(PathBuf, PathB
 
 /// How to put `dir` on `PATH` when it is missing, and the warning when another theway comes first.
 fn check_path(ienv: &InstallEnv, dir: &Path, installed: &Path) -> (Option<String>, Option<String>) {
-    let mut ids = Identities::default();
+    let cwd = ienv.cwd.as_deref();
+    let mut ids = Identities::new(cwd);
     let on_path = if WINDOWS {
         let want = ids.of(dir);
         ienv.path_dirs.iter().any(|d| ids.of(d) == want)
     } else {
-        ienv.path_dirs.iter().any(|d| resolve_path(d) == dir)
+        ienv.path_dirs.iter().any(|d| resolve_path(d, cwd) == dir)
     };
     let at = shown(dir);
     let hint = (!on_path).then(|| {
@@ -805,8 +815,8 @@ fn check_path(ienv: &InstallEnv, dir: &Path, installed: &Path) -> (Option<String
 }
 
 /// `value` as an absolute path: `~` and `~/<rest>` (and `~\<rest>` on Windows) under the user's home, an absolute
-/// path resolved; anything else is an error.
-pub fn expand_home(value: &str, user: &Path) -> Result<PathBuf, String> {
+/// path resolved against `cwd`; anything else is an error.
+pub fn expand_home(value: &str, user: &Path, cwd: Option<&Path>) -> Result<PathBuf, String> {
     let v = value.trim();
     if v.is_empty() {
         return Err("must not be empty".to_string());
@@ -818,10 +828,10 @@ pub fn expand_home(value: &str, user: &Path) -> Result<PathBuf, String> {
         .strip_prefix("~/")
         .or_else(|| v.strip_prefix("~\\").filter(|_| WINDOWS))
     {
-        return Ok(resolve_path(&user.join(rest)));
+        return Ok(resolve_path(&user.join(rest), cwd));
     }
     if Path::new(v).has_root() {
-        return Ok(resolve_path(Path::new(v)));
+        return Ok(resolve_path(Path::new(v), cwd));
     }
     Err("must be an absolute path or start with ~/".to_string())
 }
@@ -855,21 +865,22 @@ fn parse_standards(value: &str) -> Result<Vec<String>, String> {
 }
 
 /// Asks where to keep the data home; `None` when the user cancels. An empty answer is the default `~/.theway`.
-fn ask_home(user: &UserHome) -> Option<PathBuf> {
+fn ask_home(user: &UserHome, cwd: Option<&Path>) -> Option<PathBuf> {
     let check = user.clone();
+    let check_cwd = cwd.map(Path::to_path_buf);
     let answer: String = cliclack::input("Where should theway keep its data?")
         .placeholder("~/.theway")
         .default_input("~/.theway")
         .validate(move |value: &String| -> Result<(), String> {
-            let home = expand_home(value, &check.dir)?;
+            let home = expand_home(value, &check.dir, check_cwd.as_deref())?;
             let custom = home != check.default_home;
-            unsafe_home_reason(&home, custom, &check)
+            unsafe_home_reason(&home, custom, &check, check_cwd.as_deref())
                 .map_err(|reason| format!("refusing {}: {reason}", shown(&home)))
         })
         .interact()
         .ok()?;
     // validate accepted it, so it expands.
-    expand_home(&answer, &user.dir).ok()
+    expand_home(&answer, &user.dir, cwd).ok()
 }
 
 /// Asks which opt-in standards to enable; `None` when the user cancels.
@@ -993,7 +1004,7 @@ fn chosen_home(ienv: &InstallEnv, req: &Request) -> Result<PathBuf, InstallError
         // recorded home.
         return Ok(req.asked_home.clone().unwrap_or_else(|| ienv.home.clone()));
     };
-    let expanded = expand_home(value, &ienv.user.dir).map_err(|e| {
+    let expanded = expand_home(value, &ienv.user.dir, ienv.cwd.as_deref()).map_err(|e| {
         InstallError::Refused(format!(
             "invalid --home '{value}': {e}; nothing was changed"
         ))
@@ -1045,14 +1056,15 @@ fn plan(ienv: &InstallEnv, req: &Request) -> Result<Plan, InstallError> {
     };
     let home = chosen_home(ienv, req)?;
     let custom = home != ienv.user.default_home;
-    if let Err(reason) = unsafe_home_reason(&home, custom, &ienv.user) {
+    if let Err(reason) = unsafe_home_reason(&home, custom, &ienv.user, ienv.cwd.as_deref()) {
         return Err(InstallError::Refused(format!(
             "refusing data home {}: {reason}; set THEWAY_HOME or --home to a dedicated folder",
             shown(&home)
         )));
     }
 
-    let (settings_target, settings) = settings_of(&ienv.claude.join("settings.json"))?;
+    let (settings_target, settings) =
+        settings_of(&ienv.claude.join("settings.json"), ienv.cwd.as_deref())?;
 
     let dir = ienv.install_dir.clone();
     let dest = dir.join(BINARY_NAME);
@@ -1079,7 +1091,10 @@ fn plan(ienv: &InstallEnv, req: &Request) -> Result<Plan, InstallError> {
     }
 
     // The running binary is already in place: writing it over itself would fail on Windows.
-    let write_binary = ienv.running.as_ref().is_none_or(|r| *r != identity(&dest));
+    let write_binary = ienv
+        .running
+        .as_ref()
+        .is_none_or(|r| *r != identity(&dest, ienv.cwd.as_deref()));
     let node_era = installed_files(&dir, WINDOWS)
         .into_iter()
         .skip(1)
@@ -1192,7 +1207,8 @@ pub fn cmd_install(env: &Env, home: Option<&str>, standards: Option<&str>) -> Re
         asked_home: None,
     };
     if asks_home(&ienv, &req) {
-        req.asked_home = Some(ask_home(&ienv.user).ok_or(InstallError::Cancelled)?);
+        req.asked_home =
+            Some(ask_home(&ienv.user, ienv.cwd.as_deref()).ok_or(InstallError::Cancelled)?);
     }
     let mut plan = plan(&ienv, &req)?;
     if plan.ask_standards {
@@ -1250,7 +1266,7 @@ fn uninstall_plan(ienv: &InstallEnv) -> Result<UninstallPlan, InstallError> {
     let mut settings_file = settings_path.clone();
     let mut settings: Option<Settings> = None;
     if occupied(&settings_path) {
-        let (target, read) = settings_of(&settings_path)?;
+        let (target, read) = settings_of(&settings_path, ienv.cwd.as_deref())?;
         settings_file = target;
         if settings_path.exists() {
             settings = Some(read);
@@ -1287,7 +1303,10 @@ fn uninstall_plan(ienv: &InstallEnv) -> Result<UninstallPlan, InstallError> {
     let exe = dir.join(BINARY_NAME);
     let moved_aside = (WINDOWS
         && files.first().is_some_and(|f| f.path == exe)
-        && ienv.running.as_ref().is_some_and(|r| *r == identity(&exe)))
+        && ienv
+            .running
+            .as_ref()
+            .is_some_and(|r| *r == identity(&exe, ienv.cwd.as_deref())))
     .then(|| aside_path(&exe));
     let had_pointer = occupied(&ienv.pointer);
     let mut targets: Vec<PathBuf> = vec![];
@@ -1381,4 +1400,5 @@ pub fn cmd_uninstall(env: &Env) -> Result<(), CliError> {
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "tests build fixtures on disk")]
 mod tests;

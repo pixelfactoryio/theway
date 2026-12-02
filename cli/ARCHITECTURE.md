@@ -1,0 +1,320 @@
+# Architecture
+
+This document describes the `theway` binary: how its crate is laid out and the rules every module keeps. Read it before changing the crate. Each module's invariants say what it must never do; the lints at the end enforce the ones a compiler can check.
+
+## Bird's-eye view
+
+`theway` is one binary built from one crate. It has two faces:
+
+- **The commands.** Each `theway <command>` reads the data home (the `THEWAY_HOME`, the pointer or `~/.theway`), the project of the current directory and its changes, prints its result on stdout and its warnings and errors on stderr, and exits. Most commands only read; `archive`, `task done`, `install`, `uninstall` and the first run in a project (its key claim) write.
+- **The dashboard.** `theway dashboard` serves a local HTTP app on `127.0.0.1`: a single page built into the binary, a read API over the home, and the write routes of workflow, prompt and change files.
+
+The plugin files that install copies into Claude Code and the data home are embedded in the binary, so one file is the whole install.
+
+## Entry points
+
+- `main.rs` calls `cli::run`, the crate's only export. `run` parses the command line with clap, resolves the environment once (`io::Env::resolve`) for the commands that need it, runs the command, and turns its `CliError` into stderr lines and the exit code.
+- Each command is a `cmd_<name>` function in its own module (`list::cmd_list`, `archive::cmd_archive`, `install::cmd_install`, …). It prints its results, warnings and errors through `output`. Three other places print, also through `output`: `cli::run` (the version, an unknown command's lines and a command's error), `dashboard::run` (its warnings and the dashboard's URL) and `dashboard::write::read_settings` (a warning when `dashboard.json` is not valid settings).
+- `dashboard::run` starts the server. Its routes are declared in one place, `dashboard::server::routes`: the page and its assets, `/api/projects/…` for projects and changes, `/api/workflows` and `/api/prompts` with each file's routes, `/api/check`, `/api/workflows/edit`, `/api/new-file-text`, `/api/changes/check` and `/api/dashboard`.
+
+## Code map
+
+### `cli`
+
+The command line: every command and its arguments as clap types, and `run`, which parses, resolves `Env`, runs the command and prints its error.
+
+**Architecture Invariant:** the only module that uses clap and the only one that maps an error to an exit code. It never prints except through `output`, apart from clap's own help and error text (`e.print()`).
+
+### `error`
+
+`CliError`, the one error a command returns, and the lines it prints as. `PathError` and `StoreError` convert into it.
+
+**Architecture Invariant:** a command's error is printed once, by `cli::run` through `output::error`.
+
+### `output`
+
+The only writer to stdout and stderr: `print`, `warning`, `info`, `detail`, `error`, and `interactive`, the terminal probe of stdin, stdout and stderr.
+
+**Architecture Invariant:** no other module calls `std::io::stdout`, `std::io::stderr` or a print macro. A closed stream is ignored.
+
+### `io`
+
+The data home and the environment a command runs in (`Env`), path helpers (`normalize`, `resolve_path`), the read helpers, and the write helpers every other module writes through (`write_atomic`, `write_bytes`, `create_dir_all`, `rename`, `remove_file`, …).
+
+**Architecture Invariant:** the only module that writes the filesystem. `Env::resolve` is the only reader of the process environment, the current directory and the user's home folder for the commands; its readers (`home_dir`, `pointer_path`, `read_pointer`, `theway_home`) are private.
+
+### `ids`
+
+Every ID grammar and the identifiers parsed once at a boundary: `ChangeId`, `ProjectKey`, `WorkflowName`, `PromptName`, `StepFileName` with its `Kind`, and the CLI parse helpers.
+
+**Architecture Invariant:** the grammar functions are private, so an identifier is built only by parsing; past the boundary, functions take the newtypes, not strings.
+
+### `project`
+
+The project of the current directory: its root (through `git rev-parse`), its key, its folder under the home, and the claim of that key.
+
+**Architecture Invariant:** the key claim is the one write of project resolution.
+
+### `store`
+
+The port in front of the change data: the `ChangeStore` trait, and in `store::files` the implementation over the folders of a home. Callers address a project by key, a change by `ChangeRef` and a file by name.
+
+**Architecture Invariant:** the only module that knows the change folder layout (`changes/<id>`, `changes/archive/<ref>`); every other module gets a change folder from `dir_of`.
+
+### `assets`
+
+The plugin files embedded in the binary, read through `shipped`, `shipped_names` and `plugin_files`, and the manifest of the files an install wrote.
+
+**Architecture Invariant:** the only module that names the embedded plugin; the dashboard's own page bundle is embedded by `dashboard::server`.
+
+### `text`
+
+Text helpers: escaping, joining, a prompt's header and a path's segments.
+
+**Architecture Invariant:** reads no file, stream or environment.
+
+### `yaml_text`
+
+YAML text: one parse gives the spanned node tree, the value with aliases resolved and the error with its line; and the YAML text of a value.
+
+**Architecture Invariant:** the only saphyr parser in the crate; reads no file, stream or environment.
+
+### `yaml_splice`
+
+Moving and removing the items of a block list as lines of text, so comments and blank lines keep their place.
+
+**Architecture Invariant:** works on text only.
+
+### `change_names`
+
+A change's file name (`change.yaml`) and the series member pattern.
+
+**Architecture Invariant:** holds names only, no I/O.
+
+### `change_text`
+
+The text of a `change.yaml`: its check, the lines of its issues, a change's status, and the edits `theway task done` makes.
+
+**Architecture Invariant:** reads no file, stream or environment.
+
+### `change`
+
+A change's `change.yaml` read and validated through the store, `theway change`, and `theway task done`: `plan_ticks` decides the edit, then one compare-and-swap `write_in` writes it.
+
+**Architecture Invariant:** never writes a change file except through the store's compare-and-swap.
+
+### `archive`
+
+`theway archive`: `resolve` reads the change once, `plan` decides with the date passed in, `apply` moves the change through the store.
+
+**Architecture Invariant:** `plan` reads no clock and no disk; the move goes through `ChangeStore::archive`.
+
+### `list`
+
+`theway list`: the active and archived changes of the project, and the folders the store skipped.
+
+**Architecture Invariant:** reads only.
+
+### `next_id`
+
+`theway next-id`: the next free member IDs of a series.
+
+**Architecture Invariant:** reads only.
+
+### `validate_id`
+
+`theway validate-id`: checks a change or series ID.
+
+**Architecture Invariant:** reads nothing but its arguments.
+
+### `path`
+
+`theway path`: the data home, or a change folder from the store, with a warning when `THEWAY_HOME` and the pointer `Env` captured disagree.
+
+**Architecture Invariant:** reads only, and reads the pointer only from `Env`.
+
+### `context`
+
+`theway context`: the home, the project, its folder, the change folder from the store, the selected standards and the config, as one YAML document.
+
+**Architecture Invariant:** reads only.
+
+### `config`
+
+A project's config: each standard's switch from the defaults, the global and the project `config.yaml`; and `theway config`.
+
+**Architecture Invariant:** reads only.
+
+### `standards`
+
+The standards that apply to a phase, and `theway standards`.
+
+**Architecture Invariant:** reads only.
+
+### `authority`
+
+`theway authority`: the Authority rule agents quote.
+
+**Architecture Invariant:** reads only.
+
+### `step_files`
+
+Where the named workflow and prompt files are looked for, global and per project, and which names a folder holds.
+
+**Architecture Invariant:** reads only.
+
+### `language_schema`
+
+The `theway.workflow/v1beta1` vocabulary, the rules every reader of a workflow file shares, and the resolved-document types.
+
+**Architecture Invariant:** no I/O.
+
+### `language`
+
+The workflow language: a workflow file and the prompts it names, checked and resolved, with every error collected in file order.
+
+**Architecture Invariant:** reads files through `io` (or the overlay the dashboard passes) and never writes.
+
+### `workflow`
+
+`theway workflow`: one workflow, checked and resolved, as JSON.
+
+**Architecture Invariant:** reads only.
+
+### `init`
+
+The data home install writes: `resolve` reads the home once into a `Snapshot`, `plan` decides every write and progress line without I/O, `apply` performs them.
+
+**Architecture Invariant:** `plan` does no I/O; `apply` writes through `io` only.
+
+### `install`
+
+`theway install` and `theway uninstall`: the plugin in the Claude home, the data home through `init`, the permission rules of `settings.json`, the home pointer and the binary in the install dir. `InstallEnv::resolve` reads every outside input once, `plan` and `uninstall_plan` decide, `apply` and `uninstall_apply` write.
+
+**Architecture Invariant:** `InstallEnv::resolve` is the only other reader of the process environment; the plans never write, prompt or print; only `cmd_install` prompts, through `ask_home` and `ask_standards` (cliclack), and only `cmd_install` and `cmd_uninstall` print.
+
+### `dashboard`
+
+`theway dashboard`: the start project, the current-thread tokio runtime, and the server's start and graceful stop.
+
+**Architecture Invariant:** no module but `lib` and `cli` depends on it; it is the only module that uses tokio, and its runtime is current-thread.
+
+#### `dashboard::server`
+
+The axum app: the routes, the Content-Security-Policy with a style nonce, the Host and Origin guards, the write token, the body limit, the error log, and the embedded page bundle and fonts.
+
+**Architecture Invariant:** the only dashboard module that declares a route or a guard.
+
+#### `dashboard::context`
+
+`Ctx`, what every route takes: the data home, its store, the user's home folder taken at start, and the write lock; and `Answer`, a route's status and JSON body.
+
+**Architecture Invariant:** `listed_project` is where a route's project parameter is parsed and checked against the store's keys; no route uses a key it did not list.
+
+#### `dashboard::requests`
+
+What the routes read from a request: the JSON bodies, decoded with serde, and the path parameters of the file routes.
+
+**Architecture Invariant:** decodes and validates only: it reads no file and calls no store. A body that is not its route's shape is refused `400 invalid body`.
+
+#### `dashboard::projects`
+
+The projects of a home as the sidebar lists them.
+
+**Architecture Invariant:** reads only.
+
+#### `dashboard::changes`
+
+The changes of a project and one change's page, with paths under the user's home shown as `~`.
+
+**Architecture Invariant:** reads through the store only.
+
+#### `dashboard::files`
+
+The workflow and prompt files as the dashboard reads them, the check of a draft and a workflow's edit.
+
+**Architecture Invariant:** reads only; every name comes from a listed project and a parsed file name.
+
+#### `dashboard::write`
+
+The dashboard's writes: workflow and prompt files with their history versions, a file of an active change, and the sidebar's settings.
+
+**Architecture Invariant:** every path is built from listed or parsed names, never from the request; a workflow or prompt save or restore holds the home's write lock from its base check to its write.
+
+#### `dashboard::find_prompt`
+
+The prompts list as a workflow's view and edits read it, and finding a prompt in a workflow's context.
+
+**Architecture Invariant:** no I/O.
+
+#### `dashboard::new_file_text`
+
+The text a new empty workflow or prompt starts with.
+
+**Architecture Invariant:** no I/O.
+
+#### `dashboard::workflow`
+
+A workflow's text as its page reads and edits it: `draw` (the cards), `form` (the panels), `view` (the page) and `edit` (yaml-edit edits that keep every other byte).
+
+**Architecture Invariant:** no I/O; every edited text is parsed again, and one that does not parse gives the input text back.
+
+## Cross-cutting concerns
+
+### Errors
+
+A command returns `Result<(), CliError>`. Helpers return their results, warnings and errors, or pass warnings to a sink the caller gives them; apart from the printing places listed under Entry points, they never print, and no function exits. `cli::run` prints the error once, through `output::error`, and returns the exit code. No non-test code calls `process::exit`, `panic!`, `todo!`, `unimplemented!` or `.unwrap()`.
+
+### Output
+
+`output` is the only writer to stdout and stderr. Two exceptions are third-party code: clap prints its own help and parse errors (`e.print()` in `cli`), and cliclack draws install's prompts on stderr.
+
+### I/O and the environment
+
+Every filesystem write goes through an `io` helper. The process environment, the current directory, the user's home folder and the running binary are read in two places only: `Env::resolve` for every command, once per run, and `InstallEnv::resolve`, the second resolve layer, for the variables only install reads (`CLAUDE_CONFIG_DIR`, `THEWAY_INSTALL_DIR`, `PATH`, the running binary). Everything else takes what they captured: `resolve_path` takes the current directory, `path` the pointer, the dashboard the user's home.
+
+### Resolve, plan, apply
+
+An operation that writes is split into three steps: resolve reads every input once, plan decides every write and refusal without writing, apply performs the plan. It applies to install and uninstall, init, archive, task done, and the dashboard's workflow and prompt save and restore.
+
+### Identifiers
+
+Change IDs, project keys, workflow and prompt names are newtypes parsed at the boundary: the command line, a route parameter, a request body. Past the boundary a function takes the newtype, never a string.
+
+### YAML
+
+`yaml_text` is the only saphyr parser; yaml-edit edits text in place where comments and layout must survive. One operation parses a text once: the `PARSES` counter in `yaml_text` lets a test assert it.
+
+### The dashboard runtime
+
+The server runs on a current-thread tokio runtime; tokio has no multi-thread feature in the build. A workflow or prompt save holds the home's write lock (`Ctx::writes`) from its base check to its write, with no `.await` in between. There is no lock across processes: the lock orders the dashboard's own writes only.
+
+### Embedded assets
+
+The plugin is embedded with rust-embed and read through `assets`. The dashboard owns its own bundle: `dashboard::server` embeds the built page and its fonts, and `build.rs` fails the build when one is missing.
+
+### The foundation layer
+
+`error`, `ids`, `io`, `output`, `project` and `store` depend on each other in a cycle: `error` wraps `PathError` and `StoreError`, `store::files` uses `project`'s folders, `project` prints through `output`. They are one layer, below every command module and the dashboard.
+
+### Testing
+
+Unit tests sit in a sibling `tests.rs` per module (`foo.rs` with `foo/tests.rs`), declared as `#[cfg(test)] mod tests;`; `text` keeps its tests inline. The bun suites in `test/` run the built binary and are the black-box contract of every command.
+
+## Lints
+
+`Cargo.toml`'s `[lints.clippy]` denies these, and CI runs `cargo clippy --locked --all-targets -- -D warnings`:
+
+- `print_stdout`, `print_stderr`, `dbg_macro`: output goes through `output`.
+- `exit`, `panic`, `todo`, `unimplemented`, `unwrap_used`: errors are returned to `cli::run`.
+- `mod_module_files`: modules are self-named (`foo.rs` beside `foo/`), never `foo/mod.rs`.
+- `allow_attributes_without_reason`: every `#[allow]` says why.
+- `disallowed_methods`, configured in `clippy.toml`: the `std::fs` writes (the `io` helpers instead), the `std::env` readers (`Env` instead), `std::io::stdout` and `std::io::stderr` (`output` instead), and `std::process::exit`.
+
+The sanctioned sites carry `#[expect(clippy::disallowed_methods, reason = "…")]` on the narrowest item: `io`'s write helpers, `Env::resolve` and its private readers, `output`'s writers and terminal probe, and `InstallEnv::resolve`. Each test module declaration carries `#[allow(clippy::disallowed_methods, reason = "tests build fixtures on disk")]`; `clippy.toml` allows unwrap, panic and print in tests. No other `allow` or `expect` is in the crate.
+
+`expect_used` stays off: its only hits are the literal regexes compiled in `LazyLock` statics, whose `expect` can only fail on a typo that the first test run catches.
+
+`build.rs` is linted with the crate. Its `main` returns its error instead of panicking; its `println!` lines are Cargo's protocol, which clippy exempts in build scripts.
+
+A bun test in `test/lint.test.ts` keeps this document's code map in step with the modules declared in `lib.rs` and `dashboard.rs`.

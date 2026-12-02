@@ -8,7 +8,7 @@ use crate::change::check_read;
 use crate::change_names::{CHANGE_FILE, MEMBER};
 use crate::change_text::{ChangeTask, change_status, change_text_errors};
 use crate::ids::{ChangeId, ProjectKey};
-use crate::io::{home_dir, shown};
+use crate::io::shown;
 use crate::store::{ArchiveEntry, ChangeRef, ChangeStore};
 
 use super::context::Ctx;
@@ -146,10 +146,10 @@ pub fn tilde_path(path: &str, home: &str) -> String {
     }
 }
 
-/// `path` with the user's home directory written `~`.
-pub fn tilde(path: &Path) -> String {
+/// `path` with the user's home directory, taken at start, written `~`.
+pub fn tilde(ctx: &Ctx, path: &Path) -> String {
     // Without a home folder, no path is under it.
-    let home = home_dir().map(|h| shown(&h)).unwrap_or_default();
+    let home = ctx.user_home.as_deref().map(shown).unwrap_or_default();
     tilde_path(&shown(path), &home)
 }
 
@@ -269,7 +269,7 @@ pub fn change_detail(
     out.insert("issues".into(), json!(s.issues));
     out.insert("tasks".into(), tasks_json(&s.tasks));
     out.insert("updated".into(), json!(updated(ctx, key, &change)?));
-    out.insert("folder".into(), json!(tilde(&folder)));
+    out.insert("folder".into(), json!(tilde(ctx, &folder)));
     out.insert("files".into(), Json::Array(files));
     if archive.is_none() {
         let change_file =
@@ -290,4 +290,5 @@ pub fn change_detail(
 }
 
 #[cfg(test)]
+#[allow(clippy::disallowed_methods, reason = "tests build fixtures on disk")]
 mod tests;
