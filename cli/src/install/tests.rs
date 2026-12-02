@@ -389,7 +389,7 @@ fn plan_removes_the_node_era_copies_that_carry_the_marker() {
     put(&shim, "@echo another tool\r\n");
     assert_eq!(
         plan(&m.ienv, &request(None, None)).expect("plan").node_era,
-        [copy.clone()]
+        std::slice::from_ref(&copy)
     );
     put(&shim, &marked(" shim"));
     assert_eq!(
