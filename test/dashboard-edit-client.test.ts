@@ -1,25 +1,12 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { parse } from "yaml"
 import { lineCounts, localTime, saveWithErrors } from "../src/dashboard/client/lib/edit"
-import { emptyText, yamlValue } from "../src/dashboard/new-file-text"
 
 const CLIENT = join(import.meta.dirname, "..", "src", "dashboard", "client")
 
 test("times show as YYYY-MM-DD HH:MM:SS in the local time zone", () => {
   expect(localTime(new Date(2026, 10, 12, 9, 41, 7).toISOString())).toBe("2026-11-12 09:41:07")
-})
-
-test("an Empty file is exactly its four lines, its description reading back as typed", () => {
-  expect(emptyText("workflows", "Ship it")).toBe(
-    "version: theway.workflow/v1beta1\ndescription: Ship it\nruns-on: agents\nsteps: []\n",
-  )
-  expect(emptyText("prompts", "Review it")).toBe("---\ndescription: Review it\nmodel: opus\n---\n")
-  for (const d of ["a: b", "#x", "yes", "  padded ", 'quote\'s "two"', "123", "- dash", "x".repeat(200)]) {
-    expect([d, (parse(emptyText("workflows", d)) as { description: unknown }).description]).toEqual([d, d])
-    expect(yamlValue(d).endsWith("\n")).toBe(false)
-  }
 })
 
 test("the strings of the save confirmation and the versions list", () => {

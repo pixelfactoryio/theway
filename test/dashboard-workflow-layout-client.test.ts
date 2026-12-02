@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import type { Drawing } from "../src/dashboard/client/lib/workflow"
-import { drawWorkflow } from "../src/dashboard/workflow/draw"
 import {
   ADD_CLEARANCE,
   ADD_SIZE,
@@ -24,12 +25,17 @@ import {
   zoomStep,
 } from "../src/dashboard/client/lib/workflow-layout"
 
+/** The drawings of `test/fixtures/workflow-drawings.json`, keyed by the JSON of the steps they were drawn from. */
+const DRAWINGS = JSON.parse(
+  readFileSync(join(import.meta.dirname, "fixtures", "workflow-drawings.json"), "utf-8"),
+) as Record<string, Drawing>
+
 /** The drawing of a workflow file with these steps (YAML block list items, without their leading `- `). */
 function drawing(...steps: string[]): Drawing {
-  const text = `version: theway.workflow/v1beta1\nsteps:${steps.length === 0 ? " []" : ""}\n${steps.map((s) => `  - ${s}\n`).join("")}`
-  const drawn = drawWorkflow(text, [], [], null)
-  if (!("drawing" in drawn)) throw new Error(drawn.reason)
-  return drawn.drawing
+  const drawn = DRAWINGS[JSON.stringify(steps)]
+  if (drawn === undefined)
+    throw new Error(`no drawing in test/fixtures/workflow-drawings.json for ${JSON.stringify(steps)}`)
+  return drawn
 }
 
 const ROW = CARD.height + GAP

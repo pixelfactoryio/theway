@@ -1,4 +1,4 @@
-/** Finding a prompt of the prompts list in a workflow's context. Pure: the server and the client import it. */
+/** Finding a prompt of the prompts list in a workflow's context. Pure: the dashboard's client imports it. */
 
 /** The prompt of `name` in a workflow's context: its project's own when it has one, else the global one. */
 export function findPrompt<P extends { name: string; project: string | null }>(

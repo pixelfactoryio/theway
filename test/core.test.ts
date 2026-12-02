@@ -3,7 +3,6 @@ import { spawnSync } from "node:child_process"
 import {
   chmodSync,
   existsSync,
-  lstatSync,
   mkdirSync,
   mkdtempSync,
   readdirSync,
@@ -11,17 +10,11 @@ import {
   realpathSync,
   rmSync,
   statSync,
-  symlinkSync,
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
-import { checkChangeText } from "../src/core/change-text"
-import { removeIfEmpty, writeAtomic } from "../src/core/io"
+import { parse } from "yaml"
 import { matrixOf } from "../src/core/language-schema"
-import { changeIdReason } from "../src/core/path"
-import { projectReason } from "../src/core/project"
-import { parseYaml } from "../src/core/yaml-text"
-import { seriesReason, standaloneReason } from "../src/core/validate-id"
 import { escapeRegExp, put, THEWAY_BIN } from "./helpers"
 
 const homes: string[] = []
@@ -110,11 +103,10 @@ test("change prints one error line per issue and exits 1 with nothing on stdout"
 const commentsOf = (text: string): string[] =>
   [...text.matchAll(/(?:^|[ \t])(#[^\r\n]*)/gm)].map((m) => (m[1] as string).trimEnd())
 
-/** The tasks a `change.yaml` text holds, as `checkChangeText` reads them. */
+/** The tasks a `change.yaml` text holds: each item's text, and whether its `done` is `true`. */
 function tasksOf(text: string): { text: string; done: boolean }[] {
-  const c = checkChangeText(text)
-  if ("issues" in c) throw new Error(c.issues.join("; "))
-  return c.change.tasks
+  const doc = parse(text) as { tasks: { text: string; done?: unknown }[] }
+  return doc.tasks.map((t) => ({ text: t.text, done: t.done === true }))
 }
 
 test("task done ticks the named tasks, keeps the rest of the file's text and refuses an unknown number without writing", () => {
@@ -459,28 +451,6 @@ test("list skips a change folder whose name is not a valid change id, with one w
   )
 })
 
-test("validate-id reasons", () => {
-  const cases: [string, string][] = [
-    [
-      seriesReason("add-user-auth-a"),
-      "letter suffix (-a) is not allowed; series members end in a two-digit ordinal (-NN, e.g. -01)",
-    ],
-    [standaloneReason("Add-x"), "uppercase letters are not allowed; use lowercase kebab-case"],
-    [standaloneReason("add-x-01"), "ends in an ordinal (-01) but is not a series member; drop it or pass --series"],
-    [seriesReason("add-x-1"), "series member must end in a zero-padded two-digit ordinal (-NN, e.g. -01)"],
-    [seriesReason("add-x-00"), "series ordinal must start at 01, not 00"],
-    [seriesReason("add-x-01-02"), "double ordinal (-01-02); a series member carries exactly one -NN"],
-    [seriesReason("add-x-001"), "series member must end in a zero-padded two-digit ordinal (-NN, e.g. -01)"],
-    [standaloneReason("add_x"), "underscores are not allowed; use kebab-case (-)"],
-    [standaloneReason("fixes-x"), "must start with a verb prefix: add-, update-, refactor-, remove- or fix-"],
-    [standaloneReason("add-x"), ""],
-    [standaloneReason("fix-login-crash"), ""],
-    [seriesReason("fix-login-crash-01"), ""],
-    [seriesReason("refactor-next-cleanup-01"), ""],
-  ]
-  for (const [actual, expected] of cases) expect(actual).toBe(expected)
-})
-
 test("validate-id prints a theway-prefixed error", () => {
   const res = run(home(), "validate-id", "Add-x")
   expect([res.status, res.stdout]).toEqual([1, ""])
@@ -628,17 +598,6 @@ test("path treats a single argument as a change id of the project", () => {
   expect(res.status).toBe(0)
   expect(res.stdout).toBe(`${join(resolve("/h"), "projects", "My-Repo-v2", "changes", "theway")}\n`)
   expect(res.stderr).toBe("")
-})
-
-test("changeIdReason and projectReason reject a NUL byte and accept allowlisted names", () => {
-  expect(changeIdReason("a\u0000b")).toBe(CHANGE_ID_REASON)
-  expect(projectReason("a\u0000b")).toBe(PROJECT_REASON)
-  expect(changeIdReason("add-x-01")).toBe("")
-  expect(projectReason("-Users-me-My-Repo-v2")).toBe("")
-  expect(projectReason("My_Repo.v2")).toBe(PROJECT_REASON)
-  expect(changeIdReason("a".repeat(200))).toBe("")
-  expect(projectReason("a".repeat(200))).toBe("")
-  expect(projectReason("a".repeat(201))).toBe(PROJECT_REASON)
 })
 
 test("list reads the home the pointer names when THEWAY_HOME is unset", () => {
@@ -1708,61 +1667,6 @@ test("a second repository whose key is already claimed is refused", () => {
   expect(existsSync(join(dir, "projects", "other", "root"))).toBe(false)
 })
 
-test("removeIfEmpty removes only an empty folder and never follows a symlink", () => {
-  const dir = home()
-  const empty = join(dir, "empty")
-  mkdirSync(empty)
-  const full = join(dir, "full")
-  put(join(full, "f"), "x")
-  const target = join(dir, "target")
-  mkdirSync(target)
-  const link = join(dir, "link")
-  symlinkSync(target, link)
-  expect(removeIfEmpty(join(dir, "missing"))).toBe(true)
-  expect(removeIfEmpty(empty)).toBe(true)
-  expect(existsSync(empty)).toBe(false)
-  expect(removeIfEmpty(full)).toBe(false)
-  expect(removeIfEmpty(join(full, "f"))).toBe(false)
-  expect(removeIfEmpty(link)).toBe(false)
-  expect(lstatSync(link).isSymbolicLink()).toBe(true)
-  expect(existsSync(target)).toBe(true)
-})
-
-// Needs POSIX file modes.
-test.skipIf(process.platform === "win32")(
-  "writeAtomic writes, replaces and sets the mode, leaving no temp file",
-  () => {
-    const dir = home()
-    const target = join(dir, "file")
-    const tmp = `${target}.tmp-${process.pid}`
-    writeAtomic(target, "one")
-    expect(readFileSync(target, "utf-8")).toBe("one")
-    expect(existsSync(tmp)).toBe(false)
-    writeAtomic(target, "two")
-    expect(readFileSync(target, "utf-8")).toBe("two")
-    const secret = join(dir, "secret")
-    writeAtomic(secret, "s", 0o600)
-    expect(readFileSync(secret, "utf-8")).toBe("s")
-    expect(statSync(secret).mode & 0o777).toBe(0o600)
-    expect(existsSync(`${secret}.tmp-${process.pid}`)).toBe(false)
-  },
-)
-
-test("writeAtomic throws and leaves no temp file when the rename fails", () => {
-  const dir = home()
-  const target = join(dir, "folder")
-  mkdirSync(target)
-  let code: string | undefined
-  try {
-    writeAtomic(target, "x")
-  } catch (e) {
-    code = (e as NodeJS.ErrnoException).code
-  }
-  expect(code).toBe(process.platform === "win32" ? "EPERM" : "EISDIR")
-  expect(existsSync(`${target}.tmp-${process.pid}`)).toBe(false)
-  expect(statSync(target).isDirectory()).toBe(true)
-})
-
 // ---- theway.workflow/v1beta1 ----
 
 const FIXTURE_HOME = join(import.meta.dirname, "..", "plugin", "home")
@@ -2251,128 +2155,8 @@ test("matrixOf takes one param key with a non-empty list of strings", () => {
     ["nope", null],
   ]
   for (const [matrix, expected] of cases) {
-    const parsed = parseYaml(matrix)
-    if ("reason" in parsed) throw new Error(parsed.reason)
-    const got = matrixOf(parsed.root instanceof Map ? [...parsed.root.entries()] : [])
+    const root: unknown = parse(matrix, { mapAsMap: true })
+    const got = matrixOf(root instanceof Map ? [...root.entries()] : [])
     expect([matrix, got]).toEqual([matrix, expected])
   }
-})
-
-test("v1beta1: listWorkflowFiles lists the four workflows, and a v1 file with its error", async () => {
-  const { listWorkflowFiles } = await import("../src/core/language")
-  const dir = fixtureHome()
-  const warned: string[] = []
-  const before = listWorkflowFiles(dir, "p", (f, t) => warned.push(`${f}: ${t}`))
-  expect(before.map((item) => Object.fromEntries(Object.entries(item).filter(([key]) => key !== "doc")))).toEqual([
-    {
-      name: "agents",
-      scope: "global",
-      description: "Implement, review and open the PR through agents",
-      default: false,
-      errors: [],
-    },
-    {
-      name: "develop",
-      scope: "global",
-      description: "The tasks done inline in your session, on the working tree, nothing committed",
-      default: true,
-      errors: [],
-    },
-    {
-      name: "engineering",
-      scope: "global",
-      description: "Investigate a request and write its spec and tasks, then review them",
-      default: false,
-      errors: [],
-    },
-    {
-      name: "engineering-light",
-      scope: "global",
-      description: "A short spec and 1 to 3 tasks, reviewed by one grounding critic",
-      default: false,
-      errors: [],
-    },
-  ])
-  expect(before.map((w) => w.doc?.steps.length)).toEqual([6, 1, 3, 3])
-  put(join(dir, "workflows", "old.yaml"), "version: theway.workflow/v1\ndescription: Old\nsteps:\n  - implement:\n")
-  const after = listWorkflowFiles(dir, "p", (f, t) => warned.push(`${f}: ${t}`))
-  expect(after.filter((w) => w.name !== "old")).toEqual(before)
-  expect(after.find((w) => w.name === "old")).toEqual({
-    name: "old",
-    scope: "global",
-    description: "Old",
-    default: false,
-    error: "workflows/old.yaml: theway.workflow/v1 is no longer read: rewrite it as theway.workflow/v1beta1",
-    errors: ["workflows/old.yaml: theway.workflow/v1 is no longer read: rewrite it as theway.workflow/v1beta1"],
-    doc: null,
-  })
-  expect(warned).toEqual([])
-})
-
-test("v1beta1: listPromptFiles marks exactly the prompts the workflows use as steps", async () => {
-  const { listPromptFiles } = await import("../src/core/language")
-  const dir = fixtureHome()
-  const items = listPromptFiles(dir, "p")
-  expect(items.map((p) => p.name)).toEqual(
-    readdirSync(join(FIXTURE_HOME, "prompts"))
-      .map((f) => f.slice(0, -".md".length))
-      .sort(),
-  )
-  const steps = [
-    "branch",
-    "ci",
-    "fix-ci",
-    "fix-review",
-    "fix-spec",
-    "implement",
-    "open-pr",
-    "review",
-    "scaffold",
-    "scaffold-light",
-    "spec-review",
-    "spec-triage",
-    "triage",
-  ]
-  expect(items.filter((p) => p.step).map((p) => p.name)).toEqual(steps)
-  for (const p of items)
-    expect([p.name, p.scope, p.description === null]).toEqual([p.name, "global", !steps.includes(p.name)])
-})
-
-test("v1beta1: the null key reads the global folders only; a key reads as before", async () => {
-  const { dirsOf, fileOf, searched } = await import("../src/core/step-files")
-  const { listPromptFiles, listWorkflowFiles, resolveWorkflowFile } = await import("../src/core/language")
-  const { markedPath } = await import("../src/core/workflow")
-  const dir = fixtureHome()
-  expect(dirsOf(dir, null, "workflows")).toEqual([join(dir, "workflows")])
-  expect(dirsOf(dir, "p", "prompts")).toEqual([join(dir, "projects", "p", "prompts"), join(dir, "prompts")])
-  expect(searched(dir, null, "prompts")).toBe(join(dir, "prompts"))
-  const own = join(dir, "projects", "p", "workflows", "agents.yaml")
-  put(
-    own,
-    readFileSync(join(dir, "workflows", "agents.yaml"), "utf-8").replace(/^description: .*$/m, "description: Own"),
-  )
-  put(join(dir, "projects", "p", "prompts", "own-only.md"), "# Own\n")
-  expect(fileOf(dir, null, "workflows", "agents")).toBe(join(dir, "workflows", "agents.yaml"))
-  expect(fileOf(dir, "p", "workflows", "agents")).toBe(own)
-
-  const global = listWorkflowFiles(dir, null, () => undefined)
-  expect(global.map((w) => [w.name, w.scope, w.description === "Own"])).toEqual([
-    ["agents", "global", false],
-    ["develop", "global", false],
-    ["engineering", "global", false],
-    ["engineering-light", "global", false],
-  ])
-  expect(global[0]?.doc?.file).toBe(join(dir, "workflows", "agents.yaml"))
-  const mine = listWorkflowFiles(dir, "p", () => undefined)
-  expect(mine.find((w) => w.name === "agents")).toMatchObject({ scope: "project", description: "Own" })
-  expect(listPromptFiles(dir, null).every((p) => p.scope === "global")).toBe(true)
-  expect(listPromptFiles(dir, null).some((p) => p.name === "own-only")).toBe(false)
-  expect(listPromptFiles(dir, "p").find((p) => p.name === "own-only")?.scope).toBe("project")
-
-  expect(resolveWorkflowFile(dir, null, "nope", {})).toEqual({
-    errors: [`workflows/nope.yaml: not found in ${join(dir, "workflows")}`],
-  })
-  expect(markedPath(null, { name: "agents", scope: "global" })).toBe("workflows/agents.yaml")
-  expect(markedPath("p", { name: "agents", scope: "global" })).toBe("workflows/agents.yaml")
-  expect(markedPath("p", { name: "agents", scope: "project" })).toBe("projects/p/workflows/agents.yaml")
 })

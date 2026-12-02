@@ -3,10 +3,7 @@ import { spawnSync } from "node:child_process"
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative, sep } from "node:path"
-import { checkChangeText } from "../src/core/change-text"
-import { compactWorkflow } from "../src/core/workflow"
-import { buildProgram } from "../src/program"
-import { escapeRegExp, THEWAY_BIN } from "./helpers"
+import { escapeRegExp, put, THEWAY_BIN } from "./helpers"
 
 const REPO = join(import.meta.dirname, "..")
 const PLUGIN = join(REPO, "plugin")
@@ -54,8 +51,11 @@ test("every theway subcommand the commands and standards call is dispatched by t
   expect(called).toContain("next-id")
   expect(called).toContain("project")
   expect(called.size).toBeGreaterThan(0)
-  const subcommands = buildProgram().commands.map((c) => c.name())
-  expect([...called].filter((sub) => !subcommands.includes(sub))).toEqual([])
+  const unknown = [...called].filter((sub) => {
+    const res = spawnSync(THEWAY_BIN, [sub, "--help"], { encoding: "utf-8" })
+    return res.status !== 0 || res.stderr.includes("error: unknown command")
+  })
+  expect(unknown).toEqual([])
 })
 
 test("every command that calls the CLI has allowed-tools: Bash(theway:*)", () => {
@@ -82,18 +82,6 @@ test("every command that reads theway data has the same Locate the home step", (
   expect(reference).toContain("`theway project`")
   expect(reference).toContain("never compute the key yourself")
   expect(readers.filter((f) => locateStep(read(join(COMMANDS, f))) !== reference)).toEqual([])
-})
-
-test("only output.ts writes to stdout or stderr in src/core and install.ts", () => {
-  const sources = [
-    ...files(join(REPO, "src", "core")).filter((f) => f.endsWith(".ts")),
-    join(REPO, "src", "install.ts"),
-  ]
-  const writers = sources
-    .filter((f) => f !== join(REPO, "src", "core", "output.ts"))
-    .filter((f) => /process\.stdout\.write|process\.stderr\.write|console\./.test(read(f)))
-    .map((f) => relative(REPO, f))
-  expect(writers).toEqual([])
 })
 
 test("only output.rs and main.rs write to stdout or stderr in cli/src", () => {
@@ -708,9 +696,8 @@ type Call = { label: string; text: string; opts: Record<string, unknown>; applie
 const resolvedAgents = () =>
   JSON.parse(read(join(REPO, "test", "fixtures", "agents-resolved.json")).replaceAll("<home>", "/h")) as Resolved
 
-/** The same workflow as `theway workflow --compact` prints it: no prompt text. */
-const compactAgents = () =>
-  compactWorkflow(resolvedAgents() as unknown as Parameters<typeof compactWorkflow>[0]) as unknown as Resolved
+/** The same workflow as `theway workflow --compact` prints it, no prompt text: `test/fixtures/agents-compact.json`. */
+const compactAgents = () => JSON.parse(read(join(REPO, "test", "fixtures", "agents-compact.json"))) as Resolved
 
 /** The instructions of a compact run: the file to read, then each input's value. */
 const readFileText = (file: string, w: Record<string, string>) =>
@@ -1160,8 +1147,18 @@ test("the change template's example is a valid change.yaml with a task in block 
   const example = /```yaml\n([\s\S]*?)```/.exec(template)?.[1] ?? ""
   expect(example).toContain("text: >-\n")
   expect(example).toContain("`Retry-After`")
-  const c = checkChangeText(example)
-  expect("change" in c && c.change.tasks.length).toBe(3)
+  const home = mkdtempSync(join(tmpdir(), "theway-template-"))
+  try {
+    put(join(home, "projects", "p", "changes", "add-x", "change.yaml"), example)
+    const res = spawnSync(THEWAY_BIN, ["change", "add-x", "--project", "p"], {
+      encoding: "utf-8",
+      env: { ...process.env, THEWAY_HOME: home },
+    })
+    expect(res.status).toBe(0)
+    expect((JSON.parse(res.stdout) as { tasks: unknown[] }).tasks.length).toBe(3)
+  } finally {
+    rmSync(home, { recursive: true, force: true })
+  }
   const keys = (text: string) => [...(text.split("---")[1] ?? "").matchAll(/^([a-z_]+):/gm)].map((m) => m[1])
   expect(keys(template)).toEqual(keys(read(join(PROMPTS, "spec-template.md"))))
 })

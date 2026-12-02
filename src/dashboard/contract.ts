@@ -1,15 +1,14 @@
 /**
- * The bodies of the dashboard's HTTP API, declared once for the server and the client: each body is a zod schema and
- * its type is inferred from it. The client parses every answer it reads with its schema; the server imports this
- * module for its types only, so zod stays out of the CLI. It imports only zod and a type from a module with no `node:`
- * import, so the client bundle can import it.
+ * The bodies of the dashboard's HTTP API, which the binary's server answers: each body is a zod schema and its type is
+ * inferred from it. The client parses every answer it reads with its schema. It imports only zod, so the client bundle
+ * can import it.
  */
 import { z } from "zod"
-import type { ChangeTask } from "../core/change-text"
 
-export type { ChangeTask } from "../core/change-text"
+/** One task of a change. */
+export type ChangeTask = { text: string; done: boolean }
 
-/** One task of a change; its shape is `ChangeTask` of core. */
+/** One task of a change; its shape is `ChangeTask`. */
 export const ChangeTaskSchema = z.object({ text: z.string(), done: z.boolean() }) satisfies z.ZodType<ChangeTask>
 
 /** The status of an active change, or `archived`. */

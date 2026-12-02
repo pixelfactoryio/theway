@@ -14,15 +14,16 @@ import {
 import { connect, createServer } from "node:net"
 import { tmpdir } from "node:os"
 import { basename, join, parse } from "node:path"
-import { keyOf } from "../src/core/project"
 import { DashboardSettingsSchema } from "../src/dashboard/contract"
-import { folderOf } from "../src/dashboard/projects"
 import { dashboardOf, stopDashboards, THEWAY_BIN } from "./helpers"
 
 const REPO = join(import.meta.dirname, "..")
 const VERSION = (JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")) as { version: string }).version
 const temps: string[] = []
 const locked: string[] = []
+
+/** The key of a project root: its path with every character outside `[A-Za-z0-9]` replaced by `-`. */
+const keyOf = (root: string): string => root.replace(/[^A-Za-z0-9]/g, "-")
 
 /** The physical path of `p`: the long-name form on Windows, where the project root and the folder walk use it. */
 const physical = (p: string): string => (process.platform === "win32" ? realpathSync.native(p) : realpathSync(p))
@@ -319,12 +320,6 @@ test("GET /api/projects lists a project whose recorded root is a drive or filesy
     projects: { key: string; label: string; path: string | null }[]
   }
   expect(body.projects).toEqual([{ key, label: key, active: 0, path: null }])
-})
-
-test.skipIf(process.platform !== "win32")("folderOf finds a folder from its drive key alone", () => {
-  const folder = join(temp(), "my.repo")
-  mkdirSync(folder)
-  expect(folderOf(keyOf(folder))).toBe(folder)
 })
 
 test("one project's fallback label is its key without the leading -", async () => {

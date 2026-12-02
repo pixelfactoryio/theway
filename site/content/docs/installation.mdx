@@ -4,27 +4,56 @@ description: Install, update, pin and uninstall theway, and the files install wr
 ---
 
 ```text
-npx --yes @pixelfactoryio/theway@latest install [--home <path>] [--standards <keys>|none]
-npx --yes @pixelfactoryio/theway@X.Y.Z install
-npx --yes @pixelfactoryio/theway@latest uninstall
+curl -fsSL https://github.com/pixelfactoryio/theway/releases/latest/download/install.sh | sh [-s -- <options>]
+irm https://github.com/pixelfactoryio/theway/releases/latest/download/install.ps1 | iex
+brew install pixelfactoryio/tools/theway && theway install [<options>]
+npx --yes @pixelfactoryio/theway@latest install [<options>]
+theway uninstall
 ```
+
+`<options>`: `[--home <path>] [--standards <keys>|none]`.
 
 ## Requirements
 
-- Node.js 22.13 or later.
+- macOS, Linux (x86_64, arm64) or Windows (x64, arm64).
 - Claude Code.
-- macOS, Linux or Windows.
-- `~/.local/bin` (or `THEWAY_INSTALL_DIR`) on `PATH`. The commands call plain `theway`; otherwise they fail with `theway: command not found`. Not on `PATH`: add `export PATH="$HOME/.local/bin:$PATH"` to the shell profile, then start Claude Code from a new shell.
+- Node.js, for npm only.
+- For the install script and npx: `~/.local/bin` (or `THEWAY_INSTALL_DIR`) on `PATH`. The commands call plain `theway`; otherwise they fail with `theway: command not found`. Not on `PATH`: add `export PATH="$HOME/.local/bin:$PATH"` to the shell profile, then start Claude Code from a new shell. Homebrew and a global npm install put `theway` on `PATH` themselves.
 
-Windows: install writes `theway` (Git Bash) and `theway.cmd` (cmd, PowerShell) to `%USERPROFILE%\.local\bin`. Paths accept `~\` as well as `~/`. A home not on a drive letter (`\\server\share\…`) is refused.
+Windows: install writes `theway.exe` to `%USERPROFILE%\.local\bin`. Paths accept `~\` as well as `~/`. A home not on a drive letter (`\\server\share\…`) is refused.
 
-## Install and update
+## Channels
+
+Each channel puts the binary on the machine, then runs `theway install`, which writes the plugin and the data home.
+
+| Channel | The binary |
+|---|---|
+| Install script, `install.sh` (macOS, Linux) or `install.ps1` (Windows) | Downloaded from the release, checked against its `SHA256SUMS`, copied to `~/.local/bin` |
+| Homebrew (macOS, Linux) | Owned by Homebrew; install copies nothing |
+| npx | The package's binary, copied to `~/.local/bin` |
+
+A global npm install (`npm install -g @pixelfactoryio/theway`, then `theway install`) runs the package's binary in place: npm owns it and install copies nothing.
+
+Options per channel:
 
 ```bash
-npx --yes @pixelfactoryio/theway@latest install
+curl -fsSL https://github.com/pixelfactoryio/theway/releases/latest/download/install.sh | sh -s -- --home <path> --standards <keys>
 ```
 
-Also updates. Then start a new Claude Code session or run `/reload-plugins`.
+```powershell
+& ([scriptblock]::Create((irm https://github.com/pixelfactoryio/theway/releases/latest/download/install.ps1))) --home <path> --standards <keys>
+```
+
+```bash
+theway install --home <path> --standards <keys>
+npx --yes @pixelfactoryio/theway@latest install --home <path> --standards <keys>
+```
+
+Homebrew: after `brew tap pixelfactoryio/tools`, a short-name `brew install theway` needs the formula trusted first: `brew trust --formula pixelfactoryio/tools/theway`.
+
+## Install
+
+Run one channel's install line from [Channels](#channels), then start a new Claude Code session or run `/reload-plugins`.
 
 First install from a terminal asks, before writing anything:
 
@@ -48,35 +77,72 @@ Without a terminal (Claude Code's `!` prefix), install asks nothing:
 
 No terminal and no `--standards` on a first install: the opt-in standards stay off.
 
-Install folder not on `PATH`: exits 0 and prints the line to add.
+Install folder not on `PATH` (install script, npx): exits 0 and prints the line to add.
+
+## Update
+
+| Channel | Update |
+|---|---|
+| Install script | Run it again. |
+| Homebrew | `brew upgrade theway`, then `theway install`. |
+| npx | Run `npx --yes @pixelfactoryio/theway@latest install` again, not `npm update -g`, which keeps to the version range of the first install. |
+
+`theway install` updates the plugin and the shipped files: the install script and npx run it, after `brew upgrade` you run it. Until it runs, every command but install and uninstall warns:
+
+```text
+theway: warning: the plugin in ~/.claude/skills/theway is 0.26.0 and theway is 0.27.0; run theway install, then /reload-plugins
+```
 
 ## Pin to a release
 
 ```bash
+curl -fsSL https://github.com/pixelfactoryio/theway/releases/latest/download/install.sh | THEWAY_VERSION=X.Y.Z sh
 npx --yes @pixelfactoryio/theway@X.Y.Z install
 ```
 
-Versions: [npm](https://www.npmjs.com/package/@pixelfactoryio/theway?activeTab=versions).
+```powershell
+$env:THEWAY_VERSION = 'X.Y.Z'; irm https://github.com/pixelfactoryio/theway/releases/latest/download/install.ps1 | iex
+```
+
+Versions: [releases](https://github.com/pixelfactoryio/theway/releases).
 
 ## Uninstall
 
 ```bash
-npx --yes @pixelfactoryio/theway@latest uninstall
+theway uninstall
 ```
 
-- Removes: `~/.claude/skills/theway`, the `theway` binary (and `theway.cmd`) when install wrote it, the pointer file, and theway's permission rules for `THEWAY_HOME`, the pointer's home and `~/.theway`.
-- Keeps: the data home, with its changes and config.
+Then, for a channel that owns the binary:
+
+| Channel | Then |
+|---|---|
+| Homebrew | `brew uninstall theway` |
+| Global npm install | `npm uninstall -g @pixelfactoryio/theway`, or `npm uninstall @pixelfactoryio/theway` in the project that installed it |
+
+- Removes: `~/.claude/skills/theway`, the `theway` binary when install wrote it, the pointer file, and theway's permission rules for `THEWAY_HOME`, the pointer's home and `~/.theway`.
+- Keeps: the data home (`~/.theway` by default), with its changes and config.
 - Stops when `settings.json` is unreadable or invalid, or a folder it removes from is not writable.
-- Windows: use `npx`. The installed `theway.cmd` removes itself during the run; cmd then prints `The batch file cannot be found.` and exits 1.
+- Windows: a running `theway.exe` cannot be deleted; uninstall moves it aside, and the next install or a manual delete removes it.
 
 See [`theway uninstall`](./cli.mdx#uninstall).
+
+## Unsigned binaries
+
+The release binaries are not signed.
+
+- Windows: Smart App Control, when on, blocks them, however they were downloaded. SmartScreen offers "Run anyway" for a binary downloaded with a browser.
+- macOS: a binary downloaded with a browser is quarantined. The install script, Homebrew and npm downloads are not.
+
+## Managed settings
+
+Claude Code loads the plugin as `theway@skills-dir`. Managed settings that set `strictPluginOnlyCustomization`, or `strictKnownMarketplaces` without `{"source":"skills-dir"}`, skip it without a message.
 
 ## What install writes
 
 | Path | Content |
 |---|---|
 | `~/.claude/skills/theway/` | The plugin (`theway@skills-dir`). Replaced on each install. |
-| `~/.local/bin/theway` | The [CLI](./cli.mdx), run by `node` on `PATH`. Another program named `theway` there: install stops. |
+| `~/.local/bin/theway` | The [binary](./cli.mdx) (`theway.exe` on Windows), written by the install script and npx only. Another program named `theway` there: install stops. |
 | `<home>/config.yaml` | The [configuration](./configuration.mdx). Written on first install, with the chosen opt-in standards on; kept after. |
 | `<home>/config.default.yaml` | The shipped configuration. Written on every install. |
 | `<home>/standards/`, `templates/`, `workflows/`, `prompts/` | Shipped [standards](./concepts/standards.mdx), templates, [workflows and prompts](./concepts/workflows.mdx), beside your own. |

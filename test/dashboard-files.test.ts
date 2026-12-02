@@ -1,11 +1,8 @@
 import { afterEach, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import type { PromptRow } from "../src/dashboard/contract"
-import { lineOfPath } from "../src/dashboard/files"
-import { workflowView } from "../src/dashboard/workflow/view"
 import { dashboardOf, put, stopDashboards } from "./helpers"
 
 const KEY = "-p"
@@ -142,7 +139,7 @@ test("a global file is read with the global folders only, a project's file as it
     version: sha(AGENTS),
     errors: [],
     // The view of the text, with the prompts as `GET /api/prompts` lists them.
-    view: workflowView(AGENTS, [], (await get(h, "/api/prompts")).body.prompts as PromptRow[], null),
+    view: JSON.parse(readFileSync(join(import.meta.dirname, "fixtures", "workflow-view.json"), "utf-8")),
   })
   const mine = await get(h, `/api/workflows/projects/${KEY}/agents`)
   expect(mine.status).toBe(200)
@@ -200,12 +197,6 @@ test("a workflow's lines take their path's line, the nearest present ancestor's,
   )
   const bare = await get(h, "/api/workflows/global/bare")
   expect(bare.body.errors).toEqual([{ text: "description: must be a non-empty string", line: null }])
-})
-
-test("a list item's line is its `-`, past comments between the `-` and the item", () => {
-  expect(lineOfPath("version: x\nsteps:\n  - # first\n    uses: a\n", ["steps", 0])).toBe(3)
-  expect(lineOfPath("version: x\nsteps:\n  - # one\n    # two\n    uses: a\n", ["steps", 0])).toBe(3)
-  expect(lineOfPath("version: x\nsteps:\n  - uses: a\n  - uses: b\n", ["steps", 1])).toBe(4)
 })
 
 test("GET /api/prompts gives the header, the deduplicated lines and the uses; a reference file has no header", async () => {

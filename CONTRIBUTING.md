@@ -7,7 +7,7 @@
 
 ## Development setup
 
-Install Node.js 22.13 or later and bun 1.3.14, then run:
+Install bun 1.3.14, Rust 1.100.0 (rustup reads it from `cli/rust-toolchain.toml`) and Node.js, which the npm launcher's test runs, then run:
 
 ```bash
 bun install
@@ -18,22 +18,25 @@ bun run test
 claude plugin validate plugin --strict
 ```
 
-`bun run test` builds, then runs the tests. Raw `bun test` needs a prior `bun run build`: many tests load the generated dashboard assets and the built CLI.
+`bun run test` builds, then runs the tests. Raw `bun test` needs a prior `bun run build`: many tests load the generated dashboard assets and run the built binary.
 
 ## Repo layout
 
-- `src/`: the CLI source.
-- `cli/`: the Rust binary. Its [architecture](cli/ARCHITECTURE.md) describes the crate and the rules its modules keep.
+- `cli/`: the theway binary, in Rust. Its [architecture](cli/ARCHITECTURE.md) describes the crate and the rules its modules keep.
+- `src/`: the dashboard's client and the modules it shares; the binary embeds the client's build.
 - `plugin/`: the Claude Code plugin (commands, templates).
-- `dist/`: the built CLI, from `bun run build`. It is not committed: CI builds it, and the release workflow publishes it to npm as `@pixelfactoryio/theway`.
+- `bin/`: the npm launcher, which runs the release binary of the machine.
+- `dist/`: the licences, from `bun run build`. It is not committed.
 - `test/`: the tests.
 
 ## Testing a local build
 
 ```bash
 bun run build
-node dist/theway.js install
+THEWAY_HOME=$(mktemp -d) cli/target/release/theway list
 ```
+
+Point `THEWAY_HOME` at a temporary folder, and never run `install` or `uninstall` of a local build on your own machine: they write to your Claude Code setup.
 
 ## Commit and PR conventions
 
@@ -45,7 +48,7 @@ Before 1.0, `feat` bumps the minor version and `fix` bumps the patch version. Ma
 
 ## Release process
 
-release-please opens a release PR from the commits on `main`. Maintainers merge it to cut the release, and the release workflow publishes it to npm.
+release-please opens a release PR from the commits on `main`. Maintainers merge it to cut the release, and the release workflow publishes the binaries and the install scripts as release assets, the Homebrew formula to the `pixelfactoryio/tools` tap and the npm package.
 
 ## Code of conduct and security
 

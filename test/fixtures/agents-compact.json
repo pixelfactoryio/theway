@@ -1,0 +1,152 @@
+{
+  "name": "agents",
+  "file": "/h/workflows/agents.yaml",
+  "resolved": true,
+  "runs_on": "agents",
+  "inputs": {
+    "change": {
+      "description": "The change to implement",
+      "required": true,
+      "default": null,
+      "type": "change",
+      "value": "add-foo"
+    }
+  },
+  "steps": [
+    {
+      "index": 0,
+      "uses": "prompts/branch.md",
+      "file": "/h/prompts/branch.md",
+      "runs_on": "session",
+      "model": null,
+      "matrix": null,
+      "runs": [
+        {
+          "label": "1.branch",
+          "with": {
+            "change": "add-foo"
+          }
+        }
+      ],
+      "on_fail": null,
+      "tries": null
+    },
+    {
+      "index": 1,
+      "uses": "prompts/implement.md",
+      "file": "/h/prompts/implement.md",
+      "runs_on": "agents",
+      "model": "opus",
+      "matrix": null,
+      "runs": [
+        {
+          "label": "2.implement",
+          "with": {
+            "change": "add-foo",
+            "commit": "yes"
+          }
+        }
+      ],
+      "on_fail": null,
+      "tries": null
+    },
+    {
+      "index": 2,
+      "uses": "prompts/review.md",
+      "file": "/h/prompts/review.md",
+      "runs_on": "agents",
+      "model": "opus",
+      "matrix": {
+        "key": "lens",
+        "values": [
+          "prompts/conformance.md",
+          "prompts/correctness.md"
+        ]
+      },
+      "runs": [
+        {
+          "label": "3.review[prompts/conformance.md]",
+          "with": {
+            "change": "add-foo",
+            "lens": "prompts/conformance.md"
+          }
+        },
+        {
+          "label": "3.review[prompts/correctness.md]",
+          "with": {
+            "change": "add-foo",
+            "lens": "prompts/correctness.md"
+          }
+        }
+      ],
+      "on_fail": null,
+      "tries": null
+    },
+    {
+      "index": 3,
+      "uses": "prompts/triage.md",
+      "file": "/h/prompts/triage.md",
+      "runs_on": "agents",
+      "model": "opus",
+      "matrix": null,
+      "runs": [
+        {
+          "label": "4.triage",
+          "with": {
+            "change": "add-foo"
+          }
+        }
+      ],
+      "on_fail": {
+        "uses": "prompts/fix-review.md",
+        "file": "/h/prompts/fix-review.md",
+        "model": "opus",
+        "label": "4.fix-review",
+        "with": {
+          "change": "add-foo"
+        }
+      },
+      "tries": 1
+    },
+    {
+      "index": 4,
+      "uses": "prompts/open-pr.md",
+      "file": "/h/prompts/open-pr.md",
+      "runs_on": "agents",
+      "model": "sonnet",
+      "matrix": null,
+      "runs": [
+        {
+          "label": "5.open-pr",
+          "with": {
+            "change": "add-foo"
+          }
+        }
+      ],
+      "on_fail": null,
+      "tries": null
+    },
+    {
+      "index": 5,
+      "uses": "prompts/ci.md",
+      "file": "/h/prompts/ci.md",
+      "runs_on": "agents",
+      "model": "sonnet",
+      "matrix": null,
+      "runs": [
+        {
+          "label": "6.ci",
+          "with": {}
+        }
+      ],
+      "on_fail": {
+        "uses": "prompts/fix-ci.md",
+        "file": "/h/prompts/fix-ci.md",
+        "model": "opus",
+        "label": "6.fix-ci",
+        "with": {}
+      },
+      "tries": 2
+    }
+  ]
+}

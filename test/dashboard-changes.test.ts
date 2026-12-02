@@ -2,8 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, sep } from "node:path"
-import { tildePath } from "../src/dashboard/changes"
+import { join } from "node:path"
 import { dashboardOf, stopDashboards } from "./helpers"
 
 const KEY = "-p"
@@ -320,14 +319,4 @@ test("unknown targets answer 404 with their error, encoded / and .. included", a
     const { status, body } = await get(h, path)
     expect([path, status, body]).toEqual([path, 404, { error: "not found" }])
   }
-})
-
-test("the folder is written with ~ when under the user's home directory", () => {
-  const me = join(sep, "home", "me")
-  const change = [".theway", "projects", "-p", "changes", "add-a"]
-  expect(tildePath(join(me, ...change), me)).toBe(join("~", ...change))
-  expect(tildePath(me, me)).toBe("~")
-  expect(tildePath(join(sep, "home", "media", "x"), me)).toBe(join(sep, "home", "media", "x"))
-  expect(tildePath(join(sep, "srv", "theway", "x"), `${me}${sep}`)).toBe(join(sep, "srv", "theway", "x"))
-  expect(tildePath(join(me, "x"), `${me}${sep}`)).toBe(join("~", "x"))
 })
