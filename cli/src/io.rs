@@ -168,6 +168,22 @@ fn theway_home(
     Ok((default_home(user)?, HomeSource::Default))
 }
 
+/// `CLAUDE_CONFIG_DIR`'s value `var` trimmed, `None` when unset or blank, and the Claude home: that folder, else
+/// `.claude` under the user's home `user`, else `None`.
+pub fn claude_dirs(
+    var: Option<OsString>,
+    user: Option<&Path>,
+) -> (Option<PathBuf>, Option<PathBuf>) {
+    let config_dir = var.and_then(|v| {
+        let trimmed = v.to_string_lossy().trim().to_string();
+        (!trimmed.is_empty()).then(|| PathBuf::from(trimmed))
+    });
+    let claude = config_dir
+        .clone()
+        .or_else(|| user.map(|u| u.join(".claude")));
+    (config_dir, claude)
+}
+
 /// What the commands run in, resolved once: the only reader of the process environment, the current directory and
 /// the user's home folder besides install's `InstallEnv::resolve`.
 #[derive(Debug)]
@@ -182,12 +198,16 @@ pub struct Env {
     pub pointer: Option<PathBuf>,
     /// The pointer's trimmed contents, `None` when it is absent, unreadable or empty.
     pub pointer_text: Option<String>,
+    /// `CLAUDE_CONFIG_DIR` trimmed, `None` when unset or blank.
+    pub claude_config_dir: Option<PathBuf>,
+    /// The Claude home: `claude_config_dir`, else `<user_home>/.claude`, `None` when neither is known.
+    pub claude: Option<PathBuf>,
     cwd: io::Result<PathBuf>,
 }
 
 impl Env {
-    /// The data home, the current directory, the user's home folder and the pointer; the error when the data home
-    /// cannot be found. A current directory that cannot be read is an error only for the commands that read it
+    /// The data home, the current directory, the user's home folder, the pointer and the Claude home; the error when
+    /// the data home cannot be found. A current directory that cannot be read is an error only for the commands that read it
     /// (`cwd`); a user home or pointer that cannot be found or read is `None`.
     #[expect(
         clippy::disallowed_methods,
@@ -203,12 +223,16 @@ impl Env {
             user_home.as_deref(),
             pointer_text.as_deref(),
         )?;
+        let (claude_config_dir, claude) =
+            claude_dirs(std::env::var_os("CLAUDE_CONFIG_DIR"), user_home.as_deref());
         Ok(Env {
             home,
             source,
             user_home,
             pointer,
             pointer_text,
+            claude_config_dir,
+            claude,
             cwd,
         })
     }

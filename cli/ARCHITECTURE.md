@@ -13,15 +13,15 @@ The plugin files that install copies into Claude Code and the data home are embe
 
 ## Entry points
 
-- `main.rs` calls `cli::run`, the crate's only export. `run` parses the command line with clap, resolves the environment once (`io::Env::resolve`) for the commands that need it, runs the command, and turns its `CliError` into stderr lines and the exit code.
-- Each command is a `cmd_<name>` function in its own module (`list::cmd_list`, `archive::cmd_archive`, `install::cmd_install`, …). It prints its results, warnings and errors through `output`. Three other places print, also through `output`: `cli::run` (the version, an unknown command's lines and a command's error), `dashboard::run` (its warnings and the dashboard's URL) and `dashboard::write::read_settings` (a warning when `dashboard.json` is not valid settings).
+- `main.rs` calls `cli::run`, the crate's only export. `run` parses the command line with clap, resolves the environment once (`io::Env::resolve`) for the commands that need it, checks the installed plugin's version against its own before every command except install and uninstall, runs the command, and turns its `CliError` into stderr lines and the exit code.
+- Each command is a `cmd_<name>` function in its own module (`list::cmd_list`, `archive::cmd_archive`, `install::cmd_install`, …). It prints its results, warnings and errors through `output`. Three other places print, also through `output`: `cli::run` (the version, an unknown command's lines, a command's error and the plugin-version warning), `dashboard::run` (its warnings and the dashboard's URL) and `dashboard::write::read_settings` (a warning when `dashboard.json` is not valid settings).
 - `dashboard::run` starts the server. Its routes are declared in one place, `dashboard::server::routes`: the page and its assets, `/api/projects/…` for projects and changes, `/api/workflows` and `/api/prompts` with each file's routes, `/api/check`, `/api/workflows/edit`, `/api/new-file-text`, `/api/changes/check` and `/api/dashboard`.
 
 ## Code map
 
 ### `cli`
 
-The command line: every command and its arguments as clap types, and `run`, which parses, resolves `Env`, runs the command and prints its error.
+The command line: every command and its arguments as clap types, and `run`, which parses, resolves `Env`, warns when the installed plugin is another version, runs the command and prints its error.
 
 **Architecture Invariant:** the only module that uses clap and the only one that maps an error to an exit code. It never prints except through `output`, apart from clap's own help and error text (`e.print()`).
 
@@ -189,7 +189,7 @@ The data home install writes: `resolve` reads the home once into a `Snapshot`, `
 
 ### `install`
 
-`theway install` and `theway uninstall`: the plugin in the Claude home, the data home through `init`, the permission rules of `settings.json`, the home pointer and the binary in the install dir. `InstallEnv::resolve` reads every outside input once, `plan` and `uninstall_plan` decide, `apply` and `uninstall_apply` write.
+`theway install` and `theway uninstall`: the plugin in the Claude home, the data home through `init`, the permission rules of `settings.json`, the home pointer and the binary in the install dir. `InstallEnv::resolve` reads every outside input once, `plan` and `uninstall_plan` decide, `apply` and `uninstall_apply` write. Install resolves its channel, what put the running binary on the machine (Standalone, Npx, Npm, Homebrew): under Homebrew and Npm it neither copies the binary nor runs the PATH checks, and uninstall keeps the package manager's binary.
 
 **Architecture Invariant:** `InstallEnv::resolve` is the only other reader of the process environment; the plans never write, prompt or print; only `cmd_install` prompts, through `ask_home` and `ask_standards` (cliclack), and only `cmd_install` and `cmd_uninstall` print.
 
@@ -271,7 +271,7 @@ A command returns `Result<(), CliError>`. Helpers return their results, warnings
 
 ### I/O and the environment
 
-Every filesystem write goes through an `io` helper. The process environment, the current directory, the user's home folder and the running binary are read in two places only: `Env::resolve` for every command, once per run, and `InstallEnv::resolve`, the second resolve layer, for the variables only install reads (`CLAUDE_CONFIG_DIR`, `THEWAY_INSTALL_DIR`, `PATH`, the running binary). Everything else takes what they captured: `resolve_path` takes the current directory, `path` the pointer, the dashboard the user's home.
+Every filesystem write goes through an `io` helper. The process environment, the current directory, the user's home folder and the running binary are read in two places only: `Env::resolve` for every command, once per run, which also reads `CLAUDE_CONFIG_DIR`, and `InstallEnv::resolve`, the second resolve layer, for the inputs only install reads (`THEWAY_CHANNEL`, `THEWAY_INSTALL_DIR`, `PATH`, the running binary and the Homebrew receipt). Everything else takes what they captured: `resolve_path` takes the current directory, `path` the pointer, the dashboard the user's home.
 
 ### Resolve, plan, apply
 

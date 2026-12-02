@@ -5,6 +5,7 @@ import {
   accessSync,
   chmodSync,
   constants,
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -1561,3 +1562,139 @@ test("install writes a custom home's pointer through a dangling link", () => {
   expect(res.status).toBe(0)
   expect(readFileSync(target, "utf-8")).toBe(`${data}\n`)
 })
+
+/** The version the binary is built with: package.json's. */
+const pluginVersion = (): string => JSON.parse(readFileSync(join(REPO, "package.json"), "utf-8")).version
+
+/** Runs `binary` (THEWAY_BIN by default) with `THEWAY_CHANNEL` set to `channel` when given. */
+function runAs(env: Env, channel: string | undefined, args: string[], binary = THEWAY_BIN) {
+  return spawnSync(binary, args, {
+    encoding: "utf-8",
+    env: { ...vars(env), ...(channel !== undefined ? { THEWAY_CHANNEL: channel } : {}) },
+  })
+}
+
+/** The path the package manager's sentence of the uninstall line names, physical, and the line without it. */
+function managerSentence(stdout: string, manager: string): { exe: string; line: string } {
+  const match = stdout.match(new RegExp(` ${manager} manages (.+?): run `))
+  expect(match).not.toBeNull()
+  const named = (match as RegExpMatchArray)[1]
+  return { exe: realpathSync(named), line: stdout.replace(named, "<exe>") }
+}
+
+const NPM_UNINSTALL =
+  "run npm uninstall -g @pixelfactoryio/theway, or npm uninstall @pixelfactoryio/theway in the project that installed it."
+
+test("install with THEWAY_CHANNEL=npm writes no binary and leaves it out of the line; uninstall names npm", () => {
+  const env = setup()
+  env.installDir = join(env.root, "tools")
+  const res = runAs(env, "npm", ["install"])
+  expect(res.status).toBe(0)
+  expect(res.stderr).toBe("")
+  expect(existsSync(bin(env))).toBe(false)
+  expect(existsSync(env.installDir)).toBe(false)
+  expect(res.stdout).not.toContain("to your PATH")
+  const plugin = join(env.claude, "skills", "theway")
+  expect(res.stdout).toEndWith(
+    `Installed theway ${pluginVersion()} to ${plugin} (theway@skills-dir) and ${env.theway}. Start a new Claude Code session or run /reload-plugins.\n`,
+  )
+  expect(existsSync(join(plugin, ".claude-plugin", "plugin.json"))).toBe(true)
+
+  const removed = runAs(env, "npm", ["uninstall"])
+  expect(removed.status).toBe(0)
+  const { exe, line } = managerSentence(removed.stdout, "npm")
+  expect(exe).toBe(realpathSync(THEWAY_BIN))
+  expect(line).toBe(`Removed theway from ${env.claude}. ${env.theway} was kept. npm manages <exe>: ${NPM_UNINSTALL}\n`)
+  expect(existsSync(plugin)).toBe(false)
+  expect(existsSync(THEWAY_BIN)).toBe(true)
+})
+
+test("install with THEWAY_CHANNEL=npx copies the binary as before", () => {
+  const env = setup()
+  const res = runAs(env, "npx", ["install"])
+  expect(res.status).toBe(0)
+  expect(readFileSync(bin(env))).toEqual(readFileSync(THEWAY_BIN))
+  expect(res.stdout).toContain(`(theway@skills-dir), ${bin(env)} and ${env.theway}.`)
+  const removed = runAs(env, "npx", ["uninstall"])
+  expect(removed.stdout).toBe(`Removed theway from ${env.claude} and ${bin(env)}. ${env.theway} was kept.\n`)
+})
+
+test("install under npm warns of a theway copy in the install dir and leaves it in place", () => {
+  const env = setup()
+  expect(run(env, "install").status).toBe(0)
+  const before = readFileSync(bin(env))
+  const res = runAs(env, "npm", ["install"])
+  expect(res.status).toBe(0)
+  expect(res.stderr).toBe(`theway: warning: ${bin(env)} is another copy of theway, not updated by npm; delete it\n`)
+  expect(readFileSync(bin(env))).toEqual(before)
+})
+
+test("install under npm leaves a theway in the install dir that it did not write, without a message", () => {
+  const env = setup()
+  put(bin(env), "#!/bin/sh\necho another tool\n")
+  const res = runAs(env, "npm", ["install"])
+  expect(res.status).toBe(0)
+  expect(res.stderr).toBe("")
+  expect(readFileSync(bin(env), "utf-8")).toBe("#!/bin/sh\necho another tool\n")
+})
+
+test.skipIf(process.platform === "win32")(
+  "install from a Homebrew keg writes no binary; uninstall keeps it and names brew uninstall",
+  () => {
+    const env = setup()
+    const keg = join(env.root, "Cellar", "theway", "9.9.9")
+    const brewed = join(keg, "bin", "theway")
+    mkdirSync(dirname(brewed), { recursive: true })
+    copyFileSync(THEWAY_BIN, brewed)
+    chmodSync(brewed, 0o755)
+    put(join(keg, "INSTALL_RECEIPT.json"), "{}\n")
+    const res = runAs(env, undefined, ["install"], brewed)
+    expect(res.status).toBe(0)
+    expect(res.stderr).toBe("")
+    expect(existsSync(bin(env))).toBe(false)
+    expect(res.stdout).not.toContain("to your PATH")
+    const plugin = join(env.claude, "skills", "theway")
+    expect(res.stdout).toEndWith(
+      `Installed theway ${pluginVersion()} to ${plugin} (theway@skills-dir) and ${env.theway}. Start a new Claude Code session or run /reload-plugins.\n`,
+    )
+
+    const removed = runAs(env, undefined, ["uninstall"], brewed)
+    expect(removed.status).toBe(0)
+    const { exe, line } = managerSentence(removed.stdout, "Homebrew")
+    expect(exe).toBe(realpathSync(brewed))
+    expect(line).toBe(
+      `Removed theway from ${env.claude}. ${env.theway} was kept. Homebrew manages <exe>: run brew uninstall theway.\n`,
+    )
+    expect(existsSync(brewed)).toBe(true)
+
+    // Without its receipt, the keg is not Homebrew's: install copies the binary.
+    rmSync(join(keg, "INSTALL_RECEIPT.json"))
+    expect(runAs(env, undefined, ["install"], brewed).status).toBe(0)
+    expect(readFileSync(bin(env))).toEqual(readFileSync(brewed))
+  },
+)
+
+test.skipIf(process.platform === "win32")(
+  "uninstall from a Homebrew keg keeps brew's link to it in the install dir",
+  () => {
+    const env = setup()
+    const keg = join(env.root, "Cellar", "theway", "9.9.9")
+    const brewed = join(keg, "bin", "theway")
+    mkdirSync(dirname(brewed), { recursive: true })
+    copyFileSync(THEWAY_BIN, brewed)
+    chmodSync(brewed, 0o755)
+    put(join(keg, "INSTALL_RECEIPT.json"), "{}\n")
+    // THEWAY_INSTALL_DIR is brew's bin folder, where <dir>/theway is brew's link into the keg.
+    env.installDir = join(env.root, "brew-bin")
+    mkdirSync(env.installDir, { recursive: true })
+    symlinkSync(brewed, bin(env))
+    const res = runAs(env, undefined, ["install"], bin(env))
+    expect(res.status).toBe(0)
+    expect(res.stderr).toBe("")
+    const removed = runAs(env, undefined, ["uninstall"], bin(env))
+    expect(removed.status).toBe(0)
+    expect(removed.stdout).toStartWith(`Removed theway from ${env.claude}. `)
+    expect(lstatSync(bin(env)).isSymbolicLink()).toBe(true)
+    expect(existsSync(brewed)).toBe(true)
+  },
+)

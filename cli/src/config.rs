@@ -268,7 +268,7 @@ pub fn load_config_result(
 ) -> Result<Loaded, CliError> {
     if !is_file(&home.join("config.yaml")) {
         return Err(CliError::Message(format!(
-            "config.yaml not found in {}; run npx --yes @pixelfactoryio/theway@latest install, then /reload-plugins",
+            "config.yaml not found in {}; run theway install, then /reload-plugins",
             home.to_string_lossy()
         )));
     }
