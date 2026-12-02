@@ -143,3 +143,6 @@ pub fn cmd_project(env: &Env, over: Option<&str>) -> Result<(), CliError> {
     ));
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

@@ -237,10 +237,6 @@ impl ChangeStore for FileStore {
             .unwrap_or_default()
     }
 
-    fn file_count(&self, key: &ProjectKey, change: &ChangeRef) -> usize {
-        self.listing_of(key, change).map_or(0, |l| l.file_count)
-    }
-
     fn read_file(&self, key: &ProjectKey, change: &ChangeRef, name: &str) -> Option<FileRead> {
         self.read_in(&self.listing_of(key, change)?, name)
     }

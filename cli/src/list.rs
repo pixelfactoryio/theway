@@ -6,10 +6,11 @@ use crate::error::CliError;
 use crate::io::Env;
 use crate::output::{print, warning};
 use crate::project::project_key;
+use crate::store::ChangeStore;
 use crate::store::files::file_store;
-use crate::store::{ChangeRef, ChangeStore};
 
-/// `theway list [--project <key>]`: the active and archived changes of the project.
+/// `theway list [--project <key>]`: the active and archived changes of the project; `changes/` listed once by
+/// `active_ids` and each change folder once.
 pub fn cmd_list(env: &Env, over: Option<&str>) -> Result<(), CliError> {
     let key = project_key(env, over, &mut warning)?;
     let store = file_store(&env.home);
@@ -20,9 +21,10 @@ pub fn cmd_list(env: &Env, over: Option<&str>) -> Result<(), CliError> {
 
     let active = store.active_ids(&key)?;
     for name in &active {
-        let change = ChangeRef::Active(name.clone());
-        let files = store.file_count(&key, &change);
-        let state = match check_read(store.read_file(&key, &change, CHANGE_FILE).as_ref()) {
+        let listing = store.listing(&key, name, &active);
+        let files = listing.as_ref().map_or(0, |l| l.file_count);
+        let read = listing.and_then(|l| store.read_in(&l, CHANGE_FILE));
+        let state = match check_read(read.as_ref()) {
             Err(issues) => format!(
                 "invalid: {}",
                 issues.first().map(String::as_str).unwrap_or_default()

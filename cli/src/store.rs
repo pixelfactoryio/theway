@@ -115,8 +115,6 @@ pub trait ChangeStore {
     /// `change.yaml` when present, then the Markdown files: `spec.md`, `design.md`, `notes.md` first, the others by
     /// name.
     fn file_names(&self, key: &ProjectKey, change: &ChangeRef) -> Vec<String>;
-    /// The number of regular, non-hidden files directly in the change; `0` when it cannot be read.
-    fn file_count(&self, key: &ProjectKey, change: &ChangeRef) -> usize;
     /// A listed file's bytes and version, `None` when it is absent or cannot be read.
     fn read_file(&self, key: &ProjectKey, change: &ChangeRef, name: &str) -> Option<FileRead>;
     /// The active change `id` read once, when `active` (the IDs the caller read with `active_ids`) holds it, without

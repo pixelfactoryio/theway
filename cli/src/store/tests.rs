@@ -181,7 +181,11 @@ fn file_names_lists_change_yaml_then_the_markdown_files_file_count_counts_regula
         s.file_names(&key(), &active("add-a")),
         vec!["change.yaml", "spec.md", "notes.md", "Beta.md", "zeta.md"]
     );
-    assert_eq!(s.file_count(&key(), &active("add-a")), 6);
+    let ids = s.active_ids(&key()).expect("ids");
+    assert_eq!(
+        s.listing(&key(), &id("add-a"), &ids).map(|l| l.file_count),
+        Some(6)
+    );
     fs::remove_file(dir.join("change.yaml")).expect("rm");
     assert_eq!(s.file_names(&key(), &active("add-a"))[0], "spec.md");
     put(
@@ -195,7 +199,6 @@ fn file_names_lists_change_yaml_then_the_markdown_files_file_count_counts_regula
         s.file_names(&key(), &archived("2026-01-01-add-b")),
         vec!["spec.md"]
     );
-    assert_eq!(s.file_count(&key(), &archived("2026-01-01-add-b")), 1);
 }
 
 #[test]
@@ -457,7 +460,6 @@ fn a_reference_that_leaves_its_folder_is_absent() {
     let change = archived("2026-01-01-add-b/../../add-a");
     {
         assert_eq!(s.file_names(&key(), &change), Vec::<String>::new());
-        assert_eq!(s.file_count(&key(), &change), 0);
         assert_eq!(s.read_file(&key(), &change, "change.yaml"), None);
         assert_eq!(s.read_file(&key(), &change, "spec.md"), None);
         assert_eq!(
@@ -556,7 +558,6 @@ fn listing_reads_a_change_the_caller_listed_and_read_in_and_write_in_refuse_a_na
     assert_eq!(listing.names, ["change.yaml", "spec.md", "zeta.md"]);
     assert_eq!(listing.file_count, 4);
     assert_eq!(listing.names, s.file_names(&key(), &active("add-a")));
-    assert_eq!(listing.file_count, s.file_count(&key(), &active("add-a")));
 
     assert_eq!(
         s.read_in(&listing, "spec.md").map(|r| r.bytes),
