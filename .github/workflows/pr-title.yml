@@ -1,8 +1,7 @@
-# No checkout: pull_request_target must never run PR code
 name: pr-title
 
 on:
-  pull_request_target:
+  pull_request:
     types: [opened, reopened, edited, synchronize]
 
 jobs:
