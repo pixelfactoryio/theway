@@ -20,7 +20,19 @@ export const openGraphBase = {
   images: [{ url: `${siteUrl}/og.png`, width: 1200, height: 630, alt: title }],
 };
 
-export const installCommand = 'npx --yes @pixelfactoryio/theway@latest install';
+/* The install script's one-liners, the home page's install field: macOS and Linux first, no OS detection. */
+export const installCommands = [
+  {
+    os: 'macOS & Linux',
+    prompt: '$',
+    command: 'curl -fsSL https://github.com/pixelfactoryio/theway/releases/latest/download/install.sh | sh',
+  },
+  {
+    os: 'Windows',
+    prompt: 'PS>',
+    command: 'irm https://github.com/pixelfactoryio/theway/releases/latest/download/install.ps1 | iex',
+  },
+];
 
 /* The released version, read at build time from the repository's package.json (site/ builds from the repository). */
 export function version(): string {
