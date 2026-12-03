@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.1](https://github.com/pixelfactoryio/theway/compare/v0.28.0...v0.28.1) (2026-12-03)
+
+
+### Bug Fixes
+
+* **plugin:** name each install channel's update command in the update hints ([#214](https://github.com/pixelfactoryio/theway/issues/214)) ([4beabda](https://github.com/pixelfactoryio/theway/commit/4beabdadc224b0835f5f5fc6eb2bb0caf061f5f6))
+
 ## [0.28.0](https://github.com/pixelfactoryio/theway/compare/v0.27.2...v0.28.0) (2026-12-03)
 
 
