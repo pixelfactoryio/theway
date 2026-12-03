@@ -22,6 +22,8 @@ test("every command but the engineering alias names each install channel's updat
     const channels = [
       "`brew upgrade theway`",
       "`npm install -g @pixelfactoryio/theway@latest`",
+      "`curl -fsSL https://github.com/pixelfactoryio/theway/releases/latest/download/install.sh | sh`",
+      "`irm https://github.com/pixelfactoryio/theway/releases/latest/download/install.ps1 | iex`",
       "`npx --yes @pixelfactoryio/theway@latest install`",
     ]
     expect([f, channels.filter((c) => !update.includes(c))]).toEqual([f, []])
