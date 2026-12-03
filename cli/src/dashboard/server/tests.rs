@@ -157,7 +157,7 @@ fn line_counts_of_two_versions() {
 
 #[tokio::test]
 async fn a_body_past_the_collect_limit_gets_413_one_that_cannot_be_read_400() {
-    use crate::dashboard::server::over_limit;
+    use crate::dashboard::server::guards::over_limit;
     use axum::body::{Body, to_bytes};
     let limited = to_bytes(Body::from(vec![0u8; 3]), 2).await.unwrap_err();
     assert!(over_limit(&limited));

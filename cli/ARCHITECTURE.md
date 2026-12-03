@@ -269,9 +269,9 @@ The disk helpers install and uninstall share: write and run access, folder walks
 
 #### `dashboard::server`
 
-The axum app: the routes, the Content-Security-Policy with a style nonce, the Host and Origin guards, the write token, the body limit, the error log, and the embedded page bundle and fonts.
+The axum app: the routes, the Content-Security-Policy with a style nonce, the Host and Origin guards, the write token, the body limit, the error log, and the embedded page bundle and fonts. Its submodules: `respond` (the JSON responses), `guards` (the request layers), `page` (the page and its embedded assets) and `api` (the route handlers).
 
-**Architecture Invariant:** the only dashboard module that declares a route or a guard.
+**Architecture Invariant:** the only dashboard module, with its submodules, that declares a route or a guard.
 
 #### `dashboard::context`
 
@@ -299,7 +299,7 @@ The changes of a project and one change's page, with paths under the user's home
 
 #### `dashboard::files`
 
-The workflow and prompt files as the dashboard reads them, the check of a draft and a workflow's edit.
+The workflow and prompt files as the dashboard reads them, the check of a draft and a workflow's edit. Its submodules: `workflows` (the workflows list and a workflow's check lines), `prompts` (the prompts list, their uses and a prompt's check lines) and `file` (one file's read, check and edit).
 
 **Architecture Invariant:** reads only; every name comes from a listed project and a parsed file name.
 
@@ -323,7 +323,7 @@ The text a new empty workflow or prompt starts with.
 
 #### `dashboard::workflow`
 
-A workflow's text as its page reads and edits it: `draw` (the cards), `form` (the panels), `view` (the page) and `edit` (yaml-edit edits that keep every other byte).
+A workflow's text as its page reads and edits it: `draw` (the cards), `form` (the panels), `view` (the page) and `edit` (yaml-edit edits that keep every other byte). `edit` is split into `node` (the YAML node helpers), `with` (the `with` maps), `steps`, `matrix`, `on_fail` and `inputs` (the edits of each).
 
 **Architecture Invariant:** no I/O; every edited text is parsed again, and one that does not parse gives the input text back.
 
