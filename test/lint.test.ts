@@ -13,14 +13,25 @@ const PROMPTS = join(PLUGIN, "home", "prompts")
 const commands = readdirSync(COMMANDS).filter((f) => f.endsWith(".md"))
 const read = (path: string) => readFileSync(path, "utf-8")
 
-test("every command but the engineering alias points to the npx install", () => {
-  const missing = commands
-    .filter((f) => f !== "engineering.md")
-    .filter(
-      (f) =>
-        !read(join(COMMANDS, f)).includes("`npx --yes @pixelfactoryio/theway@latest install` then `/reload-plugins`"),
-    )
-  expect(missing).toEqual([])
+test("every command but the engineering alias names each install channel's update and theway install for setup", () => {
+  /** The line of `text` that holds `marker`. */
+  const lineWith = (text: string, marker: string) => text.split("\n").find((l) => l.includes(marker)) ?? ""
+  for (const f of commands.filter((f) => f !== "engineering.md")) {
+    const text = read(join(COMMANDS, f))
+    const update = lineWith(text, "error: unknown command")
+    const channels = [
+      "`brew upgrade theway`",
+      "`npm install -g @pixelfactoryio/theway@latest`",
+      "`npx --yes @pixelfactoryio/theway@latest install`",
+    ]
+    expect([f, channels.filter((c) => !update.includes(c))]).toEqual([f, []])
+    const setup = lineWith(text, "`<home>/standards/` or `<home>/templates/`")
+    expect([f, setup.includes("`theway install` then `/reload-plugins`"), setup.includes("npx")]).toEqual([
+      f,
+      true,
+      false,
+    ])
+  }
 })
 
 /** The `theway <subcommand>` calls of a text: in inline code or at the start of a code line. */
