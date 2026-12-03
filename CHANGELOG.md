@@ -1,5 +1,20 @@
 # Changelog
 
+## [0.28.0](https://github.com/pixelfactoryio/theway/compare/v0.27.2...v0.28.0) (2026-12-03)
+
+
+### Features
+
+* **ci:** build the six release binaries on pull requests and run the checks on macOS ([#205](https://github.com/pixelfactoryio/theway/issues/205)) ([7352394](https://github.com/pixelfactoryio/theway/commit/73523947bdb2c9068f5e9bcaece9062d9e075e11))
+* **cli:** remove the typescript cli and server and document the install channels ([#208](https://github.com/pixelfactoryio/theway/issues/208)) ([23b9c5b](https://github.com/pixelfactoryio/theway/commit/23b9c5b21e094b41e5f4014c4412a18f2c3a8a74))
+* **cli:** skip the binary copy under homebrew and npm and warn when the installed plugin is another version ([#206](https://github.com/pixelfactoryio/theway/issues/206)) ([45ba943](https://github.com/pixelfactoryio/theway/commit/45ba94318d32de459ffbf15aec74f2ba7be47592))
+* **release:** publish the binaries as release assets, a homebrew formula and an npm package with a launcher ([#207](https://github.com/pixelfactoryio/theway/issues/207)) ([9a8273a](https://github.com/pixelfactoryio/theway/commit/9a8273a1fccd6e46e1246409662cab3940455bb2))
+
+
+### Bug Fixes
+
+* **cli:** skip npm's node_modules/.bin folders when checking the path order on every platform ([#211](https://github.com/pixelfactoryio/theway/issues/211)) ([79d4b57](https://github.com/pixelfactoryio/theway/commit/79d4b5767d8beb49df9478c3dc8b7b5c7418ba1b))
+
 ## [0.27.2](https://github.com/pixelfactoryio/theway/compare/v0.27.1...v0.27.2) (2026-12-02)
 
 
