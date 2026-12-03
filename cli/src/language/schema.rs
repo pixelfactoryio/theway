@@ -6,7 +6,7 @@ use serde::Serialize;
 use std::sync::LazyLock;
 
 use crate::ids::PromptName;
-use crate::yaml_text::{Value, key_text};
+use crate::yaml::text::{Value, key_text};
 
 /// The models an agent or a model config key may name.
 pub const MODELS: [&str; 3] = ["opus", "sonnet", "haiku"];

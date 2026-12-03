@@ -1,7 +1,7 @@
 //! The text an Empty new workflow or prompt starts with.
 
-use crate::language_schema::VERSION;
-use crate::yaml_text::quoted_unless_plain;
+use crate::language::schema::VERSION;
+use crate::yaml::text::quoted_unless_plain;
 
 /// A text value as YAML on one line: plain when it reads back as itself, else double-quoted.
 pub fn yaml_value(value: &str) -> String {

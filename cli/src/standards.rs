@@ -9,7 +9,7 @@ use crate::io::{Env, read_text, shown};
 use crate::output::{print, warn_quiet, warning};
 use crate::project::project_key;
 use crate::text::{escaped, split_header};
-use crate::yaml_text::{Value, parse_yaml};
+use crate::yaml::text::{Value, parse_yaml};
 
 /// The phases a standard can apply to.
 pub const PHASES: [&str; 3] = ["engineering", "develop", "document"];

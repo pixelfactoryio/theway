@@ -1,7 +1,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::archive::{Note, Plan, Resolved, apply, plan, resolve};
+use crate::commands::archive::{Note, Plan, Resolved, apply, plan, resolve};
 use crate::error::CliError;
 use crate::ids::{ChangeId, ProjectKey};
 use crate::store::FileRead;

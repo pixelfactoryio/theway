@@ -1,6 +1,6 @@
 //! `theway next-id`: the next free member IDs of a series.
 
-use crate::change_names::MEMBER;
+use crate::change::names::MEMBER;
 use crate::error::CliError;
 use crate::ids::{ORDINAL, series_id_reason};
 use crate::io::Env;

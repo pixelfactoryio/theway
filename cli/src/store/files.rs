@@ -7,7 +7,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
-use crate::change_names::CHANGE_FILE;
+use crate::change::names::CHANGE_FILE;
 use crate::ids::{ChangeId, ProjectKey};
 use crate::io::{
     PathError, create_dir_all, is_dir, is_file, names_or_none, probe_write, read_names, rename,

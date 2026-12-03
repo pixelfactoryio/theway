@@ -3,9 +3,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::ids::{Kind, ProjectKey, StepFileName, WorkflowName};
+use crate::language::resolve::WorkflowError;
 use crate::language::{
-    Scope, WorkflowError, list_prompt_files, list_workflow_files, marked_path,
-    resolve_workflow_file,
+    Scope, list_prompt_files, list_workflow_files, marked_path, resolve_workflow_file,
 };
 use crate::step_files::{dirs_of, file_of, searched};
 

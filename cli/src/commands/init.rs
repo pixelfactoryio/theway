@@ -13,9 +13,9 @@ use crate::io::{
     PathError, create_dir_all, is_dir, remove_file, remove_file_force, shown, write_atomic,
 };
 use crate::language::parse_prompt_file;
-use crate::language_schema::VERSION;
+use crate::language::schema::VERSION;
 use crate::store::files::sha256;
-use crate::yaml_text::{Value, parse_yaml};
+use crate::yaml::text::{Value, parse_yaml};
 
 /// A shipped folder, relative to the plugin's `home/` and to the data home, with the extension of its files and, for
 /// a folder shared with the user's own files, the noun a kept file becomes one of.
@@ -100,7 +100,7 @@ fn retired<'a>(
 
 /// What `init` reads of the data home, once, before it writes anything.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Snapshot {
+struct Snapshot {
     pub home: PathBuf,
     /// The previous install's manifest, `None` when it is missing, unreadable or invalid.
     pub manifest: Option<Manifest>,
@@ -121,7 +121,7 @@ fn read(path: &Path) -> Result<Vec<u8>, PathError> {
 /// a template's backups, the bytes of every file theway no longer ships, and the `.default.<ext>` entries of each
 /// shared folder. A shipped folder that is not a folder has no entry. The error names a file or folder that exists
 /// and cannot be read.
-pub fn resolve(home: &Path) -> Result<Snapshot, PathError> {
+fn resolve(home: &Path) -> Result<Snapshot, PathError> {
     let mut snap = Snapshot {
         home: home.to_path_buf(),
         manifest: read_manifest(home),
@@ -184,7 +184,7 @@ pub fn resolve(home: &Path) -> Result<Snapshot, PathError> {
 
 /// One write `apply` performs.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Op {
+enum Op {
     /// Creates the folder and every missing one above it.
     CreateDir(PathBuf),
     /// Writes the file atomically.
@@ -197,7 +197,7 @@ pub enum Op {
 
 /// One step of the plan: a write, or a progress line (with its newline) printed once the writes before it are done.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Step {
+enum Step {
     Op(Op),
     Line(String),
 }
@@ -392,7 +392,7 @@ impl Planner<'_> {
 /// files: a file theway stops shipping is removed when unedited, and an orphan `.default.<ext>` copy is removed.
 /// Last come the manifest and `Initialized <home>`. The home it simulates is the snapshot with the plan's own writes
 /// and removals, never the disk.
-pub fn plan(snap: &Snapshot, enabled: &[String]) -> Vec<Step> {
+fn plan(snap: &Snapshot, enabled: &[String]) -> Vec<Step> {
     let mut p = Planner {
         snap,
         steps: Vec::new(),
@@ -442,7 +442,7 @@ fn run(op: &Op) -> Result<(), PathError> {
 
 /// Performs the steps in order, collecting each progress line once the writes before it are done; the first write
 /// that fails stops it, with its error after the lines collected so far.
-pub fn apply(steps: &[Step]) -> Initialized {
+fn apply(steps: &[Step]) -> Initialized {
     let mut lines = Vec::new();
     for step in steps {
         match step {

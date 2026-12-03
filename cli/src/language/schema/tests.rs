@@ -1,5 +1,5 @@
 use super::{Matrix, matrix_of};
-use crate::yaml_text::parse_yaml;
+use crate::yaml::text::parse_yaml;
 
 #[test]
 fn matrix_of_takes_one_param_key_with_a_non_empty_list_of_strings() {

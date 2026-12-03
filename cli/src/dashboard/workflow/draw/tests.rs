@@ -3,7 +3,7 @@
 use crate::dashboard::draw::{draw_workflow, is_default_text};
 use crate::dashboard::find_prompt::PromptHead;
 use crate::ids::{ProjectKey, PromptName};
-use crate::yaml_text::Doc;
+use crate::yaml::text::Doc;
 use serde_json::{Value as Json, json};
 
 fn prompt(

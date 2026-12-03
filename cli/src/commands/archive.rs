@@ -1,7 +1,7 @@
 //! `theway archive`: moves a change to `changes/archive/<date>-<change-id>`.
 
+use crate::change::names::CHANGE_FILE;
 use crate::change::{check_read, issue_lines};
-use crate::change_names::CHANGE_FILE;
 use crate::error::CliError;
 use crate::ids::{ChangeId, ProjectKey, parse_change_id};
 use crate::io::{Env, shown};

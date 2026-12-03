@@ -1,7 +1,7 @@
 //! `theway list`: the active and archived changes of the project.
 
 use crate::change::check_read;
-use crate::change_names::CHANGE_FILE;
+use crate::change::names::CHANGE_FILE;
 use crate::error::CliError;
 use crate::io::Env;
 use crate::output::{print, warning};
