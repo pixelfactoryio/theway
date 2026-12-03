@@ -15,7 +15,6 @@ const formula = (...args: string[]) => spawnSync(process.execPath, [SCRIPT, ...a
 const EXPECTED = `class Theway < Formula
   desc "Claude Code plugin for workflows of prompts"
   homepage "https://github.com/pixelfactoryio/theway"
-  version "1.2.3"
   license "MIT"
 
   if OS.mac? && Hardware::CPU.arm?
