@@ -45,7 +45,6 @@ export function formula(version: string, sumsText: string): string {
     "class Theway < Formula",
     '  desc "Claude Code plugin for workflows of prompts"',
     '  homepage "https://github.com/pixelfactoryio/theway"',
-    `  version "${version}"`,
     '  license "MIT"',
     "",
     archives.join("\n\n"),
