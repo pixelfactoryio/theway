@@ -85,9 +85,10 @@ Install folder not on `PATH` (install script, npx): exits 0 and prints the line 
 |---|---|
 | Install script | Run it again. |
 | Homebrew | `brew upgrade theway`, then `theway install`. |
+| Global npm install | `npm install -g @pixelfactoryio/theway@latest`, then `theway install`. |
 | npx | Run `npx --yes @pixelfactoryio/theway@latest install` again, not `npm update -g`, which keeps to the version range of the first install. |
 
-`theway install` updates the plugin and the shipped files: the install script and npx run it, after `brew upgrade` you run it. Until it runs, every command but install and uninstall warns:
+`theway install` updates the plugin and the shipped files: the install script and npx run it, after `brew upgrade` or `npm install -g` you run it. Until it runs, every command but install and uninstall warns:
 
 ```text
 theway: warning: the plugin in /home/you/.claude/skills/theway is 0.26.0 and theway is 0.27.0; run theway install, then /reload-plugins
