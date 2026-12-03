@@ -1,7 +1,7 @@
 //! Exports the version of the repository's `package.json` as `THEWAY_VERSION`, checks that the files the dashboard
 //! embeds exist, and reruns when `../plugin`, which the binary embeds, changes.
 
-/// The files `src/dashboard/server.rs` embeds, relative to this crate: the built client and the two fonts.
+/// The files `src/dashboard/server/page.rs` embeds, relative to this crate: the built client and the two fonts.
 const EMBEDDED: [&str; 4] = [
     "../src/dashboard/generated/app.js.txt",
     "../src/dashboard/generated/app.css.txt",

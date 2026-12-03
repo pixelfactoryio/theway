@@ -6,10 +6,11 @@ use std::fs;
 use std::path::Path;
 use std::str::FromStr;
 
+use crate::dashboard::edit::inputs::next_input_name;
 use crate::dashboard::edit::{
-    NoEdit, add_input, add_step, change_step_prompt, edit_text, move_step, next_input_name,
-    remove_input, remove_step, rename_input, rename_matrix_key, set_default, set_input_field,
-    set_matrix, set_matrix_values, set_on_fail, set_on_fail_model, set_on_fail_with, set_step_key,
+    NoEdit, add_input, add_step, change_step_prompt, edit_text, move_step, remove_input,
+    remove_step, rename_input, rename_matrix_key, set_default, set_input_field, set_matrix,
+    set_matrix_values, set_on_fail, set_on_fail_model, set_on_fail_with, set_step_key,
     set_step_with, set_tries, set_workflow_key,
 };
 use crate::dashboard::find_prompt::{PromptHead, PromptInputRow};
