@@ -14,7 +14,7 @@ The plugin files that install copies into Claude Code and the data home are embe
 ## Entry points
 
 - `main.rs` calls `cli::run`, the crate's only export. `run` parses the command line with clap, resolves the environment once (`io::Env::resolve`) for the commands that need it, checks the installed plugin's version against its own before every command except install and uninstall, runs the command, and turns its `CliError` into stderr lines and the exit code.
-- Each command is a `cmd_<name>` function in its own module (`list::cmd_list`, `archive::cmd_archive`, `install::cmd_install`, …). It prints its results, warnings and errors through `output`. Three other places print, also through `output`: `cli::run` (the version, an unknown command's lines, a command's error and the plugin-version warning), `dashboard::run` (its warnings and the dashboard's URL) and `dashboard::write::read_settings` (a warning when `dashboard.json` is not valid settings).
+- Each command is a `cmd_<name>` function in its own module (`commands::list::cmd_list`, `commands::archive::cmd_archive`, `install::cmd_install`, …). It prints its results, warnings and errors through `output`. Three other places print, also through `output`: `cli::run` (the version, an unknown command's lines, a command's error and the plugin-version warning), `dashboard::run` (its warnings and the dashboard's URL) and `dashboard::write::read_settings` (a warning when `dashboard.json` is not valid settings).
 - `dashboard::run` starts the server. Its routes are declared in one place, `dashboard::server::routes`: the page and its assets, `/api/projects/…` for projects and changes, `/api/workflows` and `/api/prompts` with each file's routes, `/api/check`, `/api/workflows/edit`, `/api/new-file-text`, `/api/changes/check` and `/api/dashboard`.
 
 ## Code map
@@ -57,9 +57,13 @@ The project of the current directory: its root (through `git rev-parse`), its ke
 
 ### `store`
 
-The port in front of the change data: the `ChangeStore` trait, and in `store::files` the implementation over the folders of a home. Callers address a project by key, a change by `ChangeRef` and a file by name.
+The port in front of the change data: the `ChangeStore` trait, and in `store::files` the implementation over the folders of a home. Callers address a project by key, a change by `ChangeRef` and a file by name. `store::files` takes only the change file name from `change::names`, which holds names only.
 
 **Architecture Invariant:** the only module that knows the change folder layout (`changes/<id>`, `changes/archive/<ref>`); every other module gets a change folder from `dir_of`.
+
+#### `store::files`
+
+The `ChangeStore` implementation over the folders of a home: the projects, their change folders, the archive moves and the compare-and-swap writes of a change file.
 
 ### `assets`
 
@@ -73,29 +77,23 @@ Text helpers: escaping, joining, a prompt's header and a path's segments.
 
 **Architecture Invariant:** reads no file, stream or environment.
 
-### `yaml_text`
+### `yaml`
+
+The YAML text helpers: `yaml::text` parses and writes YAML text, `yaml::splice` moves and removes block-list items as lines.
+
+**Architecture Invariant:** works on text only: reads no file, stream or environment.
+
+#### `yaml::text`
 
 YAML text: one parse gives the spanned node tree, the value with aliases resolved and the error with its line; and the YAML text of a value.
 
 **Architecture Invariant:** the only saphyr parser in the crate; reads no file, stream or environment.
 
-### `yaml_splice`
+#### `yaml::splice`
 
 Moving and removing the items of a block list as lines of text, so comments and blank lines keep their place.
 
 **Architecture Invariant:** works on text only.
-
-### `change_names`
-
-A change's file name (`change.yaml`) and the series member pattern.
-
-**Architecture Invariant:** holds names only, no I/O.
-
-### `change_text`
-
-The text of a `change.yaml`: its check, the lines of its issues, a change's status, and the edits `theway task done` makes.
-
-**Architecture Invariant:** reads no file, stream or environment.
 
 ### `change`
 
@@ -103,41 +101,71 @@ A change's `change.yaml` read and validated through the store, `theway change`, 
 
 **Architecture Invariant:** never writes a change file except through the store's compare-and-swap.
 
-### `archive`
+#### `change::names`
+
+A change's file name (`change.yaml`) and the series member pattern.
+
+**Architecture Invariant:** holds names only, no I/O.
+
+#### `change::text`
+
+The text of a `change.yaml`: its check, the lines of its issues, a change's status, and the edits `theway task done` makes.
+
+**Architecture Invariant:** reads no file, stream or environment.
+
+### `commands`
+
+The single-file command modules: `archive`, `context`, `list`, `next_id`, `path`, `validate_id` and `workflow`, one `theway <command>` each, and `init`, the data-home writes install runs.
+
+**Architecture Invariant:** a command prints only through `output`; `init` writes through `io` only.
+
+#### `commands::archive`
 
 `theway archive`: `resolve` reads the change once, `plan` decides with the date passed in, `apply` moves the change through the store.
 
 **Architecture Invariant:** `plan` reads no clock and no disk; the move goes through `ChangeStore::archive`.
 
-### `list`
+#### `commands::list`
 
 `theway list`: the active and archived changes of the project, and the folders the store skipped.
 
 **Architecture Invariant:** reads only.
 
-### `next_id`
+#### `commands::next_id`
 
 `theway next-id`: the next free member IDs of a series.
 
 **Architecture Invariant:** reads only.
 
-### `validate_id`
+#### `commands::validate_id`
 
 `theway validate-id`: checks a change or series ID.
 
 **Architecture Invariant:** reads nothing but its arguments.
 
-### `path`
+#### `commands::path`
 
 `theway path`: the data home, or a change folder from the store, with a warning when `THEWAY_HOME` and the pointer `Env` captured disagree.
 
 **Architecture Invariant:** reads only, and reads the pointer only from `Env`.
 
-### `context`
+#### `commands::context`
 
 `theway context`: the home, the project, its folder, the change folder from the store, the selected standards and the config, as one YAML document.
 
 **Architecture Invariant:** reads only.
+
+#### `commands::workflow`
+
+`theway workflow`: one workflow, checked and resolved, as JSON.
+
+**Architecture Invariant:** reads only.
+
+#### `commands::init`
+
+The data home install writes: `resolve` reads the home once into a `Snapshot`, `plan` decides every write and progress line without I/O, `apply` performs them.
+
+**Architecture Invariant:** `plan` does no I/O; `apply` writes through `io` only.
 
 ### `config`
 
@@ -163,35 +191,75 @@ Where the named workflow and prompt files are looked for, global and per project
 
 **Architecture Invariant:** reads only.
 
-### `language_schema`
-
-The `theway.workflow/v1beta1` vocabulary, the rules every reader of a workflow file shares, and the resolved-document types.
-
-**Architecture Invariant:** no I/O.
-
 ### `language`
 
 The workflow language: a workflow file and the prompts it names, checked and resolved, with every error collected in file order.
 
 **Architecture Invariant:** reads files through `io` (or the overlay the dashboard passes) and never writes.
 
-### `workflow`
+#### `language::schema`
 
-`theway workflow`: one workflow, checked and resolved, as JSON.
+The `theway.workflow/v1beta1` vocabulary, the rules every reader of a workflow file shares, and the resolved-document types.
 
-**Architecture Invariant:** reads only.
+**Architecture Invariant:** no I/O.
 
-### `init`
+#### `language::prompt`
 
-The data home install writes: `resolve` reads the home once into a `Snapshot`, `plan` decides every write and progress line without I/O, `apply` performs them.
+A prompt file: its header, its declared inputs and their kinds, and its body, parsed by `parse_prompt_file`.
 
-**Architecture Invariant:** `plan` does no I/O; `apply` writes through `io` only.
+#### `language::step`
+
+One step of a workflow file checked by `check_step`: its prompt, its `with` inputs, its matrix, its runs and its `on-fail`.
+
+#### `language::resolve`
+
+`resolve_workflow_file`: a workflow file and its steps resolved into the document, or `WorkflowError` with every error line in file order.
+
+#### `language::document`
+
+The resolved workflow document, its steps, runs and inputs, and its compact JSON form.
+
+#### `language::files`
+
+The workflow and prompt files of the home and of a project by `Scope`, their names and their listed items.
 
 ### `install`
 
-`theway install` and `theway uninstall`: the plugin in the Claude home, the data home through `init`, the permission rules of `settings.json`, the home pointer and the binary in the install dir. `InstallEnv::resolve` reads every outside input once, `plan` and `uninstall_plan` decide, `apply` and `uninstall_apply` write. Install resolves its channel, what put the running binary on the machine (Standalone, Npx, Npm, Homebrew): under Homebrew and Npm it neither copies the binary nor runs the PATH checks, and uninstall keeps the package manager's binary.
+`theway install` and `theway uninstall`: the plugin in the Claude home, the data home through `commands::init`, the permission rules of `settings.json`, the home pointer and the binary in the install dir. `InstallEnv::resolve` reads every outside input once, `plan` and `uninstall_plan` decide, `apply` and `uninstall_apply` write. Install resolves its channel, what put the running binary on the machine (Standalone, Npx, Npm, Homebrew): under Homebrew and Npm it neither copies the binary nor runs the PATH checks, and uninstall keeps the package manager's binary.
 
 **Architecture Invariant:** `InstallEnv::resolve` is the only other reader of the process environment; the plans never write, prompt or print; only `cmd_install` prompts, through `ask_home` and `ask_standards` (cliclack), and only `cmd_install` and `cmd_uninstall` print.
+
+#### `install::env`
+
+`InstallEnv`, every outside input install and uninstall read, resolved once: the user's home, the data home, the Claude home, the channel, the install dir, `PATH` and the running binary.
+
+#### `install::plan`
+
+The install `Plan`, decided from `InstallEnv` and the `Request`: the chosen data home, the refusals, the write targets and the settings to write.
+
+#### `install::apply`
+
+The writes of install in their order, and the lines and warnings it prints once they are done.
+
+#### `install::uninstall`
+
+The uninstall plan, its removals and its line.
+
+#### `install::settings`
+
+The permission rules for a data home, and the `settings.json` read, its refusals and its write.
+
+#### `install::files`
+
+The files install writes: the plugin folder, the binary in the install dir with the Windows aside copy, and the home pointer.
+
+#### `install::on_path`
+
+The `PATH` check after install: the theway copies on `PATH`, the hint to add the install dir and the warning when another copy comes first.
+
+#### `install::disk`
+
+The disk helpers install and uninstall share: write and run access, folder walks, recursive removal and path identities.
 
 ### `dashboard`
 
@@ -283,7 +351,7 @@ Change IDs, project keys, workflow and prompt names are newtypes parsed at the b
 
 ### YAML
 
-`yaml_text` is the only saphyr parser; yaml-edit edits text in place where comments and layout must survive. One operation parses a text once: the `PARSES` counter in `yaml_text` lets a test assert it.
+`yaml::text` is the only saphyr parser; yaml-edit edits text in place where comments and layout must survive. One operation parses a text once: the `PARSES` counter in `yaml::text` lets a test assert it.
 
 ### The dashboard runtime
 
@@ -295,7 +363,7 @@ The plugin is embedded with rust-embed and read through `assets`. The dashboard 
 
 ### The foundation layer
 
-`error`, `ids`, `io`, `output`, `project` and `store` depend on each other in a cycle: `error` wraps `PathError` and `StoreError`, `store::files` uses `project`'s folders, `project` prints through `output`. They are one layer, below every command module and the dashboard.
+`error`, `ids`, `io`, `output`, `project` and `store` depend on each other in a cycle: `error` wraps `PathError` and `StoreError`, `store::files` uses `project`'s folders, `project` prints through `output`. `store::files` takes only the change file name (`CHANGE_FILE`) from `change::names`, which holds names only and does no I/O, so the foundation layer depends on no command logic. They are one layer, below every command module and the dashboard.
 
 ### Testing
 
@@ -317,4 +385,4 @@ The sanctioned sites carry `#[expect(clippy::disallowed_methods, reason = "…")
 
 `build.rs` is linted with the crate. Its `main` returns its error instead of panicking; its `println!` lines are Cargo's protocol, which clippy exempts in build scripts.
 
-A bun test in `test/lint.test.ts` keeps this document's code map in step with the modules declared in `lib.rs` and `dashboard.rs`.
+A bun test in `test/lint.test.ts` keeps this document's code map in step with the modules declared in `lib.rs` and in each module root.
