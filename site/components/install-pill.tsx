@@ -29,8 +29,12 @@ export function InstallPill({ commands, className = '' }: { commands: readonly I
             </TabsTrigger>
           ))}
         </TabsList>
-        <Link href="/docs/installation/" className="text-right text-xs text-blue hover:underline">
-          Other ways to install
+        <Link
+          href="/docs/installation/"
+          aria-label="Other ways to install"
+          className="whitespace-nowrap text-xs text-blue hover:underline"
+        >
+          Other ways<span className="max-sm:hidden"> to install</span>
         </Link>
       </div>
       {commands.map((c) => (
@@ -42,17 +46,22 @@ export function InstallPill({ commands, className = '' }: { commands: readonly I
   );
 }
 
+// A long command wraps at its spaces and after each "/" of its URL, never inside a word
+function breakAfterSlashes(command: string) {
+  return command.split('/').flatMap((part, i, parts) => (i < parts.length - 1 ? [part, '/', <wbr key={i} />] : [part]));
+}
+
 function CommandLine({ prompt, command }: InstallCommand) {
   const [checked, onClick] = useCopyButton(() => navigator.clipboard.writeText(command));
 
   return (
     <div className="flex min-h-8 min-w-0 items-center gap-2.5 font-mono text-code">
       {/* The prompt runs inline with the command, so a wrapped command keeps it on its first line */}
-      <span className="min-w-0 [overflow-wrap:anywhere]">
+      <span className="min-w-0">
         <span aria-hidden="true" className="select-none text-dim">
           {prompt}{' '}
         </span>
-        <code>{command}</code>
+        <code>{breakAfterSlashes(command)}</code>
       </span>
       <button
         type="button"
