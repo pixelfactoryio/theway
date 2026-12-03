@@ -105,7 +105,7 @@ test("only output.rs and main.rs write to stdout or stderr in cli/src", () => {
 })
 
 test("the change text modules of cli/src read no file, stream or environment", () => {
-  const readers = ["change_text.rs", "yaml_text.rs", "text.rs", "change_names.rs"]
+  const readers = ["change/text.rs", "yaml/text.rs", "text.rs", "change/names.rs"]
     .map((f) => join(REPO, "cli", "src", f))
     .filter((f) => /std::(?:fs|io|env)\b/.test(read(f)))
     .map((f) => relative(REPO, f))

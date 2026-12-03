@@ -1,12 +1,15 @@
 //! A change's `change.yaml`: its description and ordered tasks, validated on every read; `theway change` and
 //! `theway task done`.
 
+pub mod names;
+pub mod text;
+
 use regex::Regex;
 use serde_json::json;
 use std::sync::LazyLock;
 
-use crate::change_names::CHANGE_FILE;
-use crate::change_text::{ChangeCheck, ChangeEdit, check_change_text, edited_checked};
+use crate::change::names::CHANGE_FILE;
+use crate::change::text::{ChangeCheck, ChangeEdit, check_change_text, edited_checked};
 use crate::error::CliError;
 use crate::ids::{ChangeId, ProjectKey, parse_change_id};
 use crate::io::{Env, shown};

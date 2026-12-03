@@ -13,9 +13,9 @@ use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 use serde_json::{Map, Value as Json};
 
 use crate::assets::plugin_files;
+use crate::commands::init::init;
 use crate::config::opt_in_keys;
 use crate::error::CliError;
-use crate::init::init;
 use crate::io::{
     Env, HomeSource, PathError, create_dir_all, home_from, is_dir, is_file, no_home, normalize,
     remove_dir_all, remove_file, remove_file_force, remove_if_empty, rename, resolve_path, shown,

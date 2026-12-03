@@ -5,8 +5,8 @@ use std::collections::BTreeMap;
 use std::path::{MAIN_SEPARATOR_STR, Path};
 
 use crate::change::check_read;
-use crate::change_names::{CHANGE_FILE, MEMBER};
-use crate::change_text::{ChangeTask, change_status, change_text_errors};
+use crate::change::names::{CHANGE_FILE, MEMBER};
+use crate::change::text::{ChangeTask, change_status, change_text_errors};
 use crate::ids::{ChangeId, ProjectKey};
 use crate::io::shown;
 use crate::store::{ArchiveEntry, ChangeRef, ChangeStore};

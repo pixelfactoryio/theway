@@ -11,7 +11,7 @@ use crate::ids::ProjectKey;
 use crate::language_schema::{
     RunsOn, VERSION, is_default_workflow, matrix_of, prompt_ref, step_runs_on,
 };
-use crate::yaml_text::{Doc, Node, Value, key_text};
+use crate::yaml::text::{Doc, Node, Value, key_text};
 
 /// A line naming another file: `workflows/<name>.yaml: ` or `prompts/<name>.md: `.
 pub static FILE_PREFIX: LazyLock<Regex> = LazyLock::new(|| {

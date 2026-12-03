@@ -20,7 +20,7 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
-use crate::change_text::change_text_errors;
+use crate::change::text::change_text_errors;
 use crate::ids::{ChangeId, Kind, ProjectKey, StepFileName};
 use crate::store::ChangeStore;
 use crate::text::escaped;

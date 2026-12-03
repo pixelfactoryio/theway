@@ -9,7 +9,7 @@ use crate::project::{project_dir, project_key};
 use crate::standards::{check_phase, select_standards};
 use crate::store::files::file_store;
 use crate::store::{ChangeRef, ChangeStore};
-use crate::yaml_text::{Value, stringify};
+use crate::yaml::text::{Value, stringify};
 
 /// `theway context <engineering|develop|document> [<change-id>] [--project <key>]`: `home`, `project` (the key),
 /// `project_dir`, `change_dir` (only with a change id), `standards` (as `theway standards` selects them) and

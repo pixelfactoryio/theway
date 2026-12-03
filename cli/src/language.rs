@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use crate::change_text::non_empty;
+use crate::change::text::non_empty;
 use crate::ids::{ChangeId, Kind, ProjectKey, PromptName, StepFileName, WorkflowName};
 use crate::io::{Overlay, read_text_in, shown};
 use crate::language_schema::{
@@ -15,7 +15,7 @@ use crate::language_schema::{
 };
 use crate::step_files::{dirs_of, file_of, names_in, searched};
 use crate::text::{escaped, split_header};
-use crate::yaml_text::{Value, key_text, parse_yaml, scalar_text};
+use crate::yaml::text::{Value, key_text, parse_yaml, scalar_text};
 
 /// The version of the language this one replaces.
 const V1: &str = "theway.workflow/v1";

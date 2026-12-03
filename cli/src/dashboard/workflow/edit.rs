@@ -9,8 +9,8 @@ use yaml_edit::{Mapping, Scalar, ScalarStyle, ScalarValue, Sequence, YamlFile, Y
 use crate::dashboard::find_prompt::PromptHead;
 use crate::ids::ProjectKey;
 use crate::language_schema::{REF, prompt_uses};
-use crate::yaml_splice::{block_spans, comment_ranges, dash_before, line_start, moved, removed};
-use crate::yaml_text::{Value, json_string, parse_yaml, quoted_unless_plain, reads_plain};
+use crate::yaml::splice::{block_spans, comment_ranges, dash_before, line_start, moved, removed};
+use crate::yaml::text::{Value, json_string, parse_yaml, quoted_unless_plain, reads_plain};
 
 use crate::dashboard::requests::{FieldValue, InputKey, PromptKey, WorkflowEdit};
 
@@ -163,7 +163,7 @@ fn key_string(key: &YamlNode) -> String {
     match key {
         YamlNode::Scalar(s) => match value_of(&s.value()) {
             Value::Str(v) => v,
-            v => crate::yaml_text::key_text(&v),
+            v => crate::yaml::text::key_text(&v),
         },
         other => other.to_string(),
     }

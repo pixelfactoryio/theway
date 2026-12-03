@@ -3,7 +3,7 @@
 use crate::dashboard::find_prompt::PromptHead;
 use crate::dashboard::view::workflow_view;
 use crate::ids::PromptName;
-use crate::yaml_text::PARSES;
+use crate::yaml::text::PARSES;
 
 #[test]
 fn a_workflow_view_parses_its_text_once() {

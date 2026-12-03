@@ -1,8 +1,8 @@
-use crate::change_text::{
+use crate::change::text::{
     ActiveStatus, Change, ChangeEdit, ChangeTask, change_status, change_text_errors,
     check_change_text, edited_checked, refusal,
 };
-use crate::yaml_text::{Value, parse_yaml};
+use crate::yaml::text::{Value, parse_yaml};
 
 const V: &str = "version: theway.change/v1beta1\n";
 const D: &str = "description: Do it\n";

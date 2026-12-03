@@ -5,7 +5,7 @@ use std::str::FromStr;
 use yaml_edit::{YamlFile, YamlNode};
 
 use crate::text::{Segment, escaped, path_segments};
-use crate::yaml_text::{Doc, Node, NodeKind, Value, key_text};
+use crate::yaml::text::{Doc, Node, NodeKind, Value, key_text};
 
 pub const CHANGE_VERSION: &str = "theway.change/v1beta1";
 

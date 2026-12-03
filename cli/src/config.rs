@@ -10,7 +10,7 @@ use crate::ids::ProjectKey;
 use crate::io::{Env, is_file, md_files, read_text};
 use crate::output::{print, warn_loud, warning};
 use crate::project::{project_dir, project_key};
-use crate::yaml_text::{Value, key_text, parse_yaml, stringify};
+use crate::yaml::text::{Value, key_text, parse_yaml, stringify};
 
 /// The shipped opt-in standards of `<home>/standards/`, in output order: off unless their switch is on.
 const OPT_IN: [&str; 4] = [

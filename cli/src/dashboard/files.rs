@@ -23,7 +23,7 @@ use crate::project::project_dir;
 use crate::store::ChangeStore;
 use crate::store::files::sha256;
 use crate::text::{Segment, join_and, path_segments, split_header};
-use crate::yaml_text::{Doc, Value, parse_yaml};
+use crate::yaml::text::{Doc, Value, parse_yaml};
 
 use super::changes::tilde;
 use super::context::{Answer, Ctx, listed_project};

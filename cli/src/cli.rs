@@ -7,12 +7,10 @@ use serde_json::Value as Json;
 use std::path::Path;
 use std::process::ExitCode;
 
+use crate::commands::{archive, context, list, next_id, path, validate_id, workflow};
 use crate::error::CliError;
 use crate::io::{Env, read_bytes, shown};
-use crate::{
-    archive, authority, change, config, context, dashboard, install, list, next_id, output, path,
-    project, standards, validate_id, workflow,
-};
+use crate::{authority, change, config, dashboard, install, output, project, standards};
 
 /// A `<change-id>` or `--home` value: any text but the empty one.
 fn non_empty(value: &str) -> Result<String, String> {
