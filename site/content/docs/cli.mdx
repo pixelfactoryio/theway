@@ -23,7 +23,7 @@ theway validate-id <id> [--series]
 theway next-id <series-id> [--count <n>] [--project <key>]
 ```
 
-Installed at `~/.local/bin/theway` (or `$THEWAY_INSTALL_DIR/theway`) by the install script and npx; Homebrew and a global npm install keep their own. The slash commands call plain `theway`: its folder must be on `PATH`. See [Installation](./installation.mdx#requirements).
+Installed at `~/.local/bin/theway` (or `$THEWAY_INSTALL_DIR/theway`) by the install script and npx; Homebrew and a global npm install keep their own. The slash commands call plain `theway`: its folder must be on `PATH`. See [Installation](./installation.mdx#install-script-recommended).
 
 - `--version`, `-V`: prints the version.
 - Errors: `theway: <message>` on stderr, exit 1. Warnings: `theway: warning: <message>` on stderr, exit code unchanged.
@@ -54,7 +54,7 @@ Project files: `<home>/projects/<key>/`. The key is derived from the current dir
 theway install [--home <path>] [--standards <keys>]
 ```
 
-The install script and npx run it; after `brew install`, `brew upgrade` or `npm install -g`, run it yourself. See [Channels](./installation.mdx#channels).
+The install script and npx run it; after `brew install`, `brew upgrade` or `npm install -g`, run it yourself. See [Installation](./installation.mdx).
 
 Copies the plugin to `~/.claude/skills/theway` and, for the install script and npx, the binary to the install folder; sets up the data home, writes or removes the pointer file and adds theway's permission rules to `~/.claude/settings.json`. See [What install writes](./installation.mdx#what-install-writes).
 

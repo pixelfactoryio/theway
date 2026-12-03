@@ -14,6 +14,8 @@ The shipped workflows are spec-first: `/theway:engineering` writes a spec and an
 
 ## Install
 
+### Install script (recommended)
+
 macOS, Linux:
 
 ```bash
@@ -26,18 +28,25 @@ Windows (PowerShell):
 irm https://github.com/pixelfactoryio/theway/releases/latest/download/install.ps1 | iex
 ```
 
-Homebrew:
+### Homebrew
 
 ```bash
 brew install pixelfactoryio/tools/theway
 theway install
 ```
 
-npm:
+### npm
+
+```bash
+npm install -g @pixelfactoryio/theway
+theway install
+```
 
 ```bash
 npx --yes @pixelfactoryio/theway@latest install
 ```
+
+### Pin to a release
 
 Pin to a release: `THEWAY_VERSION=X.Y.Z` for the install scripts, `@X.Y.Z` for npx:
 
@@ -45,6 +54,8 @@ Pin to a release: `THEWAY_VERSION=X.Y.Z` for the install scripts, `@X.Y.Z` for n
 curl -fsSL https://github.com/pixelfactoryio/theway/releases/latest/download/install.sh | THEWAY_VERSION=X.Y.Z sh
 npx --yes @pixelfactoryio/theway@X.Y.Z install
 ```
+
+Options, updates and uninstall: [Installation](https://pixelfactoryio.github.io/theway/docs/installation/).
 
 ## Documentation
 

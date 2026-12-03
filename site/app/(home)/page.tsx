@@ -11,7 +11,7 @@ import { WorkflowDemo } from '@/components/workflow-demo';
 import { commandDescription } from '@/lib/commands';
 import { githubUrl } from '@/lib/layout.shared';
 import { inlineCode } from '@/lib/inline-code';
-import { column, installCommand, openGraphBase, pageUrl, tagline, title } from '@/lib/site';
+import { column, installCommands, openGraphBase, pageUrl, tagline, title } from '@/lib/site';
 
 export const metadata: Metadata = {
   alternates: { canonical: pageUrl('/') },
@@ -396,7 +396,7 @@ export default function HomePage() {
             </p>
           </div>
           <div className="flex min-w-0 max-w-[31rem] flex-col gap-2.5">
-            <InstallPill command={installCommand} />
+            <InstallPill commands={installCommands} />
             <div className="grid gap-2.5 sm:grid-cols-2">
               <Link href="/docs/" className={`${button} bg-action text-white hover:bg-action/90`}>
                 Read the docs
@@ -557,7 +557,7 @@ export default function HomePage() {
               start a new session or run <code>/reload-plugins</code>.
             </p>
           </div>
-          <InstallPill command={installCommand} className="w-full md:w-auto md:shrink-0" />
+          <InstallPill commands={installCommands} className="w-full md:w-[31rem] md:shrink-0" />
         </div>
       </section>
 

@@ -3,57 +3,91 @@ title: Installation
 description: Install, update, pin and uninstall theway, and the files install writes.
 ---
 
-```text
-curl -fsSL https://github.com/pixelfactoryio/theway/releases/latest/download/install.sh | sh [-s -- <options>]
-irm https://github.com/pixelfactoryio/theway/releases/latest/download/install.ps1 | iex
-brew install pixelfactoryio/tools/theway && theway install [<options>]
-npx --yes @pixelfactoryio/theway@latest install [<options>]
-theway uninstall
-```
-
-`<options>`: `[--home <path>] [--standards <keys>|none]`.
+import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 
 ## Requirements
 
 - macOS, Linux (x86_64, arm64) or Windows (x64, arm64).
 - Claude Code.
 - Node.js, for npm only.
-- For the install script and npx: `~/.local/bin` (or `THEWAY_INSTALL_DIR`) on `PATH`. The commands call plain `theway`; otherwise they fail with `theway: command not found`. Not on `PATH`: add `export PATH="$HOME/.local/bin:$PATH"` to the shell profile, then start Claude Code from a new shell. Homebrew and a global npm install put `theway` on `PATH` themselves.
 
-Windows: install writes `theway.exe` to `%USERPROFILE%\.local\bin`. Paths accept `~\` as well as `~/`. A home not on a drive letter (`\\server\share\…`) is refused.
+## Install script (recommended)
 
-## Channels
+Needs no Node.js. It downloads the release binary for this machine, checks it against the release's `SHA256SUMS`, then runs `theway install`, which copies the binary to `~/.local/bin` (or `THEWAY_INSTALL_DIR`).
 
-Each channel puts the binary on the machine, then runs `theway install`, which writes the plugin and the data home.
+<Tabs groupId="os" items={['macOS & Linux', 'Windows']} persist>
+<Tab value="macOS & Linux">
 
-| Channel | The binary |
-|---|---|
-| Install script, `install.sh` (macOS, Linux) or `install.ps1` (Windows) | Downloaded from the release, checked against its `SHA256SUMS`, copied to `~/.local/bin` |
-| Homebrew (macOS, Linux) | Owned by Homebrew; install copies nothing |
-| npx | The package's binary, copied to `~/.local/bin` |
+```bash
+curl -fsSL https://github.com/pixelfactoryio/theway/releases/latest/download/install.sh | sh
+```
 
-A global npm install (`npm install -g @pixelfactoryio/theway`, then `theway install`) runs the package's binary in place: npm owns it and install copies nothing.
+</Tab>
+<Tab value="Windows">
 
-Options per channel:
+```powershell
+irm https://github.com/pixelfactoryio/theway/releases/latest/download/install.ps1 | iex
+```
+
+</Tab>
+</Tabs>
+
+With options:
+
+<Tabs groupId="os" items={['macOS & Linux', 'Windows']} persist>
+<Tab value="macOS & Linux">
 
 ```bash
 curl -fsSL https://github.com/pixelfactoryio/theway/releases/latest/download/install.sh | sh -s -- --home <path> --standards <keys>
 ```
 
+</Tab>
+<Tab value="Windows">
+
 ```powershell
 & ([scriptblock]::Create((irm https://github.com/pixelfactoryio/theway/releases/latest/download/install.ps1))) --home <path> --standards <keys>
 ```
 
+</Tab>
+</Tabs>
+
+For the install script and npx: `~/.local/bin` (or `THEWAY_INSTALL_DIR`) on `PATH`. The commands call plain `theway`; otherwise they fail with `theway: command not found`. Not on `PATH`: add `export PATH="$HOME/.local/bin:$PATH"` to the shell profile, then start Claude Code from a new shell. Homebrew and a global npm install put `theway` on `PATH` themselves.
+
+Windows: install writes `theway.exe` to `%USERPROFILE%\.local\bin`. Paths accept `~\` as well as `~/`. A home not on a drive letter (`\\server\share\…`) is refused.
+
+## Homebrew
+
 ```bash
-theway install --home <path> --standards <keys>
-npx --yes @pixelfactoryio/theway@latest install --home <path> --standards <keys>
+brew install pixelfactoryio/tools/theway
+theway install [<options>]
 ```
 
 Homebrew: after `brew tap pixelfactoryio/tools`, a short-name `brew install theway` needs the formula trusted first: `brew trust --formula pixelfactoryio/tools/theway`.
 
-## Install
+## npm
 
-Run one channel's install line from [Channels](#channels), then start a new Claude Code session or run `/reload-plugins`.
+Needs Node.js.
+
+### Global install
+
+```bash
+npm install -g @pixelfactoryio/theway
+theway install [<options>]
+```
+
+### npx
+
+```bash
+npx --yes @pixelfactoryio/theway@latest install [<options>]
+```
+
+Copies the package's binary to `~/.local/bin`, as the install script does, so the same `PATH` rule applies.
+
+## Options and questions
+
+After any method, start a new Claude Code session or run `/reload-plugins`.
+
+`<options>`: `[--home <path>] [--standards <keys>|none]`.
 
 First install from a terminal asks, before writing anything:
 
@@ -96,13 +130,25 @@ theway: warning: the plugin in /home/you/.claude/skills/theway is 0.26.0 and the
 
 ## Pin to a release
 
+<Tabs groupId="os" items={['macOS & Linux', 'Windows']} persist>
+<Tab value="macOS & Linux">
+
 ```bash
 curl -fsSL https://github.com/pixelfactoryio/theway/releases/latest/download/install.sh | THEWAY_VERSION=X.Y.Z sh
-npx --yes @pixelfactoryio/theway@X.Y.Z install
 ```
+
+</Tab>
+<Tab value="Windows">
 
 ```powershell
 $env:THEWAY_VERSION = 'X.Y.Z'; irm https://github.com/pixelfactoryio/theway/releases/latest/download/install.ps1 | iex
+```
+
+</Tab>
+</Tabs>
+
+```bash
+npx --yes @pixelfactoryio/theway@X.Y.Z install
 ```
 
 Versions: [releases](https://github.com/pixelfactoryio/theway/releases). The install scripts pin 0.28.0 or later: earlier releases have no binaries.
