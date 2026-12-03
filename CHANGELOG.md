@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.28.2](https://github.com/pixelfactoryio/theway/compare/v0.28.1...v0.28.2) (2026-12-03)
+
+
+### Bug Fixes
+
+* **plugin:** name the install script in the update hint ([#218](https://github.com/pixelfactoryio/theway/issues/218)) ([d876bbe](https://github.com/pixelfactoryio/theway/commit/d876bbecbbb61618bcc2db8b091eef74ed741ee4))
+
 ## [0.28.1](https://github.com/pixelfactoryio/theway/compare/v0.28.0...v0.28.1) (2026-12-03)
 
 
