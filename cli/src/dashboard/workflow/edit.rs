@@ -8,7 +8,7 @@ use yaml_edit::{Mapping, Scalar, ScalarStyle, ScalarValue, Sequence, YamlFile, Y
 
 use crate::dashboard::find_prompt::PromptHead;
 use crate::ids::ProjectKey;
-use crate::language_schema::{REF, prompt_uses};
+use crate::language::schema::{REF, prompt_uses};
 use crate::yaml::splice::{block_spans, comment_ranges, dash_before, line_start, moved, removed};
 use crate::yaml::text::{Value, json_string, parse_yaml, quoted_unless_plain, reads_plain};
 

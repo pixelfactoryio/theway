@@ -4,7 +4,7 @@ use serde_json::{Value as Json, json};
 
 use crate::dashboard::find_prompt::{PromptHead, find_prompt};
 use crate::ids::ProjectKey;
-use crate::language_schema::prompt_ref;
+use crate::language::schema::prompt_ref;
 use crate::yaml::text::{Doc, Node, Value, key_text, scalar_text};
 
 /// The text of a map key: a scalar's text, an alias's value's, else the key's source (a key that is not a scalar

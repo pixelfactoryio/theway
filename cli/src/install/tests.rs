@@ -5,7 +5,10 @@ use serde_json::json;
 use tempfile::TempDir;
 
 use super::*;
+use super::{apply::*, disk::*, env::*, files::*, on_path::*, plan::*, settings::*};
 use crate::config::opt_in_keys;
+use crate::error::CliError;
+use crate::io::{HomeSource, shown, temp_path};
 
 #[test]
 fn rule_path_is_abs_on_posix_and_drive_form_on_windows() {

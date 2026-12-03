@@ -8,7 +8,7 @@ use std::sync::LazyLock;
 
 use crate::dashboard::find_prompt::{PromptHead, find_prompt};
 use crate::ids::ProjectKey;
-use crate::language_schema::{
+use crate::language::schema::{
     RunsOn, VERSION, is_default_workflow, matrix_of, prompt_ref, step_runs_on,
 };
 use crate::yaml::text::{Doc, Node, Value, key_text};

@@ -13,7 +13,7 @@ use crate::io::{
     PathError, create_dir_all, is_dir, remove_file, remove_file_force, shown, write_atomic,
 };
 use crate::language::parse_prompt_file;
-use crate::language_schema::VERSION;
+use crate::language::schema::VERSION;
 use crate::store::files::sha256;
 use crate::yaml::text::{Value, parse_yaml};
 

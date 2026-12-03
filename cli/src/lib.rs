@@ -12,7 +12,6 @@ mod ids;
 mod install;
 mod io;
 mod language;
-mod language_schema;
 mod output;
 mod project;
 mod standards;

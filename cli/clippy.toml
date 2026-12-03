@@ -19,7 +19,7 @@ disallowed-methods = [
     { path = "std::env::current_dir", reason = "the current directory is read once, by Env::resolve", replacement = "crate::io::Env" },
     { path = "std::env::set_current_dir", reason = "the current directory is read once, by Env::resolve", replacement = "crate::io::Env" },
     { path = "std::env::home_dir", reason = "the user's home folder is read once, by Env::resolve", replacement = "crate::io::Env" },
-    { path = "std::env::current_exe", reason = "the running binary is read once, by InstallEnv::resolve", replacement = "crate::install::InstallEnv" },
+    { path = "std::env::current_exe", reason = "the running binary is read once, by InstallEnv::resolve", replacement = "crate::install::env::InstallEnv" },
     { path = "std::io::stdout", reason = "only output.rs writes to stdout", replacement = "crate::output::print" },
     { path = "std::io::stderr", reason = "only output.rs writes to stderr", replacement = "crate::output::warning" },
     { path = "std::process::exit", reason = "a command returns its error to cli::run, which maps it to the exit code", replacement = "crate::error::CliError" },
