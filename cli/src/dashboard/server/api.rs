@@ -1,13 +1,20 @@
-//! The route handlers: the read API, a draft's check and edit, each file's routes, a change's files and the settings.
+//! The route handlers: the read API, the stream of the home's changes, a draft's check and edit, each file's routes, a
+//! change's files and the settings.
 
 use axum::Router;
 use axum::extract::rejection::PathRejection;
 use axum::extract::{Extension, Path, State};
 use axum::http::StatusCode;
 use axum::response::Response;
+use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::{get, post};
+use futures_util::Stream;
+use futures_util::stream::unfold;
 use serde_json::{Value as Json, json};
+use std::convert::Infallible;
 use std::sync::Arc;
+use std::time::Duration;
+use tokio::sync::broadcast::error::RecvError;
 
 use crate::change::text::change_text_errors;
 use crate::ids::{ChangeId, Kind, ProjectKey, StepFileName};
@@ -30,6 +37,27 @@ use crate::dashboard::write::{
 use super::guards::Collected;
 use super::respond::{not_found, ok, params, reply};
 use super::{HandlerError, S, Shared};
+
+/// How often an `/api/events` stream sends a keep-alive comment.
+const KEEP_ALIVE: Duration = Duration::from_secs(15);
+
+/// `GET /api/events`: an event `changed` for each batch of changes under the home, and a keep-alive comment every 15 s.
+/// The stream subscribes before the response is returned, so a change made once its headers have arrived is sent. A
+/// stream that fell behind sends one `changed`. A browser dispatches no event without a data line, so each carries
+/// `data: changed`.
+pub(super) async fn api_events(State(s): S) -> Sse<impl Stream<Item = Result<Event, Infallible>>> {
+    let changes = s.changed.subscribe();
+    let stream = unfold(changes, |mut changes| async move {
+        match changes.recv().await {
+            Ok(()) | Err(RecvError::Lagged(_)) => Some((
+                Ok(Event::default().event("changed").data("changed")),
+                changes,
+            )),
+            Err(RecvError::Closed) => None,
+        }
+    });
+    Sse::new(stream).keep_alive(KeepAlive::new().interval(KEEP_ALIVE))
+}
 
 pub(super) async fn api_projects(State(s): S) -> Response {
     let list = projects(&s.ctx);

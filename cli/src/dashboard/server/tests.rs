@@ -1,14 +1,18 @@
-//! The dashboard's app on a fixed port, a route that fails, the body limit, and the history's line counts.
+//! The dashboard's app on a fixed port, a route that fails, the body limit, the stream of the home's changes, and the
+//! history's line counts.
 
 use axum::Router;
 use axum::response::Response;
 use axum::routing::get;
 use regex::Regex;
 use std::sync::{Arc, Mutex};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use std::time::Duration;
+use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::broadcast::{Sender, channel};
 
 use crate::dashboard::server::{HandlerError, Log, app, app_with};
+use crate::dashboard::watch::watch;
 use crate::dashboard::write::line_counts;
 
 const TOKEN: &str = "abababababababababababababababababababababababababababababababab";
@@ -76,6 +80,11 @@ fn sink() -> (Log, Arc<Mutex<Vec<String>>>) {
     (log, lines)
 }
 
+/// A channel of changes nothing sends to.
+fn quiet() -> Sender<()> {
+    channel(1).0
+}
+
 #[tokio::test]
 async fn on_port_80_a_loopback_host_with_no_port_is_served_a_foreign_host_still_gets_403() {
     let home = tempfile::tempdir().unwrap();
@@ -86,6 +95,7 @@ async fn on_port_80_a_loopback_host_with_no_port_is_served_a_foreign_host_still_
         80,
         None,
         TOKEN.to_string(),
+        quiet(),
         log,
     ))
     .await;
@@ -169,6 +179,7 @@ async fn a_body_past_the_collect_limit_gets_413_one_that_cannot_be_read_400() {
         4870,
         None,
         TOKEN.to_string(),
+        quiet(),
         log,
     ))
     .await;
@@ -183,4 +194,65 @@ async fn a_body_past_the_collect_limit_gets_413_one_that_cannot_be_read_400() {
     let text = String::from_utf8_lossy(&raw);
     assert!(text.starts_with("HTTP/1.1 400 "), "{text}");
     assert!(text.ends_with(r#"{"error":"invalid body"}"#), "{text}");
+}
+
+#[tokio::test]
+async fn a_file_written_under_the_home_once_the_stream_is_open_is_sent_as_changed() {
+    let home = tempfile::tempdir().unwrap();
+    let (changed, _) = channel(16);
+    let _watch = watch(home.path(), changed.clone()).unwrap();
+    let (log, _) = sink();
+    let addr = serve(app(
+        home.path().to_path_buf(),
+        None,
+        4870,
+        None,
+        TOKEN.to_string(),
+        changed,
+        log,
+    ))
+    .await;
+    let mut stream = TcpStream::connect(addr).await.unwrap();
+    stream
+        .write_all(b"GET /api/events HTTP/1.1\r\nHost: 127.0.0.1:4870\r\n\r\n")
+        .await
+        .unwrap();
+    let mut reader = BufReader::new(stream);
+    let mut head = Vec::new();
+    let mut line = String::new();
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            line.clear();
+            reader.read_line(&mut line).await.unwrap();
+            if line == "\r\n" {
+                break;
+            }
+            head.push(line.trim_end().to_lowercase());
+        }
+    })
+    .await
+    .unwrap();
+    assert!(head[0].starts_with("http/1.1 200 "), "{head:?}");
+    assert!(
+        head.contains(&"content-type: text/event-stream".to_string()),
+        "{head:?}"
+    );
+    assert!(
+        head.contains(&"cache-control: no-store".to_string()),
+        "{head:?}"
+    );
+    std::fs::write(home.path().join("dashboard.json"), "{}").unwrap();
+    let got = tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            line.clear();
+            if reader.read_line(&mut line).await.unwrap() == 0 {
+                return false;
+            }
+            if line.contains("event: changed") {
+                return true;
+            }
+        }
+    })
+    .await;
+    assert_eq!(got, Ok(true));
 }
