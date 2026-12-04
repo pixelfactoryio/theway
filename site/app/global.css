@@ -72,7 +72,8 @@
   --color-fd-success: var(--success);
 }
 
-.dark {
+.dark,
+.terminal {
   color-scheme: dark;
   --ground: #09090b;
   --background: #151619;
@@ -113,6 +114,11 @@
   --code-type: #ffa657;
   --code-surface: rgb(255 255 255 / 0.03);
   --color-fd-primary-foreground: #ffffff;
+}
+
+/* A terminal (a session crop) is dark in both themes: it takes the dark values above. */
+.terminal {
+  color: var(--foreground);
 }
 
 @theme inline {

@@ -214,7 +214,7 @@ const startHere: [string, string, string][] = [
 ];
 
 const h2 = 'text-balance text-title font-semibold tracking-display';
-const button = 'inline-flex h-9 items-center justify-center gap-2 rounded-lg px-4 text-ui font-medium transition-colors';
+const button = 'inline-flex h-10 items-center justify-center gap-2 rounded-lg px-4 text-ui font-medium transition-colors';
 const window = 'overflow-hidden rounded-xl border border-line bg-panel shadow-panel';
 /* Code in the ink: the fact rows' values. */
 const codeInk = '[&_code]:font-mono [&_code]:text-code [&_code]:text-ink';
@@ -270,7 +270,7 @@ function FileCrop({ crop }: { crop: Extract<Crop, { kind: 'file' }> }) {
 
 function SessionCrop({ entries }: { entries: Entry[] }) {
   return (
-    <figure className={window}>
+    <figure className={`terminal ${window}`}>
       <CropHeader icon={<SquareTerminal aria-hidden="true" className="size-4 shrink-0" />}>claude — my-api</CropHeader>
       <div className="flex flex-col gap-1.5 py-4 font-mono text-code">
         {entries.map((entry, i) => {
@@ -396,35 +396,26 @@ export default function HomePage() {
 
   return (
     <div className="flex flex-1 flex-col">
-      <section aria-labelledby="hero" className={`${column} pt-12 md:pt-16`}>
-        <div className="grid items-end gap-8 min-[1360px]:grid-cols-[minmax(0,1fr)_31rem] min-[1360px]:gap-10">
-          <div>
-            <h1
-              id="hero"
-              className="text-pretty text-display-sm font-semibold tracking-display md:text-display"
-            >
-              A Claude Code plugin for workflows of&nbsp;prompts
-            </h1>
-            <p className={`mt-5 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
-              A workflow is a YAML file of steps, each a Markdown prompt. <code>/theway:workflow</code> has Claude run the steps in
-              order, in your session or through agents; a step that fails runs its fix prompt, then runs again.
-              The shipped workflows write a spec, then implement it, review it and open the pull request. Edit them, or
-              write your own.
-            </p>
-          </div>
-          <div className="flex min-w-0 max-w-[31rem] flex-col gap-2.5">
-            <InstallPill commands={installCommands} />
-            <div className="grid gap-2.5 sm:grid-cols-2">
-              <Link href="/docs/" className={`${button} bg-action text-white hover:bg-action/90`}>
-                Read the docs
-              </Link>
-              <Link
-                href="/docs/concepts/workflows/"
-                className={`${button} border border-line bg-panel hover:bg-hover`}
-              >
-                How a workflow runs
-              </Link>
-            </div>
+      {/* Everything on the centre line from 768px, the demo across the column below */}
+      <section aria-labelledby="hero" className={`${column} pt-12 md:pt-20`}>
+        <div className="mx-auto flex max-w-[54rem] flex-col md:items-center md:text-center">
+          <h1 id="hero" className="text-pretty text-display-sm font-semibold tracking-display md:text-balance md:text-display">
+            A Claude Code plugin for workflows of&nbsp;prompts
+          </h1>
+          <p className={`mt-5 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
+            A workflow is a YAML file of steps, each a Markdown prompt. <code>/theway:workflow</code> has Claude run the
+            steps in order, in your session or through agents; a step that fails runs its fix prompt, then runs again.
+            The shipped workflows write a spec, then implement it, review it and open the pull request. Edit them, or
+            write your own.
+          </p>
+          <InstallPill commands={installCommands} className="mt-8 w-full text-left" />
+          <div className="mt-6 grid w-full gap-2.5 sm:flex sm:w-auto sm:gap-3">
+            <Link href="/docs/" className={`${button} bg-action text-white hover:bg-action/90`}>
+              Read the docs
+            </Link>
+            <Link href="/docs/concepts/workflows/" className={`${button} border border-line bg-panel hover:bg-hover`}>
+              How a workflow runs
+            </Link>
           </div>
         </div>
         <figure className="mt-12 md:mt-14">
@@ -557,8 +548,8 @@ export default function HomePage() {
       </section>
 
       <section aria-labelledby="install" className={`${column} pb-20 pt-24 md:pb-28 md:pt-36`}>
-        <div className="flex flex-col items-start gap-6 rounded-xl border border-line bg-panel p-6 shadow-panel md:p-8 lg:flex-row lg:items-center lg:justify-between">
-          <div>
+        <div className="flex flex-col gap-6 rounded-xl border border-line bg-panel p-6 shadow-panel md:p-8 min-[1360px]:flex-row min-[1360px]:items-center min-[1360px]:gap-8">
+          <div className="min-[1360px]:w-[18rem] min-[1360px]:shrink-0">
             <h2 id="install" className="text-[1.375rem] font-semibold leading-7 tracking-[-0.015em]">
               Install theway
             </h2>
@@ -567,7 +558,7 @@ export default function HomePage() {
               start a new session or run <code>/reload-plugins</code>.
             </p>
           </div>
-          <InstallPill commands={installCommands} className="w-full lg:w-[31rem] lg:shrink-0" />
+          <InstallPill commands={installCommands} className="w-full max-w-[54rem] min-[1360px]:max-w-none min-[1360px]:flex-1" />
         </div>
       </section>
 

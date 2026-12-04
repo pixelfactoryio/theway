@@ -583,27 +583,36 @@ components:
     typography: "{typography.site-ui-name}"
     rounded: "{rounded.lg}"
     padding: "0 16px"
-    height: "36px"
+    height: "40px"
   site-button-outline:
     backgroundColor: "{colors.background-light}"
     textColor: "{colors.foreground-light}"
     typography: "{typography.site-ui-name}"
     rounded: "{rounded.lg}"
     padding: "0 16px"
-    height: "36px"
-  install-field:
+    height: "40px"
+  install-window:
     backgroundColor: "{colors.background-light}"
     textColor: "{colors.foreground-light}"
     typography: "{typography.site-code}"
-    rounded: "{rounded.lg}"
-    padding: "4px 4px 4px 14px"
-    height: "40px"
+    rounded: "{rounded.xl}"
+    padding: "16px 8px 16px 16px"
+  install-tab-active:
+    backgroundColor: "{colors.band-light}"
+    textColor: "{colors.foreground-light}"
+    rounded: "{rounded.md}"
+    padding: "0 8px"
+    height: "28px"
   install-copy:
     textColor: "{colors.muted-foreground-light}"
     rounded: "{rounded.md}"
     size: "32px"
   crop-window:
     backgroundColor: "{colors.background-light}"
+    rounded: "{rounded.xl}"
+  crop-window-session:
+    backgroundColor: "{colors.background-dark}"
+    textColor: "{colors.foreground-dark}"
     rounded: "{rounded.xl}"
   crop-header:
     textColor: "{colors.muted-foreground-light}"
@@ -616,7 +625,7 @@ components:
     padding: "0 16px"
     height: "28px"
   crop-prompt:
-    backgroundColor: "{colors.band-light}"
+    backgroundColor: "{colors.band-dark}"
     typography: "{typography.site-code}"
     rounded: "{rounded.md}"
     padding: "6px 12px"
@@ -669,7 +678,7 @@ Two modes share the panel. Lists, editors and the canvas are for operating: one-
 
 Colour is restrained. One clinical blue marks selection, the active item, focus and links. Red, amber and green belong to the statuses. Seven muted project hues tint each project's folder mark and the workflow card tiles, so a project is recognised wherever it shows; nothing else is coloured. Dark and light are equally finished and follow the system setting unless the user picks one (`data-theme` on `html`).
 
-The public site (`site/`, a static Next.js export on GitHub Pages with Fumadocs for the docs) wears the same world: the cool ground, the work on panels a step lighter with a hairline, 10px corners and shadow sm, Inter and Geist Mono, the one blue. The home page is a landing page composed in the dashboard's parts: a left-aligned two-sentence headline, the install command beside the primary action, a faux dashboard (the workflow canvas and its panel) that adds a step once, captioned as the dashboard's workflow editor, a Dashboard section with a real screenshot on a panel, then file and session crops beside each command's facts, and lists of links as the dashboard's rows. The docs keep Fumadocs' routing, search and table of contents, restyled: the sidebar on the ground, the page on one inset panel, the dashboard's document scale one step up for a page that is only read. Each site section below ("The site") gives what differs from the dashboard; what it does not name is the dashboard's.
+The public site (`site/`, a static Next.js export on GitHub Pages with Fumadocs for the docs) wears the same world: the cool ground, the work on panels a step lighter with a hairline, 10px corners and shadow sm, Inter and Geist Mono, the one blue. The home page is a landing page composed in the dashboard's parts: a headline and its lead on the centre line, the install command in a window, the two buttons under it, a faux dashboard (the workflow canvas and its panel) that adds a step once, captioned as the dashboard's workflow editor, a Dashboard section with a real screenshot on a panel, then file and session crops beside each command's facts, and lists of links as the dashboard's rows. The docs keep Fumadocs' routing, search and table of contents, restyled: the sidebar on the ground, the page on one inset panel, the dashboard's document scale one step up for a page that is only read. Each site section below ("The site") gives what differs from the dashboard; what it does not name is the dashboard's.
 
 **Key Characteristics:**
 
@@ -756,6 +765,7 @@ Fixed values both themes share:
 
 - **Fumadocs' colours** are mapped onto them (`--color-fd-*`): its background is the ground, its primary the link blue (`#ffffff` on it), its ring, card, popover, muted, secondary, accent and border the dashboard's, its info, warning, error and success the blue, amber, red and green. Inside the docs sidebar its muted ink is `--sidebar-foreground` and its accent `--sidebar-accent`, in both themes. Kept as Fumadocs ships it: the dialog dim, `--color-fd-overlay` `hsla(0, 0%, 0%, 0.2)` in both themes.
 - **The primary button** is `--primary` with `text-white`, 90% on hover. The home page's link under the dashboard screenshot is the link blue a step toward the ink, `color-mix(in oklab, var(--link) 85%, var(--foreground))` as the docs' linked code, for 4.5:1 on the ground in both themes (5.5:1 light, 8.4:1 dark; the blue alone is 4.45:1 light). The feedback loop's step markers are the secondary ink. A `fail` in a session crop is `--destructive`, a `pass` and the tool dot `--success-foreground`; a YAML key in a file crop `--code-property`.
+- **Terminals** (`.terminal`): a session crop takes the dark theme's values in both themes, so in the light theme the session crops are the page's dark objects and in the dark theme panels like the others.
 - **Text selection** is `--selected`; **focus** a 2px `--ring` outline 2px off (inset on the link rows).
 - **Docs:** a link is the blue, underlined at 40% of it (`color-mix`), fully on hover; inline code sits on the ink at 7% (`color-mix(in oklab, var(--foreground) 7%, transparent)`); a code block on `--code-surface` with a `--rule` hairline, its tokens in the `--code-*` colours (`lib/code-theme.ts`, one Shiki theme of `var()` colours for both themes: YAML keys in the property colour, quoted strings in the string colour, plain values in the ink, comments italic).
 - **The favicon** (`app/icon.svg`): the route mark in `#ffffff` on an `#111214` tile.
@@ -855,7 +865,7 @@ The site scrolls as one page on the ground; spacing is Tailwind's 4px scale, as 
 
 - **Column** (`column` in `lib/site.ts`): centred, at most 90rem (`calc(84rem + 6rem)`) with 16px sides below 768px and 48px from 768px, so its content is at most 1344px. `--container-frame` (84rem) is defined and unused.
 - **Nav:** 56px on the ground, 16px gaps: the logo (8px more after it); from 640px Docs, Workflows and Commands, 4px apart; at the right, 8px apart, the version (from 768px, a link to its release), Search, the theme switch and GitHub.
-- **Hero:** 48px under the nav (64px from 768px). From 1360px two columns on one bottom edge, the headline's and a 31rem install column, 40px apart (`minmax(0, 1fr) 31rem`); below, stacked 32px apart. The install column is the install field, then the two buttons, 10px apart, side by side from 640px. The demo follows 48px under it (56px from 768px), across the column.
+- **Hero:** 48px under the nav (80px from 768px). One block of at most 54rem, centred in the column: the headline, the lead 20px under it, the install window 32px under the lead across the block, the two buttons 24px under the window, stacked 10px apart across the block below 640px and side by side 12px apart from 640px. From 768px the headline, the lead and the buttons are on the centre line and the headline's lines are balanced; below, they are left-aligned. The demo follows 48px under it (56px from 768px), across the column.
 - **Dashboard screenshots** (`components/dashboard-shot.tsx`): `theway dashboard` on a demo home with neutral projects, captured in a container at 1440px and 2x, light and dark, shown by the page's theme. On home on the `window` panel (10px corners, hairline, shadow sm), on the docs' Dashboard page with a hairline and 12px corners.
 - **Sections** start 96px under the one before (144px from 768px); a section's lead is 12px under its h2.
 - **Workflows:** the lead, then 48px under it (64px from 768px) the section's text and its step-key rows beside the `agents.yaml` crop, on a stage's grid: the text's two paragraphs 12px apart, the rows 24px under them.
@@ -863,12 +873,12 @@ The site scrolls as one page on the ground; spacing is Tailwind's 4px scale, as 
 - **The feedback loop:** the lead, then 48px under it (64px from 768px) the three steps of a timeline, 56px apart: a 12px column for the marker (6px down) and the step 20px right of it (32px from 768px), a 1px line from 20px under a step's top to the next step. A step is its prompt's path with the repeat chip 12px after it (6px between wrapped lines), its text 8px under, its crop 20px under the text, at most 48rem.
 - **Commands** (the stages): 48px under the lead (64px from 768px), 80px apart (112px from 768px). From 1024px a stage is a 12-column grid, 48px gap: its text on 5 columns (8px down), its crop on 7; below, stacked 32px apart. The text column is at most 33rem at every width. The text's body is 12px under its h3, the fact rows 24px under the body, each 10px above and below its line, a hairline between.
 - **All commands and Docs:** side by side from 1024px, 32px apart, stacked 48px apart below; each list 32px under its h2, with no lead.
-- **Install panel:** 24px inside (32px from 768px); its text and the install field side by side from 1024px, stacked 24px apart below. 80px of ground under it (112px from 768px).
+- **Install panel:** 24px inside (32px from 768px); its text, 18rem, and the install window side by side from 1360px, 32px apart; below, stacked 24px apart, the window at most 54rem. 80px of ground under it (112px from 768px).
 - **Footer:** a hairline above, the column's 24px top and bottom, its items 24px apart (8px between wrapped lines).
 - **Workflow demo** (`components/workflow-demo.tsx`), three scenes: **desktop** 1344 × 540 from 1280px of viewport, the canvas on 60% and the panel beside it; **tablet** 672 × 740 below 1280px, the canvas 440px tall over the panel, the whole workflow with ci's on-fail card in it, the panel's foot fading over 32px; **phone** 358 × 680 when the column is under 600px, the canvas 432px tall over the panel, ci's on-fail card left out, the foot fading the same way. On the canvas, a 16px dot grid; cards 340px wide (310px on the phone) and 62px high, 28px of line between them (24px on the tablet, 20px on the phone); the on-fail card 220px wide (200px on the tablet), 72px to the right of ci (60px on the tablet). The panel holds property cards 12px apart on a 12px inset: a 40px header, rows `8px 12px` with a 100px key column 8px from its value, 28px controls.
 - **Docs** (Fumadocs' docs layout): the sidebar 268px wide from 768px on the ground, no border; the page and its table of contents on one inset panel (a `::before` of `#nd-docs-layout`, from the grid's third column and third row), 8px from the window's top, right and bottom (8px all round once the sidebar is collapsed, and below 768px), a hairline, 10px corners, `--background` and shadow sm. It starts under the bars that stay on top (the phone's header, the "on this page" bar below 1280px), which sit on the ground with no border, so its top edge and corners always show. "On this page" takes a 268px column from 1280px. Prose keeps a 48rem measure, wider than the dashboard's documents. The introduction opens on the workflow loop (`components/concept-flow.tsx`: Workflow, Step, Result as `--card` boxes with 8px corners, each title a link to its concept, each naming what it is in mono `text-xs`, arrows between; stacked below 640px), then Fumadocs `Cards` for the shipped workflows' concepts, three columns from 1024px, their titles at 15/22 and 600.
 
-Breakpoints: 600px of column (the demo's phone scene), 640px (`sm`: the nav's links, the buttons side by side, a link row's name in a 176px column with its description beside it, a session crop's notes), 768px (`md`: the 48px sides, the display size, the docs' sidebar), 1024px (`lg`: the stage and Workflows grids, the install panel's two columns, the two lists side by side), 1280px (the demo's desktop scene, the docs' "On this page"), 1360px (the hero's two columns). The build is approved at 390 and 1440px, and between 640 and 1279px (768 and 1024 checked).
+Breakpoints: 600px of column (the demo's phone scene), 640px (`sm`: the nav's links, the buttons side by side, a link row's name in a 176px column with its description beside it, a session crop's notes), 768px (`md`: the 48px sides, the display size, the docs' sidebar), 1024px (`lg`: the stage and Workflows grids, the two lists side by side), 1280px (the demo's desktop scene, the docs' "On this page"), 1360px (the install panel's two columns). The build is approved at 390 and 1440px, and between 640 and 1279px (768 and 1024 checked).
 
 ## Elevation & Depth
 
@@ -889,7 +899,7 @@ Focus is a ring, not a shadow: a 2px `--ring` ring (inset on rows, bands and car
 
 ### The site
 
-The same flat ground. `--panel-shadow` is the dashboard's sm (`0 1px 2px 0 rgb(0 0 0 / 0.06), 0 1px 3px 0 rgb(0 0 0 / 0.08)`) in both themes, as `shadow-panel`: the crops, the link lists, the install panel, the demo's stage and the docs' panel. The nav, the footer, the docs' sidebar and code blocks (Fumadocs' shadow removed) cast none.
+The same flat ground. `--panel-shadow` is the dashboard's sm (`0 1px 2px 0 rgb(0 0 0 / 0.06), 0 1px 3px 0 rgb(0 0 0 / 0.08)`) in both themes, as `shadow-panel`: the crops, the link lists, the install window, the install panel, the demo's stage and the docs' panel. The nav, the footer, the docs' sidebar and code blocks (Fumadocs' shadow removed) cast none.
 
 - **Demo:** the step cards `0 1px 2px 0 rgb(0 0 0 / 0.05), 0 1px 3px 0 rgb(0 0 0 / 0.07)`; the selected card a 3px halo of `--ring` at 15% over `0 1px 3px 0 rgb(0 0 0 / 0.08)`; the property cards xs (`0 1px 2px 0 rgb(0 0 0 / 0.05)`); the cursor a `0 1px 1.5px rgba(0, 0, 0, 0.18)` drop shadow. `--ss-popover-shadow` (a hairline ring over md) is mapped for the kit's popovers, none of which the scene shows.
 - **Fumadocs, kept:** the search dialog `shadow-2xl` in black at 50% (`0 25px 50px -12px`), the phone's sidebar and the collapsed sidebar's floating buttons `shadow-lg` (`0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)`).
@@ -915,15 +925,15 @@ Rows, column heads, the header, the view tab row, the canvas toolbar and the sta
 
 Tailwind's own steps (`rounded-md` 0.375rem, `rounded-lg` 0.5rem), with `--radius-xl` set to 0.625rem in the site's `@theme` (Tailwind's is 12px):
 
-- **md 6px:** nav links, the install field's copy button, a session crop's prompt, the logo tile, the docs' sidebar rows, the demo's tiles, controls, small buttons and picker rows (`--ss-radius-sm`).
-- **lg 8px:** buttons, the install field, docs code blocks, the demo's step cards, property cards, placeholder and picker search (`--ss-radius-md`, `--ss-radius-lg`).
-- **xl 10px:** the crops, the link lists, the install panel, the demo's stage and window, the docs' panel, the search dialog.
+- **md 6px:** nav links, the install window's OS tabs and copy button, a session crop's prompt, the logo tile, the docs' sidebar rows, the demo's tiles, controls, small buttons and picker rows (`--ss-radius-sm`).
+- **lg 8px:** buttons, docs code blocks, the demo's step cards, property cards, placeholder and picker search (`--ss-radius-md`, `--ss-radius-lg`).
+- **xl 10px:** the crops, the link lists, the install window, the install panel, the demo's stage and window, the docs' panel, the search dialog.
 - **4px:** inline code in the docs.
 - **Full** (`999px`): the demo's round "+" and its switch; Fumadocs' round parts.
 - **Small marks:** 2px for the demo's skeleton bars, 3px for the on-fail line's label bar; the favicon's tile is 7px on its 32px square.
 - Fumadocs' other parts keep Tailwind's steps (4, 6, 8 and 16px). The kit's own defaults (a 12px window, a 10px popover, 20px for its ground, 13px and 7px for its touch cursor and keycaps) are not shown.
 
-The nav, the hero, the sections and the footer are not boxed: only the crops, the lists, the install panel and the demo sit on panels.
+The nav, the hero, the sections and the footer are not boxed: only the crops, the lists, the install window, the install panel and the demo sit on panels.
 
 ## Components
 
@@ -1023,16 +1033,16 @@ The site's parts, in `site/app/(home)/page.tsx`, `site/components/` and `site/ap
 
 - **Logo** (`Wordmark`): the dashboard's, a 20px ink tile with 6px corners holding a 12px route mark in the panel's colour, then "theway" at 600 in `text-ui`, 8px apart; in the nav and at the top of the docs' sidebar. The favicon is the same mark on a 32px tile.
 - **Nav links:** `text-ui` in the secondary ink, `4px 8px` inside, 6px corners, the ink on hover. The version is mono `text-code` in the secondary ink. The logo's and the version's links are at least 24px tall, as is every text link on the home page. Search and the theme switch are Fumadocs' (a 30px ghost icon button with 6px corners for Search).
-- **Buttons:** 36px, 16px across, 8px corners, `text-ui` at 500, 8px between icon and label, `transition-colors`. **Primary** ("Read the docs"): the blue fill with white text, 90% on hover. **Outline** ("How a workflow runs"): a hairline on the panel, the accent on hover.
-- **Install field** (`InstallPill`): at least 40px, a hairline on the panel, 8px corners, 4px above and below, 14px at the left and 4px at the right. A row above the command holds the OS switch at the left, the Segmented switch at its default size ("macOS & Linux", "Windows"; "macOS & Linux" first, no OS detection), and at the right the "Other ways to install" link to the installation page ("Other ways" below 640px), in 14px (`text-code`) in the link colour, 24px tall like the switch's segments; the link moves under the switch when the row is too narrow for both (the install panel at phone widths). The command line is mono `text-code`: the prompt, `$` or `PS>` per the chosen OS, and its space are in the secondary ink, unselectable, inline with the command, so a wrapped command keeps it on its first line; the command wraps at its spaces and after each `/`, never inside a word. At its right a 32px ghost copy button with 6px corners in the secondary ink (the accent and the ink on hover), a 16px copy icon that turns to a check after a copy, named "Copy the install command" ("Copied" after); it copies the shown command. The two fields are independent: each starts on "macOS & Linux", and a choice in one leaves the other unchanged. In the hero's install column and in the install panel (the panel's width below 1024px, 31rem from 1024px).
-- **Crop** (a file or a session, beside each stage): a window on the panel, a hairline, 10px corners, shadow sm. Its 40px header, a hairline under it, 16px across, 8px gaps: a 16px file or terminal icon and the path or `claude — my-api` in mono, in the secondary ink, cut with an ellipsis. Its lines wrap anywhere inside it, as Claude Code wraps them; nothing scrolls sideways.
+- **Buttons:** 40px, 16px across, 8px corners, `text-ui` at 500, 8px between icon and label, `transition-colors`. **Primary** ("Read the docs"): the blue fill with white text, 90% on hover. **Outline** ("How a workflow runs"): a hairline on the panel, the accent on hover.
+- **Install window** (`InstallPill`): a window on the panel, with a hairline, 10px corners and shadow sm. Its header is at least 40px, 8px at its sides, a hairline under it: at the left the OS tabs ("macOS & Linux", "Windows"; "macOS & Linux" first, no OS detection), 28px tall, 8px across, 2px apart, 6px corners, `text-code` at 500 in the secondary ink, the chosen one in the ink on `--band`; at the right the "Other ways to install" link to the installation page ("Other ways" below 640px), in `text-code`, 8px across, in the link blue a step toward the ink; the link moves under the tabs when the header is too narrow for both (phone widths). Under the header the command line, 16px above, below and at the left and 8px at the right, in mono `text-code`: the prompt, `$` or `PS>` per the chosen OS, and its space are in the secondary ink, unselectable, inline with the command, so a wrapped command keeps it on its first line; the command wraps at its spaces and after each `/`, never inside a word, and is on one line in a window of 54rem. At its right, on the first line, a 32px ghost copy button with 6px corners in the secondary ink (the accent and the ink on hover), a 16px copy icon that turns to a check after a copy, named "Copy the install command" ("Copied" after); it copies the shown command. The two windows are independent: each starts on "macOS & Linux", and a choice in one leaves the other unchanged. In the hero and in the install panel.
+- **Crop** (a file or a session, beside each stage): a window on the panel, a hairline, 10px corners, shadow sm; a session crop is a terminal. Its 40px header, a hairline under it, 16px across, 8px gaps: a 16px file or terminal icon and the path or `claude — my-api` in mono, in the secondary ink, cut with an ellipsis. Its lines wrap anywhere inside it, as Claude Code wraps them; nothing scrolls sideways.
   - **File crop:** 12px above and below the lines; line numbers in a 44px column, right-aligned 16px from the text, in the secondary ink, unselectable; a YAML key in `--code-property`, its colon in the secondary ink, `done: false` in the secondary ink. A 28px status bar under a hairline, 12px gaps: the file's name in mono, its language, its line count.
   - **Session crop:** 16px above and below, lines 6px apart. The prompt on `--band` with 6px corners, `6px 12px` inside, 12px from the window's sides, after a `>` in the secondary ink; a tool call after a green `●`, its name at 500 and its arguments in the secondary ink, its result 16px in after `⎿`; a step's report as its label, wrapping anywhere like the other lines, its note in the secondary ink from 640px, and `pass` (green) or `fail` (red) in a 40px column at the right; the closing message after a `●` in the secondary ink.
 - **Fact rows** (`FactRows`, a stage's and the Workflows section's `dl`): 14px, a hairline above, between and under the rows; the key at the left on one line, the value at the right, wrapping. A stage's keys are in the secondary ink and its values' code mono `text-code` in the ink, with no surface; the Workflows section's step keys (`monoKeys`) are mono `text-code` in the ink, their meanings in the secondary ink.
 - **Dashboard link:** `text-ui` at 500 in the link blue a step toward the ink (Colors), a 16px arrow 6px after it, underlined on hover, at least 24px tall.
 - **Feedback loop** (an `ol`): each step's marker a 12px ring, a 2px border in the secondary ink on the ground; the line between markers 1px of `--border`. The step's prompt path in mono `text-code` at 500; the fix-review step's repeat chip ("triage again, once") 14px in the secondary ink, a hairline, 6px corners, `2px 8px` inside, a 16px repeat icon 6px before it. Then its text in `text-ui` secondary ink with its code on the surface, and its session crop.
 - **Link rows** (`LinkRows`: All commands, Docs): one list on the panel, a hairline, 10px corners, shadow sm; rows `12px 16px` (20px across from 768px), a `--rule` between (the site's lists rule their rows, the dashboard's do not); the name in `text-ui` at 500 (a command's in mono `text-code`), its description in 14px secondary ink (beside the name from 640px, in a 176px column, else under it), a 16px arrow in the secondary ink. Hover fills the row with the accent and moves the arrow 2px right, into the ink; the focus ring is inset.
-- **Install panel:** a panel with a hairline, 10px corners and shadow sm, 24px inside (32px from 768px): the heading, a line in `text-ui` secondary ink with its code in mono, and the install field.
+- **Install panel:** a panel with a hairline, 10px corners and shadow sm, 24px inside (32px from 768px): the heading, a line in `text-ui` secondary ink with its code in mono, and the install window.
 - **Footer:** under a hairline, 14px secondary ink: MIT License, GitHub (a 16px icon 6px before it), Docs, each link at least 24px tall; the ink on hover.
 - **Docs sidebar rows:** at least 28px, `4px 8px` inside, 6px corners, 14px in the sidebar's ink; hover on `--sidebar-accent` in the ink; the chosen row on the blue tint, at 500 in the ink.
 - **Docs code block** (Fumadocs' `figure.shiki`): `--code-surface`, a `--rule` hairline, 8px corners, no shadow; Fumadocs' head with its 24px copy button; Geist Mono 14/20 in the `--code-*` colours.
