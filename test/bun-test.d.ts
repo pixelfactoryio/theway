@@ -5,6 +5,8 @@ declare module "bun:test" {
   }
   export function afterEach(fn: () => void): void
   export function afterAll(fn: () => void): void
+  /** Replaces the module at `path` with what `factory` returns, for every later import of it. */
+  export const mock: { module(path: string, factory: () => Record<string, unknown>): void }
   export function expect(actual: unknown): Matchers
   /** The matchers the tests use. */
   interface Matchers {
