@@ -4,7 +4,9 @@ use std::time::{Duration, UNIX_EPOCH};
 
 use crate::ids::{ChangeId, ProjectKey};
 use crate::store::files::{file_store, sha256};
-use crate::store::{ArchiveEntry, ChangeRef, ChangeStore, StoreCode, StoreError, WriteResult};
+use crate::store::{
+    ArchiveEntry, ChangeListing, ChangeRef, ChangeStore, StoreCode, StoreError, WriteResult,
+};
 use sha2::{Digest, Sha256};
 use tempfile::TempDir;
 
@@ -246,8 +248,14 @@ fn write_file_writes_on_the_current_base_keeps_the_mode_writes_nothing_for_the_s
     put(&file, "one");
     chmod(&file, 0o640);
     assert_eq!(
-        s.write_file(&key(), &id("add-a"), "change.yaml", b"two", &sha("one"))
-            .expect("write"),
+        s.write_file(
+            &key(),
+            &id("add-a"),
+            "change.yaml",
+            b"two",
+            Some(&sha("one"))
+        )
+        .expect("write"),
         WriteResult::Written(sha("two"))
     );
     assert_eq!(fs::read_to_string(&file).expect("read"), "two");
@@ -261,8 +269,14 @@ fn write_file_writes_on_the_current_base_keeps_the_mode_writes_nothing_for_the_s
     let thousand = UNIX_EPOCH + Duration::from_secs(1000);
     fs::set_times(&file, FileTimes::new().set_modified(thousand)).expect("utimes");
     assert_eq!(
-        s.write_file(&key(), &id("add-a"), "change.yaml", b"two", &sha("two"))
-            .expect("write"),
+        s.write_file(
+            &key(),
+            &id("add-a"),
+            "change.yaml",
+            b"two",
+            Some(&sha("two"))
+        )
+        .expect("write"),
         WriteResult::Unchanged(sha("two"))
     );
     assert_eq!(
@@ -273,18 +287,24 @@ fn write_file_writes_on_the_current_base_keeps_the_mode_writes_nothing_for_the_s
     );
 
     assert_eq!(
-        s.write_file(&key(), &id("add-a"), "change.yaml", b"three", &sha("one"))
-            .expect("write"),
+        s.write_file(
+            &key(),
+            &id("add-a"),
+            "change.yaml",
+            b"three",
+            Some(&sha("one"))
+        )
+        .expect("write"),
         WriteResult::Conflict(Some(sha("two")))
     );
     assert_eq!(fs::read_to_string(&file).expect("read"), "two");
 
     assert_eq!(
-        code_of(s.write_file(&key(), &id("add-x"), "change.yaml", b"x", &sha("two"))),
+        code_of(s.write_file(&key(), &id("add-x"), "change.yaml", b"x", Some(&sha("two")))),
         Some(StoreCode::Missing)
     );
     assert_eq!(
-        code_of(s.write_file(&key(), &id("add-a"), "spec.md", b"x", &sha("two"))),
+        code_of(s.write_file(&key(), &id("add-a"), "spec.md", b"x", Some(&sha("two")))),
         Some(StoreCode::Missing)
     );
 }
@@ -299,10 +319,11 @@ fn write_file_throws_the_native_error_on_a_read_only_file_and_leaves_it_as_it_wa
     let file = changes(&h, KEY).join("add-a").join("spec.md");
     put(&file, "S");
     chmod(&file, 0o444);
-    let kind = match file_store(&h).write_file(&key(), &id("add-a"), "spec.md", b"T", &sha("S")) {
-        Err(StoreError::Io(e)) => Some(e.error.kind()),
-        _ => None,
-    };
+    let kind =
+        match file_store(&h).write_file(&key(), &id("add-a"), "spec.md", b"T", Some(&sha("S"))) {
+            Err(StoreError::Io(e)) => Some(e.error.kind()),
+            _ => None,
+        };
     assert_eq!(kind, Some(std::io::ErrorKind::PermissionDenied));
     assert_eq!(fs::read_to_string(&file).expect("read"), "S");
     assert_eq!(mode(&file), 0o444);
@@ -565,7 +586,7 @@ fn listing_reads_a_change_the_caller_listed_and_read_in_and_write_in_refuse_a_na
     );
     for name in ["readme.txt", ".hidden.md", "nope.md", "../add-a/spec.md"] {
         assert_eq!(s.read_in(&listing, name), None, "{name}");
-        let refused = s.write_in(&listing, name, b"x", &sha(name));
+        let refused = s.write_in(&listing, name, b"x", Some(&sha(name)));
         assert_eq!(
             refused.as_ref().err().map(ToString::to_string),
             Some(format!("{name} of add-a not found")),
@@ -578,13 +599,124 @@ fn listing_reads_a_change_the_caller_listed_and_read_in_and_write_in_refuse_a_na
         "readme.txt"
     );
     assert_eq!(
-        s.write_in(&listing, "spec.md", b"T", &sha("spec.md"))
+        s.write_in(&listing, "spec.md", b"T", Some(&sha("spec.md")))
             .expect("write"),
         WriteResult::Written(sha("T"))
     );
 
     assert_eq!(
-        code_of(s.write_file(&key(), &id("add-a"), "readme.txt", b"x", &sha("readme.txt"))),
+        code_of(s.write_file(
+            &key(),
+            &id("add-a"),
+            "readme.txt",
+            b"x",
+            Some(&sha("readme.txt"))
+        )),
         Some(StoreCode::Missing)
     );
+}
+
+/// The names in `dir`, sorted.
+fn names_in(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .expect("readdir")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
+#[test]
+fn write_in_with_no_base_creates_a_missing_change_yaml_or_markdown_file_and_refuses_any_other_name()
+{
+    let (_t, h) = home();
+    let s = file_store(&h);
+    let dir = changes(&h, KEY).join("add-a");
+    put(&dir.join("spec.md"), "S");
+    let ids = s.active_ids(&key()).expect("ids");
+    let listing = s.listing(&key(), &id("add-a"), &ids).expect("listing");
+
+    for name in [
+        "../x.md",
+        "a/b.md",
+        "a\\b.md",
+        ".hidden.md",
+        ".md",
+        "x.txt",
+        "x\0.md",
+        "",
+        "..",
+    ] {
+        let refused = s.write_in(&listing, name, b"x", None);
+        assert_eq!(code_of(refused), Some(StoreCode::Missing), "{name:?}");
+    }
+    assert_eq!(names_in(&dir), ["spec.md"]);
+    assert_eq!(names_in(&changes(&h, KEY)), ["add-a"]);
+
+    assert_eq!(
+        s.write_in(&listing, "notes.md", b"N", None)
+            .expect("create"),
+        WriteResult::Written(sha("N"))
+    );
+    assert_eq!(
+        s.write_file(&key(), &id("add-a"), "change.yaml", b"Y", None)
+            .expect("create"),
+        WriteResult::Written(sha("Y"))
+    );
+    assert_eq!(fs::read_to_string(dir.join("notes.md")).expect("read"), "N");
+    assert_eq!(
+        fs::read_to_string(dir.join("change.yaml")).expect("read"),
+        "Y"
+    );
+    assert_eq!(names_in(&dir), ["change.yaml", "notes.md", "spec.md"]);
+}
+
+#[test]
+fn write_in_with_no_base_over_anything_at_the_path_is_exists_and_writes_nothing() {
+    let (_t, h) = home();
+    let s = file_store(&h);
+    let dir = changes(&h, KEY).join("add-a");
+    put(&dir.join("spec.md"), "S");
+    put(&dir.join("folder.md").join("inner.md"), "I");
+    let ids = s.active_ids(&key()).expect("ids");
+    let listing = s.listing(&key(), &id("add-a"), &ids).expect("listing");
+
+    assert_eq!(
+        s.write_in(&listing, "spec.md", b"T", None).expect("exists"),
+        WriteResult::Exists(Some(sha("S")))
+    );
+    assert_eq!(fs::read_to_string(dir.join("spec.md")).expect("read"), "S");
+    assert_eq!(
+        s.write_in(&listing, "folder.md", b"T", None)
+            .expect("exists"),
+        WriteResult::Exists(None)
+    );
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(dir.join("gone.md"), dir.join("link.md")).expect("symlink");
+        assert_eq!(
+            s.write_in(&listing, "link.md", b"T", None).expect("exists"),
+            WriteResult::Exists(None)
+        );
+        assert!(fs::symlink_metadata(dir.join("gone.md")).is_err());
+    }
+}
+
+#[test]
+fn write_in_with_no_base_refuses_an_archived_change() {
+    let (_t, h) = home();
+    let s = file_store(&h);
+    let dir = changes(&h, KEY).join("archive").join("2026-01-01-add-b");
+    put(&dir.join("spec.md"), "S");
+    let listing = ChangeListing {
+        change: archived("2026-01-01-add-b"),
+        dir: dir.clone(),
+        file_count: 1,
+        names: vec!["spec.md".to_string()],
+    };
+    assert_eq!(
+        code_of(s.write_in(&listing, "notes.md", b"N", None)),
+        Some(StoreCode::Missing)
+    );
+    assert_eq!(names_in(&dir), ["spec.md"]);
 }

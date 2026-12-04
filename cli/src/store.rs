@@ -33,12 +33,15 @@ pub struct FileRead {
     pub version: String,
 }
 
-/// What a compare-and-swap write did: `Conflict` carries the current version, `None` when the file cannot be read.
+/// What a compare-and-swap write did: `Conflict` carries the current version, `None` when the file cannot be read;
+/// `Exists`, the answer to a create (no base) over something already at the path, carries that file's version, `None`
+/// when it cannot be read as a file.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum WriteResult {
     Written(String),
     Unchanged(String),
     Conflict(Option<String>),
+    Exists(Option<String>),
 }
 
 /// Why the store refused a call: an unknown change or file, an invalid ID or reference.
@@ -81,7 +84,7 @@ impl From<PathError> for StoreError {
 }
 
 /// A change folder read once: its visible regular file count and the names `file_names` gives, in that order.
-/// `read_in` and `write_in` accept only those names.
+/// `read_in` and `write_in` with a base accept only those names.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ChangeListing {
     pub change: ChangeRef,
@@ -127,24 +130,27 @@ pub trait ChangeStore {
     ) -> Option<ChangeListing>;
     /// `read_file` for a name the listing holds, without listing the folder again; `None` for any other name.
     fn read_in(&self, listing: &ChangeListing, name: &str) -> Option<FileRead>;
-    /// `write_file` for a name the listing of an active change holds, without listing the folder again; the
-    /// `Missing` refusal for any other name.
+    /// `write_file` for the listing of an active change, without listing the folder again. With a `base`, the name
+    /// must be one the listing holds; with none, one `write_file`'s name rule accepts. The `Missing` refusal for any
+    /// other name.
     fn write_in(
         &self,
         listing: &ChangeListing,
         name: &str,
         bytes: &[u8],
-        base: &str,
+        base: Option<&str>,
     ) -> Result<WriteResult, StoreError>;
     /// Replaces the file `name` of the active change `id` with `bytes` when its current version is `base`, keeping
-    /// its mode; equal bytes write nothing. Refuses a read-only file with its I/O error.
+    /// its mode; equal bytes write nothing. Refuses a read-only file with its I/O error. With no `base`, creates the
+    /// missing file `name`: `change.yaml`, or one path segment ending in `.md` that does not start with `.` and holds
+    /// no `/`, `\` or NUL (the `Missing` refusal for any other name); `Exists` when anything is already at its path.
     fn write_file(
         &self,
         key: &ProjectKey,
         id: &ChangeId,
         name: &str,
         bytes: &[u8],
-        base: &str,
+        base: Option<&str>,
     ) -> Result<WriteResult, StoreError>;
     /// The reference the archive of the change `id` on `date` (`YYYY-MM-DD`) gets.
     fn archive_ref(&self, id: &ChangeId, date: &str) -> String;

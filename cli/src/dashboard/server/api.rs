@@ -307,7 +307,12 @@ pub(super) async fn api_change_file(
         return reply(unknown_change());
     };
     reply(write_change_file(
-        &s.ctx, &key, &id, &name, &b.text, &b.base,
+        &s.ctx,
+        &key,
+        &id,
+        &name,
+        &b.text,
+        b.base.as_deref(),
     ))
 }
 

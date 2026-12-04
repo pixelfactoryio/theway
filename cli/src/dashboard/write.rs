@@ -337,16 +337,18 @@ pub fn restore_version(
 }
 
 /// `PUT /api/projects/:key/changes/:id/files/:name` once its project is listed: writes `text` to the file `name` of
-/// the active change `id` when its current version is `base`. `name` is `change.yaml` or one of the change's listed
-/// Markdown files, and must exist. `changes/` and the change folder are each listed once. The `base` check comes
-/// first; the same text writes nothing; otherwise the store writes the file in place, keeping its mode.
+/// the active change `id` when its current version is `base`. With a `base`, `name` is `change.yaml` or one of the
+/// change's listed Markdown files, and must exist; the `base` check comes first; the same text writes nothing;
+/// otherwise the store writes the file in place, keeping its mode. With no `base` (`null`), the store creates the file
+/// when `name` passes the store's name rule and nothing is at its path: 409 `file exists` otherwise.
+/// `changes/` and the change folder are each listed once.
 pub fn write_change_file(
     ctx: &Ctx,
     key: &ProjectKey,
     id: &ChangeId,
     name: &str,
     text: &str,
-    base: &str,
+    base: Option<&str>,
 ) -> Answer {
     let store = &ctx.store;
     let active = store.active_ids(key).unwrap_or_default();
@@ -362,6 +364,7 @@ pub fn write_change_file(
             format!("cannot be read: {name} of the change {id} of {key}"),
         ),
         Ok(WriteResult::Conflict(Some(v))) => conflict("changed on disk", Some(&v)),
+        Ok(WriteResult::Exists(v)) => conflict("file exists", v.as_deref()),
         Ok(WriteResult::Written(v) | WriteResult::Unchanged(v)) => {
             Answer::ok(json!({ "version": v }))
         }

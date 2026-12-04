@@ -247,7 +247,7 @@ impl ChangeStore for FileStore {
         id: &ChangeId,
         name: &str,
         bytes: &[u8],
-        base: &str,
+        base: Option<&str>,
     ) -> Result<WriteResult, StoreError> {
         let change = ChangeRef::Active(id.clone());
         match self.listing_of(key, &change) {
@@ -284,9 +284,15 @@ impl ChangeStore for FileStore {
         listing: &ChangeListing,
         name: &str,
         bytes: &[u8],
-        base: &str,
+        base: Option<&str>,
     ) -> Result<WriteResult, StoreError> {
-        if !matches!(listing.change, ChangeRef::Active(_)) || !listing.holds(name) {
+        if !matches!(listing.change, ChangeRef::Active(_)) {
+            return Err(not_found(name, &listing.change));
+        }
+        let Some(base) = base else {
+            return create_in(listing, name, bytes);
+        };
+        if !listing.holds(name) {
             return Err(not_found(name, &listing.change));
         }
         let path = listing.dir.join(name);
@@ -349,6 +355,30 @@ impl ChangeStore for FileStore {
             ChangeRef::Archived(r) => self.changes_dir(key).join("archive").join(segment(r)?),
         })
     }
+}
+
+/// Whether a missing file `name` may be created in a change: `change.yaml`, or one path segment ending in `.md` that
+/// does not start with `.` and holds no `/`, `\` or NUL.
+fn creatable(name: &str) -> bool {
+    name == CHANGE_FILE
+        || (name.ends_with(".md") && !name.starts_with('.') && !name.contains(['/', '\\', '\0']))
+}
+
+/// Creates the file `name` of the change of `listing` with `bytes`, when the name rule accepts it (checked before the
+/// path is joined) and nothing is at its path. The check reads the path itself, not the listing: on a
+/// case-insensitive filesystem, `SPEC.md` would otherwise replace `spec.md`.
+fn create_in(listing: &ChangeListing, name: &str, bytes: &[u8]) -> Result<WriteResult, StoreError> {
+    if !creatable(name) {
+        return Err(not_found(name, &listing.change));
+    }
+    let path = listing.dir.join(name);
+    if fs::symlink_metadata(&path).is_ok() {
+        return Ok(WriteResult::Exists(
+            fs::read(&path).ok().map(|b| sha256(&b)),
+        ));
+    }
+    write_atomic(&path, bytes, None)?;
+    Ok(WriteResult::Written(sha256(bytes)))
 }
 
 /// The refusal of a file `name` that the change does not list: `<name> of <id> not found`.
