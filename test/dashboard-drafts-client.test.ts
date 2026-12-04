@@ -415,3 +415,109 @@ test("order keeps each deleted draft the listing no longer holds at its place", 
   set.markDeleted("change.yaml")
   expect(set.order(["notes.md"])).toEqual(["spec.md", "design.md", "notes.md", "change.yaml"])
 })
+
+test("Discard after a refused save takes the file as it changed on disk, and leaves no conflict to keep over it", async () => {
+  const { set, puts } = setOf(async () => ({ status: 409, body: null, error: "changed on disk", diskVersion: "2" }))
+  set.sync([{ name: "a.md", text: "a\n", version: "1" }])
+  type(set, "a.md", "mine")
+  set.sync([{ name: "a.md", text: "a\nagent\n", version: "2", errors: [line("on disk")] }])
+  expect(set.text("a.md")).toBe("a\nmine")
+  expect(await set.save("a.md")).toBe(false)
+  expect(set.get("a.md")!.conflict).toBe(true)
+  set.discard("a.md")
+  const d = set.get("a.md")!
+  expect(set.text("a.md")).toBe("a\nagent\n")
+  expect([d.loaded, d.result.errors, d.conflict, d.diskVersion, d.disk]).toEqual([
+    { text: "a\nagent\n", version: "2" },
+    [line("on disk")],
+    false,
+    null,
+    null,
+  ])
+  expect(set.isDirty("a.md")).toBe(false)
+  // Keep mine has nothing to write over the file.
+  expect(await set.saveOver("a.md")).toBe(false)
+  expect(puts.length).toBe(1)
+})
+
+test("Discard with no refetch held still drops the conflict", async () => {
+  const { set } = setOf(async () => ({ status: 409, body: null, error: "changed on disk", diskVersion: "2" }))
+  set.sync([{ name: "a.md", text: "a", version: "1" }])
+  type(set, "a.md", "!")
+  await set.save("a.md")
+  set.discard("a.md")
+  const d = set.get("a.md")!
+  expect([set.text("a.md"), d.conflict, d.diskVersion]).toEqual(["a", false, null])
+})
+
+test("a draft whose edits are undone takes the file that changed on disk meanwhile, as one edit Undo takes back", async () => {
+  const { set } = setOf()
+  set.sync([{ name: "a.md", text: "one\n", version: "1" }])
+  type(set, "a.md", "x")
+  set.sync([{ name: "a.md", text: "one\ntwo\n", version: "2" }])
+  expect(set.text("a.md")).toBe("one\nx")
+  undoIn(set, "a.md")
+  // Still the loaded text within the Undo's own transaction.
+  expect(set.text("a.md")).toBe("one\n")
+  await tick()
+  expect(set.text("a.md")).toBe("one\ntwo\n")
+  expect([set.get("a.md")!.loaded.version, set.isDirty("a.md"), set.get("a.md")!.disk]).toEqual(["2", false, null])
+  undoIn(set, "a.md")
+  expect(set.text("a.md")).toBe("one\n")
+  expect(set.isDirty("a.md")).toBe(true)
+})
+
+test("a held refetch is dropped once the file is the loaded one again, and by a save", async () => {
+  const { set } = setOf()
+  set.sync([{ name: "a.md", text: "a", version: "1" }])
+  type(set, "a.md", "!")
+  set.sync([{ name: "a.md", text: "b", version: "2" }])
+  set.sync([{ name: "a.md", text: "a", version: "1" }])
+  expect(set.get("a.md")!.disk).toBeNull()
+  set.sync([{ name: "a.md", text: "b", version: "2" }])
+  expect(await set.save("a.md")).toBe(true)
+  expect(set.get("a.md")!.disk).toBeNull()
+  await tick()
+  expect(set.text("a.md")).toBe("a!")
+})
+
+test("a CRLF file emptied on disk is followed as an edit, and Undo brings its text back", () => {
+  const set = separatedSetOf()
+  set.sync([{ name: "p.md", text: "a\r\nb\r\n", version: "1" }])
+  const store = set.get("p.md")!.store
+  set.sync([{ name: "p.md", text: "", version: "2" }])
+  expect(set.text("p.md")).toBe("")
+  expect(store.generation).toBe(0)
+  undoIn(set, "p.md")
+  expect(set.text("p.md")).toBe("a\r\nb\r\n")
+  expect(set.isDirty("p.md")).toBe(true)
+})
+
+test("a clean draft that follows its file, or whose deleted file is back, no longer shows why its save failed", () => {
+  const { set } = setOf()
+  set.sync([
+    { name: "a.md", text: "a", version: "1" },
+    { name: "b.md", text: "b", version: "1" },
+  ])
+  set.fail("a.md", "file exists")
+  set.sync([{ name: "a.md", text: "a2", version: "2" }])
+  expect(set.get("a.md")!.saveFailure).toBeNull()
+  set.markDeleted("b.md")
+  set.fail("b.md", "file exists")
+  set.sync([{ name: "b.md", text: "b", version: "1" }])
+  expect([set.get("b.md")!.deleted, set.get("b.md")!.saveFailure]).toEqual([false, null])
+})
+
+test("a save of several files writes a file deleted on disk only when it has edits or is the one shown", () => {
+  const { set } = setOf()
+  set.sync([
+    { name: "spec.md", text: "s", version: "1" },
+    { name: "notes.md", text: "n", version: "1" },
+  ])
+  set.markDeleted("notes.md")
+  type(set, "spec.md", "!")
+  expect([set.due("spec.md", "spec.md"), set.due("notes.md", "spec.md")]).toEqual([true, false])
+  expect(set.due("notes.md", "notes.md")).toBe(true)
+  type(set, "notes.md", "!")
+  expect(set.due("notes.md", "spec.md")).toBe(true)
+})

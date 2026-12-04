@@ -45,7 +45,7 @@ export function SaveControls({
   dirty: boolean
   /** Whether Save has anything to write (a file gone from disk too); by default, `dirty`. */
   savable?: boolean
-  /** Whether the shown file differs from its saved text; by default, `dirty`. */
+  /** Whether Discard has something to drop: the shown file's edits, or its draft when the file is gone from disk; by default, `dirty`. */
   discardable?: boolean
   saving?: boolean
   onSave: () => void

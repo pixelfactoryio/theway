@@ -405,6 +405,7 @@ export function WorkflowPage({ project, name, tab }: { project: string | null; n
             <SaveControls
               dirty={draft.dirty}
               savable={draft.savable}
+              discardable={draft.dirty || draft.deleted}
               saving={draft.saving}
               onSave={() => void draft.save(false)}
               onDiscard={draft.discard}

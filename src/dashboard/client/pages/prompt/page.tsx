@@ -235,6 +235,7 @@ export function PromptPage({ project, name, tab }: { project: string | null; nam
             <SaveControls
               dirty={draft.dirty}
               savable={draft.savable}
+              discardable={draft.dirty || draft.deleted}
               saving={draft.saving}
               onSave={() => void draft.save(false)}
               onDiscard={draft.discard}

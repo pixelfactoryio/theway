@@ -8,7 +8,7 @@ import { setLeaveGuard, useBeforeUnload } from "@/shell/guard"
 
 /** The confirmation open on the page. */
 export type Confirm =
-  | { kind: "discard"; name: string }
+  | { kind: "discard"; name: string; deleted: boolean }
   | { kind: "reload"; name: string }
   | { kind: "keep"; name: string }
   | { kind: "errors"; n: number; answer: (yes: boolean) => void }
@@ -111,8 +111,11 @@ export function useDrafts(options: DraftsOptions) {
     [set],
   )
 
-  /** Asks before dropping the draft `name`. */
-  const discard = useCallback((name: string): void => setConfirm({ kind: "discard", name }), [])
+  /** Asks before dropping the draft `name`, saying so when its file is gone from disk: its text goes with it. */
+  const discard = useCallback(
+    (name: string): void => setConfirm({ kind: "discard", name, deleted: set.get(name)?.deleted === true }),
+    [set],
+  )
 
   /** Reloads the file `name`, asking first when its draft differs from it. */
   const reload = useCallback(
@@ -150,10 +153,13 @@ export function useDrafts(options: DraftsOptions) {
     [set],
   )
 
-  /** Writes every draft Save has something for in `order`, stopping at the first failure; its name, or null once all are written. */
+  /**
+   * Writes every draft with unsaved edits in `order`, stopping at the first failure; its name, or null once all are
+   * written. A file gone from disk is written again only when its draft has edits.
+   */
   const saveAll = useCallback(async (): Promise<string | null> => {
     for (const name of set.order(latest.current.order)) {
-      if (set.needsSave(name) && !(await save(name, false))) return name
+      if (set.isDirty(name) && !(await save(name, false))) return name
     }
     return null
   }, [set, save])

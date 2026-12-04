@@ -192,14 +192,14 @@ export function ActiveChange({
 
   const lines = useMemo(() => alertLines(errors, (line) => () => code.current?.goToLine(line)), [errors])
 
-  /**
-   * Save and ⌘S / Ctrl+S: writes every file of the change with unsaved edits or gone from disk, in tab order; nothing
-   * once the change is no longer here.
-   */
+  /** Whether Save writes `file`: it has unsaved edits, or it is the file shown and is gone from disk. */
+  const due = (file: string): boolean => drafts.due(file, name)
+
+  /** Save and ⌘S / Ctrl+S: writes every file `due`, in tab order; nothing once the change is no longer here. */
   const saveDirty = async () => {
     if (gone !== null) return
     for (const file of order) {
-      if (drafts.needsSave(file) && !(await save(file, true))) return
+      if (due(file) && !(await save(file, true))) return
     }
   }
   const saveRef = useRef(saveDirty)
@@ -211,12 +211,12 @@ export function ActiveChange({
   const notices = (
     <>
       {gone !== null ? <ChangeGoneNotice archivedHref={gone.archivedHref} /> : null}
-      {draft?.conflict ? (
+      {draft?.conflict && gone === null ? (
         <ConflictNotice
           onReload={() => reload(name)}
           onCompare={() => void openCompare(name)}
           onKeepMine={() => keepMine(name)}
-          canKeepMine={draft.diskVersion !== null && gone === null}
+          canKeepMine={draft.diskVersion !== null}
         />
       ) : null}
       {draft?.deleted && gone === null ? <DeletedNotice /> : null}
@@ -229,8 +229,8 @@ export function ActiveChange({
   const saveControls = (
     <SaveControls
       dirty={order.some((file) => drafts.isDirty(file))}
-      savable={gone === null && order.some((file) => drafts.needsSave(file))}
-      discardable={dirty}
+      savable={gone === null && order.some(due)}
+      discardable={dirty || draft?.deleted === true}
       saving={order.some((file) => drafts.get(file)?.saving === true)}
       onSave={() => void saveRef.current()}
       onDiscard={() => discard(name)}

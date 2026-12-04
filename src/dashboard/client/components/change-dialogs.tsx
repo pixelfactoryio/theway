@@ -14,7 +14,8 @@ import type { Confirm } from "@/drafts/use-drafts"
 import { saveWithErrors } from "@/lib/edit"
 
 /**
- * The page's confirmations: Discard, Reload, Keep mine, Save with errors, and leaving the page. Each says what it asks
+ * The page's confirmations: Discard (of edits, or of a file deleted on disk), Reload, Keep mine, Save with errors, and
+ * leaving the page. Each says what it asks
  * in its title, what follows in one line under it, and names its actions; the safe one first, the one asked for last.
  * With `canSave` false (the change is no longer here), leaving offers only Discard and leave, and Stay.
  */
@@ -42,7 +43,28 @@ export function ChangeDialogs({
   return (
     <AlertDialog open={confirm !== null} onOpenChange={(next) => (next ? undefined : close())}>
       <AlertDialogContent>
-        {confirm?.kind === "discard" || confirm?.kind === "reload" ? (
+        {confirm?.kind === "discard" && confirm.deleted ? (
+          <>
+            <AlertDialogHeader>
+              <AlertDialogTitle className={DIALOG_TITLE}>Discard this file?</AlertDialogTitle>
+              <AlertDialogDescription>
+                <span className="font-mono text-xs text-foreground">{confirm.name}</span> was deleted on disk. Its text
+                is dropped from this page.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep editing</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  setConfirm(null)
+                  onDiscard(confirm.name)
+                }}
+              >
+                Discard
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </>
+        ) : confirm?.kind === "discard" || confirm?.kind === "reload" ? (
           <>
             <AlertDialogHeader>
               <AlertDialogTitle className={DIALOG_TITLE}>Discard unsaved changes?</AlertDialogTitle>
