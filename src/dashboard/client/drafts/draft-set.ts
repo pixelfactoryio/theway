@@ -298,11 +298,17 @@ export class DraftSet {
   }
 
   /**
-   * Whether a Save of several files writes `name`: it has unsaved edits, or it is the file `shown` and is gone from
-   * disk. A file deleted on disk and left as it was is not written again by a save of the others.
+   * Whether a Save of several files writes `name` while the file `shown` is on screen: it has unsaved edits, or, when
+   * it is gone from disk, it is the one shown. A file deleted on disk is written again only from its own tab, where its
+   * strip says so, with or without edits.
    */
   due(name: string, shown: string): boolean {
-    return this.isDirty(name) || (name === shown && this.drafts.get(name)?.deleted === true)
+    return this.drafts.get(name)?.deleted === true ? name === shown : this.isDirty(name)
+  }
+
+  /** Whether the draft holds edits that a save from the file `shown` leaves unwritten: its file is gone from disk. */
+  held(name: string, shown: string): boolean {
+    return this.isDirty(name) && !this.due(name, shown)
   }
 
   /** "Saved": the draft holds the document of its last save. */

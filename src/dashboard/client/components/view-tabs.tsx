@@ -4,8 +4,18 @@ import { Link } from "wouter"
 import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { PILL_LIST, PILL_TAB } from "@/components/ui-classes"
 
-/** One view of a page: its label, its address, and a dot while it holds unsaved edits. */
-export type ViewTab = { value: string; label: string; href: string; icon?: ReactNode; dirty?: boolean }
+/**
+ * One view of a page: its label, its address, a dot while it holds unsaved edits, and its label struck through while
+ * its file is gone from disk.
+ */
+export type ViewTab = {
+  value: string
+  label: string
+  href: string
+  icon?: ReactNode
+  dirty?: boolean
+  deleted?: boolean
+}
 
 /**
  * A page's views, under its header: small pill tabs, each a link to its own address, the chosen one on the blue tint;
@@ -36,7 +46,14 @@ export function ViewTabs({
               className={PILL_TAB}
             >
               {tab.icon}
-              {tab.label}
+              {tab.deleted === true ? (
+                <>
+                  <s>{tab.label}</s>
+                  <span className="sr-only">deleted on disk</span>
+                </>
+              ) : (
+                tab.label
+              )}
               {tab.dirty === true ? (
                 <span role="img" aria-label="unsaved changes" className="size-1.5 rounded-full bg-foreground" />
               ) : null}

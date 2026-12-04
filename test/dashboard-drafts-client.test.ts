@@ -508,7 +508,7 @@ test("a clean draft that follows its file, or whose deleted file is back, no lon
   expect([set.get("b.md")!.deleted, set.get("b.md")!.saveFailure]).toEqual([false, null])
 })
 
-test("a save of several files writes a file deleted on disk only when it has edits or is the one shown", () => {
+test("a save of several files writes a file deleted on disk only from its own tab, with or without edits", () => {
   const { set } = setOf()
   set.sync([
     { name: "spec.md", text: "s", version: "1" },
@@ -517,7 +517,11 @@ test("a save of several files writes a file deleted on disk only when it has edi
   set.markDeleted("notes.md")
   type(set, "spec.md", "!")
   expect([set.due("spec.md", "spec.md"), set.due("notes.md", "spec.md")]).toEqual([true, false])
-  expect(set.due("notes.md", "notes.md")).toBe(true)
+  expect([set.due("notes.md", "notes.md"), set.due("spec.md", "notes.md")]).toEqual([true, true])
+  // Without edits, nothing of it is left unwritten.
+  expect(set.held("notes.md", "spec.md")).toBe(false)
   type(set, "notes.md", "!")
-  expect(set.due("notes.md", "spec.md")).toBe(true)
+  expect([set.due("notes.md", "spec.md"), set.held("notes.md", "spec.md")]).toEqual([false, true])
+  expect([set.due("notes.md", "notes.md"), set.held("notes.md", "notes.md")]).toEqual([true, false])
+  expect(set.held("spec.md", "notes.md")).toBe(false)
 })

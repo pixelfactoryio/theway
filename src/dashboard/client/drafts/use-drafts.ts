@@ -154,15 +154,20 @@ export function useDrafts(options: DraftsOptions) {
   )
 
   /**
-   * Writes every draft with unsaved edits in `order`, stopping at the first failure; its name, or null once all are
-   * written. A file gone from disk is written again only when its draft has edits.
+   * Writes every draft with unsaved edits in `order` while the file `shown` is on screen, stopping at the first one not
+   * written; its name, or null once all are written. A file gone from disk is written only when it is the one shown:
+   * with edits and not shown, it stops the save, for the page to show it.
    */
-  const saveAll = useCallback(async (): Promise<string | null> => {
-    for (const name of set.order(latest.current.order)) {
-      if (set.isDirty(name) && !(await save(name, false))) return name
-    }
-    return null
-  }, [set, save])
+  const saveAll = useCallback(
+    async (shown: string): Promise<string | null> => {
+      for (const name of set.order(latest.current.order)) {
+        if (set.held(name, shown)) return name
+        if (set.isDirty(name) && !(await save(name, false))) return name
+      }
+      return null
+    },
+    [set, save],
+  )
 
   // Leaving the page with unsaved changes asks first; closing or reloading the tab gets the browser's prompt.
   useEffect(

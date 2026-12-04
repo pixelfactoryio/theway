@@ -178,10 +178,13 @@ export function ActiveChange({
   const language = languageOf(name)
   const tabOf = (file: string): ChangeTab | undefined => tabs.find((t) => (t.file ?? CHANGE_FILE) === file)
 
-  /** The leave dialog's Save: every dirty draft written in tab order. */
+  /**
+   * The leave dialog's Save: every dirty draft written in tab order. The first one not written (a failed save, or
+   * edits to a file deleted on disk that is not the one shown) is shown instead of leaving.
+   */
   const saveAndLeave = async (proceed: () => void) => {
     setConfirm(null)
-    const failed = await saveAll()
+    const failed = await saveAll(name)
     if (failed === null) {
       proceed()
       return
@@ -192,7 +195,7 @@ export function ActiveChange({
 
   const lines = useMemo(() => alertLines(errors, (line) => () => code.current?.goToLine(line)), [errors])
 
-  /** Whether Save writes `file`: it has unsaved edits, or it is the file shown and is gone from disk. */
+  /** Whether Save writes `file`: it has unsaved edits, or, when it is gone from disk, it is the file shown. */
   const due = (file: string): boolean => drafts.due(file, name)
 
   /** Save and ⌘S / Ctrl+S: writes every file `due`, in tab order; nothing once the change is no longer here. */
@@ -228,7 +231,7 @@ export function ActiveChange({
   const dirty = drafts.isDirty(name)
   const saveControls = (
     <SaveControls
-      dirty={order.some((file) => drafts.isDirty(file))}
+      dirty={order.some((file) => due(file) && drafts.isDirty(file))}
       savable={gone === null && order.some(due)}
       discardable={dirty || draft?.deleted === true}
       saving={order.some((file) => drafts.get(file)?.saving === true)}
@@ -253,6 +256,7 @@ export function ActiveChange({
           label: tab.file ?? CHANGE_FILE,
           href: to.change(projectKey, data.id, tab.slug),
           dirty: drafts.isDirty(tab.file ?? CHANGE_FILE),
+          deleted: gone === null && drafts.get(tab.file ?? CHANGE_FILE)?.deleted === true,
         }))}
         tabActions={draft !== null ? saveControls : undefined}
         status={<ChangeStatus change={data} />}
