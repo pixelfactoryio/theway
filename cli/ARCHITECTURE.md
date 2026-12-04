@@ -7,7 +7,7 @@ This document describes the `theway` binary: how its crate is laid out and the r
 `theway` is one binary built from one crate. It has two faces:
 
 - **The commands.** Each `theway <command>` reads the data home (the `THEWAY_HOME`, the pointer or `~/.theway`), the project of the current directory and its changes, prints its result on stdout and its warnings and errors on stderr, and exits. Most commands only read; `archive`, `task done`, `install`, `uninstall` and the first run in a project (its key claim) write.
-- **The dashboard.** `theway dashboard` serves a local HTTP app on `127.0.0.1`: a single page built into the binary, a read API over the home, and the write routes of workflow, prompt and change files.
+- **The dashboard.** `theway dashboard` serves a local HTTP app on `127.0.0.1`: a single page built into the binary, a read API over the home, a stream that tells the open pages when files under the home change, and the write routes of workflow, prompt and change files.
 
 The plugin files that install copies into Claude Code and the data home are embedded in the binary, so one file is the whole install.
 
@@ -15,7 +15,7 @@ The plugin files that install copies into Claude Code and the data home are embe
 
 - `main.rs` calls `cli::run`, the crate's only export. `run` parses the command line with clap, resolves the environment once (`io::Env::resolve`) for the commands that need it, checks the installed plugin's version against its own before every command except install and uninstall, runs the command, and turns its `CliError` into stderr lines and the exit code.
 - Each command is a `cmd_<name>` function in its own module (`commands::list::cmd_list`, `commands::archive::cmd_archive`, `install::cmd_install`, …). It prints its results, warnings and errors through `output`. Three other places print, also through `output`: `cli::run` (the version, an unknown command's lines, a command's error and the plugin-version warning), `dashboard::run` (its warnings and the dashboard's URL) and `dashboard::write::read_settings` (a warning when `dashboard.json` is not valid settings).
-- `dashboard::run` starts the server. Its routes are declared in one place, `dashboard::server::routes`: the page and its assets, `/api/projects/…` for projects and changes, `/api/workflows` and `/api/prompts` with each file's routes, `/api/check`, `/api/workflows/edit`, `/api/new-file-text`, `/api/changes/check` and `/api/dashboard`.
+- `dashboard::run` starts the server. Its routes are declared in one place, `dashboard::server::routes`: the page and its assets, `/api/projects/…` for projects and changes, `/api/workflows` and `/api/prompts` with each file's routes, `/api/check`, `/api/workflows/edit`, `/api/new-file-text`, `/api/changes/check`, `/api/dashboard` and `/api/events`.
 
 ## Code map
 
@@ -263,7 +263,7 @@ The disk helpers install and uninstall share: write and run access, folder walks
 
 ### `dashboard`
 
-`theway dashboard`: the start project, the current-thread tokio runtime, and the server's start and graceful stop.
+`theway dashboard`: the start project, the current-thread tokio runtime, the server's start and graceful stop, and the watch of the home: the server watches the home for as long as it runs and pushes a `changed` event to every open page through `/api/events` after each batch of file events. When the watch cannot start, it warns and serves without it.
 
 **Architecture Invariant:** no module but `lib` and `cli` depends on it; it is the only module that uses tokio, and its runtime is current-thread.
 
@@ -272,6 +272,12 @@ The disk helpers install and uninstall share: write and run access, folder walks
 The axum app: the routes, the Content-Security-Policy with a style nonce, the Host and Origin guards, the write token, the body limit, the error log, and the embedded page bundle and fonts. Its submodules: `respond` (the JSON responses), `guards` (the request layers), `page` (the page and its embedded assets) and `api` (the route handlers).
 
 **Architecture Invariant:** the only dashboard module, with its submodules, that declares a route or a guard.
+
+#### `dashboard::watch`
+
+The watch of the home: a recursive OS watcher (`notify`) through a 200 ms debouncer, which sends `()` on the server's broadcast channel after each batch of file events, each rescan and each watcher error. It returns its start error instead of printing it.
+
+**Architecture Invariant:** never opens or parses a file, and never prints; it only says that something under the home changed.
 
 #### `dashboard::context`
 
@@ -355,7 +361,7 @@ Change IDs, project keys, workflow and prompt names are newtypes parsed at the b
 
 ### The dashboard runtime
 
-The server runs on a current-thread tokio runtime; tokio has no multi-thread feature in the build. A workflow or prompt save holds the home's write lock (`Ctx::writes`) from its base check to its write, with no `.await` in between. There is no lock across processes: the lock orders the dashboard's own writes only.
+The server runs on a current-thread tokio runtime; tokio has no multi-thread feature in the build. The watch's debouncer runs on its own thread and reaches the runtime only through the broadcast channel, whose `send` does not block. A workflow or prompt save holds the home's write lock (`Ctx::writes`) from its base check to its write, with no `.await` in between. There is no lock across processes: the lock orders the dashboard's own writes only.
 
 ### Embedded assets
 
