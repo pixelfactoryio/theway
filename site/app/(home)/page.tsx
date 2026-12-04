@@ -220,6 +220,8 @@ const window = 'overflow-hidden rounded-xl border border-line bg-panel shadow-pa
 const codeInk = '[&_code]:font-mono [&_code]:text-code [&_code]:text-ink';
 /* Inline code in running text: the docs' surface, the ink at 7% with 4px corners and 2px across. */
 const prose = `${codeInk} [&_code]:rounded-[4px] [&_code]:bg-[color-mix(in_oklab,var(--foreground)_7%,transparent)] [&_code]:px-0.5 [&_code]:box-decoration-clone`;
+/* A name set as code in a section heading: mono a step under the heading's size, on the inline code's surface. */
+const headingCode = '[&_code]:rounded-md [&_code]:bg-[color-mix(in_oklab,var(--foreground)_7%,transparent)] [&_code]:px-1.5 [&_code]:font-mono [&_code]:text-[0.875em]';
 /* Running text keeps one measure per size: about 74 characters of the 17px lead, 75 of the 15px text. */
 const leadMeasure = 'max-w-[36rem]';
 const textMeasure = 'max-w-[33rem]';
@@ -477,13 +479,14 @@ export default function HomePage() {
       </section>
 
       <section aria-labelledby="loop" className={`${column} pt-24 md:pt-36`}>
-        <h2 id="loop" className={h2}>
-          The feedback loop
+        <h2 id="loop" className={`${h2} ${headingCode}`}>
+          An example review in the <code>agents</code> workflow
         </h2>
         <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
-          The review steps of the shipped <code>agents</code> workflow, run on the change <code className="whitespace-nowrap">add-rate-limit</code>.
-          The triage step names <code>fix-review</code> as its fix prompt; the <code>ci</code> step names{' '}
-          <code>fix-ci</code>.
+          The <code>agents</code> workflow ships with theway and reviews a change this way. A workflow of yours can
+          review differently or not at all: these steps are prompts you can edit, replace or drop. Here they run on the
+          change <code className="whitespace-nowrap">add-rate-limit</code>; the triage step names{' '}
+          <code>fix-review</code> as its fix prompt.
         </p>
         <ol className="mt-12 md:mt-16">
           {loop.map((step, i) => (
