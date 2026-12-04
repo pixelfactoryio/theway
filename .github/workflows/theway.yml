@@ -10,6 +10,44 @@ permissions:
   contents: read
 
 jobs:
+  changes:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - name: Check for code changes
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+        run: |
+          code=true
+          if [ "$EVENT_NAME" != "pull_request" ]; then
+            echo "Event $EVENT_NAME is not a pull request: code=true"
+          elif ! entries="$(gh api "repos/$REPOSITORY/pulls/$PR_NUMBER/files" --paginate \
+            --jq '.[] | [.filename, (.previous_filename // empty)]
+              | all(startswith("site/") or ((contains("/") | not) and endswith(".md")))')"; then
+            echo "Listing the pull request's files failed: code=true"
+          else
+            count="$(grep -c . <<<"$entries" || true)"
+            if [ "$count" -eq 0 ]; then
+              echo "The pull request lists no files: code=true"
+            elif [ "$count" -ge 3000 ]; then
+              echo "The pull request lists $count files, the endpoint's cap: code=true"
+            elif grep -qvx true <<<"$entries"; then
+              echo "A file is outside site/ and the root-level Markdown files: code=true"
+            else
+              code=false
+              echo "Every file is under site/ or a root-level Markdown file: code=false"
+            fi
+          fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
   test:
     runs-on: ubuntu-24.04
     steps:
@@ -86,6 +124,8 @@ jobs:
         run: claude plugin validate plugin --strict
 
   test-macos:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: macos-15
     timeout-minutes: 30
     steps:
@@ -141,6 +181,8 @@ jobs:
         run: bun test
 
   test-windows:
+    needs: changes
+    if: ${{ !cancelled() && needs.changes.outputs.code != 'false' }}
     runs-on: windows-2025
     timeout-minutes: 30
     steps:
