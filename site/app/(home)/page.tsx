@@ -216,7 +216,13 @@ const startHere: [string, string, string][] = [
 const h2 = 'text-balance text-title font-semibold tracking-display';
 const button = 'inline-flex h-9 items-center justify-center gap-2 rounded-lg px-4 text-ui font-medium transition-colors';
 const window = 'overflow-hidden rounded-xl border border-line bg-panel shadow-panel';
-const prose = '[&_code]:font-mono [&_code]:text-code [&_code]:text-ink';
+/* Code in the ink: the fact rows' values. */
+const codeInk = '[&_code]:font-mono [&_code]:text-code [&_code]:text-ink';
+/* Inline code in running text: the docs' surface, the ink at 7% with 4px corners and 2px across. */
+const prose = `${codeInk} [&_code]:rounded-[4px] [&_code]:bg-[color-mix(in_oklab,var(--foreground)_7%,transparent)] [&_code]:px-0.5 [&_code]:box-decoration-clone`;
+/* Running text keeps one measure per size: about 74 characters of the 17px lead, 75 of the 15px text. */
+const leadMeasure = 'max-w-[36rem]';
+const textMeasure = 'max-w-[33rem]';
 /* Long lines of a crop (paths, tool output) wrap anywhere inside the panel, as Claude Code wraps them. */
 const wrap = 'min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]';
 
@@ -295,7 +301,7 @@ function SessionCrop({ entries }: { entries: Entry[] }) {
             case 'report':
               return (
                 <div key={i} className="flex gap-3 px-4">
-                  <span className="min-w-0 flex-1 truncate">{entry.label}</span>
+                  <span className={`flex-1 ${wrap}`}>{entry.label}</span>
                   {entry.note ? <span className="hidden text-dim sm:inline">{entry.note}</span> : null}
                   <span className={`w-10 text-right ${entry.result === 'pass' ? 'text-success' : 'text-(--destructive)'}`}>
                     {entry.result}
@@ -323,22 +329,33 @@ function SessionCrop({ entries }: { entries: Entry[] }) {
   );
 }
 
+/*
+ * Key/value rows under a stage's or a section's text: the key on one line at the left, the value at the right, wrapping.
+ * The keys are in the secondary ink with the values' code in the ink, or (`monoKeys`) mono in the ink over values in the
+ * secondary ink.
+ */
+function FactRows({ rows, monoKeys = false }: { rows: [string, ReactNode][]; monoKeys?: boolean }) {
+  return (
+    <dl className="mt-6 divide-y divide-line border-y border-line text-[14px]">
+      {rows.map(([key, value]) => (
+        <div key={key} className="flex items-baseline justify-between gap-4 py-2.5">
+          <dt className={`shrink-0 whitespace-nowrap ${monoKeys ? 'font-mono text-code' : 'text-dim'}`}>{key}</dt>
+          <dd className={`text-right ${monoKeys ? 'text-dim' : codeInk}`}>{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
 function StageRow({ stage }: { stage: Stage }) {
   return (
-    <div className="grid gap-8 md:grid-cols-12 md:gap-12">
-      <div className="flex flex-col md:col-span-5 md:pt-2">
-        <h3 className="font-mono text-[1.25rem] font-medium leading-7 tracking-[-0.01em]">{stage.command}</h3>
+    <div className="grid gap-8 lg:grid-cols-12 lg:gap-12">
+      <div className={`flex flex-col ${textMeasure} lg:col-span-5 lg:pt-2`}>
+        <h3 className="font-mono text-[1.375rem] font-semibold leading-7 tracking-[-0.015em]">{stage.command}</h3>
         <p className={`mt-3 text-pretty text-ui text-dim ${prose}`}>{stage.body}</p>
-        <dl className="mt-6 divide-y divide-line border-y border-line text-[14px]">
-          {stage.facts.map(([label, value]) => (
-            <div key={label} className="flex items-baseline justify-between gap-4 py-2.5">
-              <dt className="text-dim">{label}</dt>
-              <dd className={`text-right ${prose}`}>{value}</dd>
-            </div>
-          ))}
-        </dl>
+        <FactRows rows={stage.facts} />
       </div>
-      <div className="min-w-0 md:col-span-7">
+      <div className="min-w-0 lg:col-span-7">
         {stage.crop.kind === 'file' ? <FileCrop crop={stage.crop} /> : <SessionCrop entries={stage.crop.entries} />}
       </div>
     </div>
@@ -388,7 +405,7 @@ export default function HomePage() {
             >
               A Claude Code plugin for workflows of&nbsp;prompts
             </h1>
-            <p className={`mt-5 max-w-[40rem] text-pretty text-lead text-dim ${prose}`}>
+            <p className={`mt-5 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
               A workflow is a YAML file of steps, each a Markdown prompt. <code>/theway:workflow</code> has Claude run the steps in
               order, in your session or through agents; a step that fails runs its fix prompt, then runs again.
               The shipped workflows write a spec, then implement it, review it and open the pull request. Edit them, or
@@ -419,12 +436,12 @@ export default function HomePage() {
         <h2 id="workflows" className={h2}>
           Workflows
         </h2>
-        <p className={`mt-3 max-w-[40rem] text-pretty text-lead text-dim ${prose}`}>
+        <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
           A workflow is the list of steps a change goes through, in a YAML file that <code>/theway:workflow</code> runs
           in order. Each step runs a Markdown prompt, in your session or through an agent.
         </p>
-        <div className="mt-12 grid gap-8 md:mt-16 md:grid-cols-12 md:gap-12">
-          <div className="flex flex-col md:col-span-5 md:pt-2">
+        <div className="mt-12 grid gap-8 md:mt-16 lg:grid-cols-12 lg:gap-12">
+          <div className={`flex flex-col ${textMeasure} lg:col-span-5 lg:pt-2`}>
             <p className={`text-pretty text-ui text-dim ${prose}`}>
               Every run of a step answers pass, fail or blocked, with a report the later steps read. A fail runs the
               step&apos;s <code>on-fail</code> prompt, when it has one, then the step again, up to <code>tries</code>{' '}
@@ -437,16 +454,9 @@ export default function HomePage() {
               <code>~/.theway/workflows/</code>. A file with the same name in a project&apos;s folder replaces the global
               one for that project.
             </p>
-            <dl className="mt-6 divide-y divide-line border-y border-line text-[14px]">
-              {stepKeys.map(([key, meaning]) => (
-                <div key={key} className="flex items-baseline justify-between gap-4 py-2.5">
-                  <dt className="shrink-0 whitespace-nowrap font-mono text-code">{key}</dt>
-                  <dd className="text-right text-dim">{meaning}</dd>
-                </div>
-              ))}
-            </dl>
+            <FactRows rows={stepKeys} monoKeys />
           </div>
-          <div className="min-w-0 md:col-span-7">
+          <div className="min-w-0 lg:col-span-7">
             <FileCrop crop={{ kind: 'file', path: '~/.theway/workflows/agents.yaml', language: 'YAML', lines: agentsWorkflow }} />
           </div>
         </div>
@@ -456,7 +466,7 @@ export default function HomePage() {
         <h2 id="dashboard" className={h2}>
           Dashboard
         </h2>
-        <p className={`mt-3 max-w-[40rem] text-pretty text-lead text-dim ${prose}`}>
+        <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
           <code>theway dashboard</code> shows every project&apos;s changes, workflows and prompts, and edits them in
           place: step cards or YAML for a workflow, Markdown for a prompt or a change. The editor shows a file&apos;s errors before
           you save it, the same ones the CLI reports. Each file keeps its 20 previous versions.
@@ -468,7 +478,7 @@ export default function HomePage() {
         />
         <Link
           href="/docs/dashboard/"
-          className="mt-6 inline-flex items-center gap-1.5 text-ui font-medium text-action hover:underline"
+          className="mt-6 inline-flex min-h-6 items-center gap-1.5 text-ui font-medium text-[color-mix(in_oklab,var(--link)_85%,var(--foreground))] hover:underline"
         >
           The dashboard in the docs
           <ArrowRight aria-hidden="true" className="size-4" />
@@ -479,7 +489,7 @@ export default function HomePage() {
         <h2 id="loop" className={h2}>
           The feedback loop
         </h2>
-        <p className={`mt-3 max-w-[40rem] text-pretty text-lead text-dim ${prose}`}>
+        <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
           The review steps of the shipped <code>agents</code> workflow, run on the change <code className="whitespace-nowrap">add-rate-limit</code>.
           The triage step names <code>fix-review</code> as its fix prompt; the <code>ci</code> step names{' '}
           <code>fix-ci</code>.
@@ -492,19 +502,19 @@ export default function HomePage() {
               ) : null}
               <span
                 aria-hidden="true"
-                className="mt-1.5 size-3 rounded-full border-2 border-action bg-ground"
+                className="mt-1.5 size-3 rounded-full border-2 border-dim bg-ground"
               />
               <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
                   <span className={`font-mono text-code font-medium ${wrap}`}>{step.who}</span>
                   {step.repeat ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-0.5 text-[13px] text-dim">
-                      <RotateCcw aria-hidden="true" className="size-3.5" />
+                    <span className="inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-0.5 text-[14px] text-dim">
+                      <RotateCcw aria-hidden="true" className="size-4" />
                       {step.repeat}
                     </span>
                   ) : null}
                 </div>
-                <p className={`mt-2 max-w-[40rem] text-pretty text-ui text-dim ${prose}`}>{inlineCode(step.text)}</p>
+                <p className={`mt-2 ${textMeasure} text-pretty text-ui text-dim ${prose}`}>{inlineCode(step.text)}</p>
                 <div className="mt-5 max-w-[48rem]">
                   {step.crop.kind === 'file' ? <FileCrop crop={step.crop} /> : <SessionCrop entries={step.crop.entries} />}
                 </div>
@@ -518,7 +528,7 @@ export default function HomePage() {
         <h2 id="how" className={h2}>
           Commands
         </h2>
-        <p className={`mt-3 max-w-[40rem] text-pretty text-lead text-dim ${prose}`}>
+        <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
           A change&apos;s spec, tasks and notes are files in your theway home, <code>~/.theway</code> by default, outside
           the repository.
         </p>
@@ -547,30 +557,30 @@ export default function HomePage() {
       </section>
 
       <section aria-labelledby="install" className={`${column} pb-20 pt-24 md:pb-28 md:pt-36`}>
-        <div className="flex flex-col items-start gap-6 rounded-xl border border-line bg-panel p-6 shadow-panel md:flex-row md:items-center md:justify-between md:p-8">
+        <div className="flex flex-col items-start gap-6 rounded-xl border border-line bg-panel p-6 shadow-panel md:p-8 lg:flex-row lg:items-center lg:justify-between">
           <div>
             <h2 id="install" className="text-[1.375rem] font-semibold leading-7 tracking-[-0.015em]">
               Install theway
             </h2>
-            <p className={`mt-2 text-pretty text-ui text-dim ${prose}`}>
+            <p className={`mt-2 ${textMeasure} text-pretty text-ui text-dim ${prose}`}>
               It installs the <code>theway</code> CLI in <code>~/.local/bin</code> and the Claude Code plugin. Then
               start a new session or run <code>/reload-plugins</code>.
             </p>
           </div>
-          <InstallPill commands={installCommands} className="w-full md:w-[31rem] md:shrink-0" />
+          <InstallPill commands={installCommands} className="w-full lg:w-[31rem] lg:shrink-0" />
         </div>
       </section>
 
       <footer className="border-t border-line">
         <div className={`${column} flex flex-wrap items-center gap-x-6 gap-y-2 py-6 text-[14px] text-dim`}>
           <span>MIT License</span>
-          <a href={githubUrl} className="inline-flex items-center gap-1.5 transition-colors hover:text-ink">
+          <a href={githubUrl} className="inline-flex min-h-6 items-center gap-1.5 transition-colors hover:text-ink">
             <span aria-hidden="true" className="flex size-4 [&_svg]:size-4">
               {githubMark}
             </span>
             GitHub
           </a>
-          <Link href="/docs/" className="transition-colors hover:text-ink">
+          <Link href="/docs/" className="inline-flex min-h-6 items-center transition-colors hover:text-ink">
             Docs
           </Link>
         </div>

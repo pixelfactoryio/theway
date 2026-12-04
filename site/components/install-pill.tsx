@@ -23,7 +23,7 @@ export function InstallPill({ commands, className = '' }: { commands: readonly I
             <TabsTrigger
               key={c.os}
               value={c.os}
-              className="h-6 whitespace-nowrap rounded-md px-2 text-xs font-medium text-dim transition-colors hover:text-ink data-[state=active]:bg-panel data-[state=active]:text-ink data-[state=active]:shadow-xs data-[state=active]:ring-1 data-[state=active]:ring-inset data-[state=active]:ring-ink/10 dark:data-[state=active]:bg-ink/15"
+              className="h-6 whitespace-nowrap rounded-md px-2 text-code font-medium text-dim transition-colors hover:text-ink data-[state=active]:bg-panel data-[state=active]:text-ink data-[state=active]:shadow-xs data-[state=active]:ring-1 data-[state=active]:ring-inset data-[state=active]:ring-ink/10 dark:data-[state=active]:bg-ink/15"
             >
               {c.os}
             </TabsTrigger>
@@ -32,7 +32,7 @@ export function InstallPill({ commands, className = '' }: { commands: readonly I
         <Link
           href="/docs/installation/"
           aria-label="Other ways to install"
-          className="whitespace-nowrap text-xs text-blue hover:underline"
+          className="inline-block whitespace-nowrap text-code leading-6 text-blue hover:underline"
         >
           Other ways<span className="max-sm:hidden"> to install</span>
         </Link>
