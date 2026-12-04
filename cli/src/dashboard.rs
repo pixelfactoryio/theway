@@ -8,6 +8,7 @@ pub mod new_file_text;
 pub mod projects;
 pub mod requests;
 pub mod server;
+pub mod watch;
 mod workflow;
 pub mod write;
 
@@ -71,12 +72,17 @@ fn stopped() -> std::io::Result<impl Future<Output = ()>> {
     })
 }
 
+/// How many `changed` messages a slow page's stream may fall behind by; past it the stream skips to one `changed`.
+const CHANGED_CAPACITY: usize = 16;
+
 /// How long the requests in flight when the server is stopped are given to finish.
 const SHUTDOWN_DEADLINE: Duration = Duration::from_secs(1);
 
 /// `theway dashboard [--port <n>]`: serves the dashboard on `127.0.0.1` until SIGINT or SIGTERM, then stops accepting
 /// and gives the requests in flight `SHUTDOWN_DEADLINE` to finish, so a client holding a request open does not hold
-/// the process; the error when the server cannot start.
+/// the process; the error when the server cannot start. The home is watched for as long as the server runs, each batch
+/// of file events pushed to the open pages through `/api/events`; when the watch cannot start, a warning says so and
+/// the server runs without it.
 pub fn run(env: &Env, port: u16) -> Result<(), CliError> {
     let token = server::random_hex(32).map_err(CliError::Message)?;
     let (start, warnings) = start_key(env)?;
@@ -104,7 +110,18 @@ pub fn run(env: &Env, port: u16) -> Result<(), CliError> {
         // Two listeners of the same signals: one starts the graceful shutdown, the other its deadline.
         let stop = stopped().map_err(message)?;
         let deadline = stopped().map_err(message)?;
-        let app = server::app(home, user_home, bound, start, token, Arc::new(info));
+        let (changed, _) = tokio::sync::broadcast::channel(CHANGED_CAPACITY);
+        // Held until the server returns: dropping it stops the watch.
+        let _watch = match watch::watch(&home, changed.clone()) {
+            Ok(w) => Some(w),
+            Err(e) => {
+                warning(&format!(
+                    "theway dashboard: changes on disk are not watched: {e}"
+                ));
+                None
+            }
+        };
+        let app = server::app(home, user_home, bound, start, token, changed, Arc::new(info));
         print(&format!("theway dashboard: http://127.0.0.1:{bound}/\n"));
         tokio::select! {
             served = axum::serve(listener, app).with_graceful_shutdown(stop) => served.map_err(message),

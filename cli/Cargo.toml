@@ -19,9 +19,12 @@ clap = { version = "=4.6.10", default-features = false, features = ["std", "help
 cliclack = "=0.5.7"
 constant_time_eq = "=0.6.2"
 dunce = "=1.0.5"
+futures-util = "=0.3.34"
 getrandom = "=0.4.3"
 indexmap = { version = "=2.14.2", features = ["serde"] }
 jiff = "=1.0.3"
+notify = "=9.0.0"
+notify-debouncer-mini = "=0.8.0"
 regex = "=1.13.2"
 rust-embed = { version = "=8.14.0", features = ["debug-embed"] }
 saphyr = "=0.4.1"
@@ -30,7 +33,7 @@ serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.154", features = ["preserve_order"] }
 sha2 = "=0.11.3"
 similar = "=3.2.1"
-tokio = { version = "=1.54.1", features = ["rt", "net", "signal", "macros", "io-util", "time"] }
+tokio = { version = "=1.54.1", features = ["rt", "net", "signal", "macros", "io-util", "time", "sync"] }
 yaml-edit = "=0.3.6"
 
 [target.'cfg(unix)'.dependencies]

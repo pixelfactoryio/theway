@@ -60,6 +60,7 @@ export const apiPath = {
   restore: (kind: FileKind, project: string | null, name: string, id: string): string =>
     `${versionOf(fileOf(kind, project, name), id)}/restore`,
   dashboard: "/api/dashboard",
+  events: "/api/events",
 } as const
 
 /** Every query key; `path` is the API route the query reads (a file's or a change's). */

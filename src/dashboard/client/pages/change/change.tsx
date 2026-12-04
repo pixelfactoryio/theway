@@ -38,7 +38,8 @@ export function ChangePage({
     parents: [{ label, href: to.project(projectKey) }],
   }
   if (change.isPending) return <PageLoading {...head} />
-  if (change.isError) {
+  // A failed refetch of a loaded change keeps its page and drafts on screen: these views stand only while none loaded.
+  if (change.data === undefined) {
     if (UNKNOWN.includes(change.error.message)) {
       return (
         <PageUnknown

@@ -1,6 +1,7 @@
 //! The dashboard's HTTP app: the Content-Security-Policy with a style nonce, the Host guard, the write guard, the page
-//! and its embedded assets, the read API over the home, the check and write routes of workflow and prompt files, the
-//! save route of a change's files, and the read and write routes of the sidebar's settings.
+//! and its embedded assets, the read API over the home, the stream of the home's changes, the check and write routes
+//! of workflow and prompt files, the save route of a change's files, and the read and write routes of the sidebar's
+//! settings.
 
 mod api;
 mod guards;
@@ -16,6 +17,7 @@ use axum::routing::{get, post, put};
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::Arc;
+use tokio::sync::broadcast::Sender;
 
 use crate::ids::{Kind, ProjectKey};
 
@@ -24,7 +26,7 @@ use super::files::{list_prompts, list_workflows};
 
 use api::{
     api_archive, api_change, api_change_check, api_change_file, api_changes, api_check, api_edit,
-    api_new_file_text, api_projects, api_save_settings, api_settings, file_routes,
+    api_events, api_new_file_text, api_projects, api_save_settings, api_settings, file_routes,
 };
 use guards::{body_limit, error_log, host_guard, no_store, secure_headers, write_guard};
 use page::{APP_CSS, APP_JS, GEIST_MONO, INTER, asset, index};
@@ -68,6 +70,8 @@ struct Shared {
     port: u16,
     start: Option<ProjectKey>,
     token: String,
+    /// Sends `()` for each batch of changes under the home; each `/api/events` stream subscribes to it.
+    changed: Sender<()>,
     log: Log,
 }
 
@@ -82,13 +86,15 @@ pub fn random_hex(n: usize) -> Result<String, String> {
 
 /// What the app's routes and guards read, for the home `home`: `user_home` is the user's home folder the paths are
 /// shown under as `~`, `port` the port the Host and Origin guards compare with, `start` the key of the project the
-/// command was started in, `token` the process's write token, `log` the sink of the error log.
+/// command was started in, `token` the process's write token, `changed` the channel of the home's changes, `log` the
+/// sink of the error log.
 fn shared(
     home: PathBuf,
     user_home: Option<PathBuf>,
     port: u16,
     start: Option<ProjectKey>,
     token: String,
+    changed: Sender<()>,
     log: Log,
 ) -> Arc<Shared> {
     Arc::new(Shared {
@@ -96,6 +102,7 @@ fn shared(
         port,
         start,
         token,
+        changed,
         log,
     })
 }
@@ -122,6 +129,7 @@ fn routes(shared: Arc<Shared>) -> Router {
         )
         // The page declares no icon: a browser's own request for one gets an empty answer, not a 404.
         .route("/favicon.ico", get(|| async { StatusCode::NO_CONTENT }))
+        .route("/api/events", get(api_events))
         .route("/api/projects", get(api_projects))
         // Route parameters arrive decoded (`%2F` is `/`), so each is checked against the names the store lists
         // before it is passed to the store.
@@ -176,13 +184,14 @@ pub fn app(
     port: u16,
     start: Option<ProjectKey>,
     token: String,
+    changed: Sender<()>,
     log: Log,
 ) -> Router {
-    let state = shared(home, user_home, port, start, token, log);
+    let state = shared(home, user_home, port, start, token, changed, log);
     layered(routes(state.clone()), state)
 }
 
-/// `app` with `extra`'s routes merged in before the fallbacks and the layers.
+/// `app` with `extra`'s routes merged in before the fallbacks and the layers, on a channel of changes nothing sends to.
 #[cfg(test)]
 fn app_with(
     home: PathBuf,
@@ -193,7 +202,8 @@ fn app_with(
     log: Log,
     extra: Router,
 ) -> Router {
-    let state = shared(home, user_home, port, start, token, log);
+    let (changed, _) = tokio::sync::broadcast::channel(1);
+    let state = shared(home, user_home, port, start, token, changed, log);
     layered(routes(state.clone()).merge(extra), state)
 }
 

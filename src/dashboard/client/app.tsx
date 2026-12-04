@@ -9,6 +9,7 @@ import { ResizableHandle, ResizablePanel, ResizablePanelGroup } from "@/componen
 import { SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { HANDLE, SIDEBAR_HANDLE } from "@/components/ui-classes"
+import { useServerChanges } from "@/data/events"
 import { useProjects } from "@/data/queries"
 import { panelWidthCodec, sidebarCodec } from "@/lib/preferences"
 import { decoded, type Params, ROUTES, type RouteName, to } from "@/lib/routes"
@@ -31,6 +32,7 @@ import { useIsMobile } from "@/hooks/use-mobile"
 import { rootScale } from "@/hooks/use-root-scale"
 import { PANEL_WIDTH, PanelArea, PanelProvider, rem, usePanelState, useWide } from "@/shell/panel"
 import { useRecordStart } from "@/shell/settings"
+import { StateNotice } from "@/shell/state"
 import { useStored } from "@/shell/storage"
 import { HeaderSlot } from "@/shell/top-bar"
 
@@ -119,7 +121,8 @@ function Routes() {
 /**
  * The shell: the sidebar on the app's ground, and the work area, one inset panel with rounded corners: the page's
  * header (its place, its actions and its views) across its top, then the page and, on a record's page, its panel at the
- * right. It holds the search's open state for the sidebar's Search entry and the Cmd/Ctrl+K shortcut.
+ * right. It holds the search's open state for the sidebar's Search entry and the Cmd/Ctrl+K shortcut, and the stream of
+ * the server's changes, with the Reconnecting strip above the header while it is disconnected.
  */
 function Shell() {
   const [open, setOpen] = useStored(SIDEBAR_KEY, SIDEBAR)
@@ -187,6 +190,7 @@ function Shell() {
   useScrollMemory()
   useGlobalKeys(dialogs, headerCopy)
   useRecordStart(useProjects().data?.start ?? null)
+  const disconnected = useServerChanges()
 
   return (
     <SidebarProvider
@@ -252,6 +256,11 @@ function Shell() {
                     tabIndex={-1}
                     className="m-2 flex min-w-0 flex-1 flex-col overflow-hidden rounded-xl border bg-background shadow-sm outline-none md:ml-0"
                   >
+                    {disconnected ? (
+                      <StateNotice tone="info" title="Reconnecting to the dashboard server">
+                        Changes made outside this page show once it reconnects.
+                      </StateNotice>
+                    ) : null}
                     <HeaderSlot.Provider value={header}>
                       <div ref={setHeader} className="flex shrink-0 flex-col" />
                       <ResizablePanelGroup
