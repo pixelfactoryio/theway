@@ -1,5 +1,13 @@
 # Changelog
 
+## [0.29.0](https://github.com/pixelfactoryio/theway/compare/v0.28.2...v0.29.0) (2026-12-04)
+
+
+### Features
+
+* **dashboard:** follow, compare and keep files changed on disk ([#223](https://github.com/pixelfactoryio/theway/issues/223)) ([9d39bfc](https://github.com/pixelfactoryio/theway/commit/9d39bfc1f1ceaed835d6ecd8eba04931603ba0eb))
+* **dashboard:** refetch the open views when files change on disk ([#222](https://github.com/pixelfactoryio/theway/issues/222)) ([9d52734](https://github.com/pixelfactoryio/theway/commit/9d527340058e8ecc1c8b59d105046004be1987d8))
+
 ## [0.28.2](https://github.com/pixelfactoryio/theway/compare/v0.28.1...v0.28.2) (2026-12-03)
 
 
