@@ -87,6 +87,7 @@ export function PromptPage({ project, name, tab }: { project: string | null; nam
     name,
     file: file.data,
     fetching: file.isFetching,
+    error: file.error,
     language: "prompt",
     docName: `${name}.md`,
   })
@@ -105,7 +106,7 @@ export function PromptPage({ project, name, tab }: { project: string | null; nam
     active: view === "history",
   })
   useSaveKey(() => {
-    if (draft.dirty) void draft.save(false)
+    if (draft.savable) void draft.save(false)
   })
 
   // A line clicked on the History tab, or in Preview, moves the cursor once the Prompt tab's source editor is there:
@@ -233,6 +234,8 @@ export function PromptPage({ project, name, tab }: { project: string | null; nam
           history ? undefined : (
             <SaveControls
               dirty={draft.dirty}
+              savable={draft.savable}
+              discardable={draft.dirty || draft.deleted}
               saving={draft.saving}
               onSave={() => void draft.save(false)}
               onDiscard={draft.discard}

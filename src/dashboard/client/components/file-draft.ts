@@ -1,13 +1,13 @@
 import { isolateHistory } from "@codemirror/commands"
 import { useQueryClient } from "@tanstack/react-query"
-import { useCallback, useMemo, useRef } from "react"
+import { useCallback, useEffect, useMemo, useRef } from "react"
 
 import type { WorkflowEdit } from "../../contract"
 
 import { type CodeLanguage, draftState } from "@/components/code-view"
 import { failureOf, getJson } from "@/data/api"
 import { apiPath, queryKeys, useWrites } from "@/data/queries"
-import type { DraftSet, Outcome } from "@/drafts/draft-set"
+import { type DraftSet, FILE_GONE, type Outcome } from "@/drafts/draft-set"
 import { useDrafts } from "@/drafts/use-drafts"
 import { type FileBody, FileBodySchema, headerOf } from "@/lib/files"
 import { leavesFile } from "@/lib/routes"
@@ -22,9 +22,10 @@ async function errorsOf(set: DraftSet, name: string, text: string): Promise<numb
 }
 
 /**
- * A file page's draft: created when the page loads the file, then following a refetch while it equals the file. It
- * checks the draft 400ms after the last edit, saves it, discards it, reloads the file, restores a version, and guards
- * leaving the page while the draft differs from the file.
+ * A file page's draft: created when the page loads the file, then following a refetch while it equals the file, and
+ * flagged deleted when a refetch answers that the file is gone. It checks the draft 400ms after the last edit, saves
+ * it, discards it, reloads the file, compares it with the file on disk, writes it over that file (Keep mine), restores
+ * a version, and guards leaving the page while the draft differs from the file.
  */
 export function useFileDraft({
   kind,
@@ -32,6 +33,7 @@ export function useFileDraft({
   name,
   file,
   fetching,
+  error,
   language,
   docName,
 }: {
@@ -40,19 +42,22 @@ export function useFileDraft({
   name: string
   file: FileBody | undefined
   fetching: boolean
+  /** The file query's error: its last data is not taken while it stands. */
+  error: Error | null
   language: CodeLanguage
   docName: string
 }) {
   const queryClient = useQueryClient()
   const writes = useWrites()
   const path = apiPath.file(kind, project, name)
-  // The file's route, once no refetch runs.
+  // The file's route, once no refetch runs and while the last one did not fail.
+  const failed = error !== null
   const files = useMemo(
     () =>
-      file === undefined || fetching
+      file === undefined || fetching || failed
         ? []
         : [{ name, text: file.text, version: file.version, errors: file.errors, view: file.view }],
-    [file, fetching, name],
+    [file, fetching, failed, name],
   )
   const drafts = useDrafts({
     files,
@@ -83,8 +88,14 @@ export function useFileDraft({
     leaves: (target) => leavesFile({ fileKind: kind, project, name }, target),
     order: [name],
   })
-  const { set, save, discard, doDiscard, reload, doReload } = drafts
+  const { set, save, discard, doDiscard, reload, doReload, keepMine, doKeepMine, openCompare } = drafts
+  // A refetch that answers the file is gone keeps the draft, flagged deleted.
+  const gone = error?.message === FILE_GONE
   const d = set.get(name)
+  const held = d !== undefined
+  useEffect(() => {
+    if (gone && held) set.markDeleted(name)
+  }, [gone, held, set, name])
   // A draft's text is always read with the state's line break: `sliceDoc()`.
   const text = set.text(name)
 
@@ -99,8 +110,7 @@ export function useFileDraft({
         await doReload(name)
         return true
       }
-      if (res.status === 409) set.update(name, { conflict: true })
-      else set.fail(name, failureOf(res))
+      set.refused(name, res)
       return false
     },
     [set, writes, kind, project, name, doReload],
@@ -170,6 +180,12 @@ export function useFileDraft({
     recheck,
     checkFailure: d?.checkFailure ?? null,
     conflict: d?.conflict ?? false,
+    /** Keep mine can write: a refused save reported the file's version on disk. */
+    canKeepMine: d?.diskVersion != null,
+    /** The file is gone from disk: Save writes it again. */
+    deleted: d?.deleted ?? false,
+    /** Save has something to write: the draft differs from the file, or the file is gone. */
+    savable: set.needsSave(name),
     saveFailure: d?.saveFailure ?? null,
     details: d?.details ?? null,
     saved: set.isSaved(name),
@@ -182,6 +198,14 @@ export function useFileDraft({
     doDiscard: () => doDiscard(name),
     reload: () => reload(name),
     doReload: () => doReload(name),
+    keepMine: () => keepMine(name),
+    doKeepMine: () => doKeepMine(name),
+    compare: () => void openCompare(name),
+    /** The Compare dialog's text on disk, while it is open. */
+    compared: drafts.compare?.text ?? null,
+    closeCompare: () => drafts.setCompare(null),
+    language,
+    docName,
     restore,
   }
 }

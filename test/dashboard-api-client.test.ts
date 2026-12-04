@@ -79,9 +79,24 @@ test("sendJson gives no body and the unexpected-answer error for a 200 its schem
   })
 })
 
-test("sendJson gives no body and the answer's error for a 409", async () => {
+test("sendJson gives no body, the answer's error and the version on disk for a 409", async () => {
   page()
   answer(409, { error: "changed on disk", version: "def" })
+  expect(await sendJson("PUT", "/api/workflows/global/agents", { text: "x", base: "abc" }, SavedSchema)).toEqual({
+    status: 409,
+    body: null,
+    error: "changed on disk",
+    diskVersion: "def",
+  })
+  answer(409, { error: "changed on disk", version: null })
+  expect(await sendJson("PUT", "/api/workflows/global/agents", { text: "x", base: "abc" }, SavedSchema)).toEqual({
+    status: 409,
+    body: null,
+    error: "changed on disk",
+    diskVersion: null,
+  })
+  // A 409 that is not a conflict body carries no version.
+  answer(409, { error: "changed on disk" })
   expect(await sendJson("PUT", "/api/workflows/global/agents", { text: "x", base: "abc" }, SavedSchema)).toEqual({
     status: 409,
     body: null,

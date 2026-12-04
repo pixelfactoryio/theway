@@ -123,7 +123,11 @@ export function StateNotice({
         <p className="font-medium text-foreground">{title}</p>
         {children !== undefined ? <div className="min-w-0 text-muted-foreground">{children}</div> : null}
       </div>
-      {action !== undefined ? <div className="-my-1 flex shrink-0 items-center gap-1">{action}</div> : null}
+      {action !== undefined ? (
+        <div data-slot="notice-action" className="-my-1 flex shrink-0 items-center gap-1">
+          {action}
+        </div>
+      ) : null}
     </div>
   )
 }

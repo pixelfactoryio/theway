@@ -124,8 +124,8 @@ pub fn apply_ticks(
     let Some((text, base)) = &ticks.write else {
         return Ok(());
     };
-    match store.write_file(key, id, CHANGE_FILE, text.as_bytes(), base) {
-        Ok(WriteResult::Conflict(_)) => Err(vec![format!(
+    match store.write_file(key, id, CHANGE_FILE, text.as_bytes(), Some(base)) {
+        Ok(WriteResult::Conflict(_) | WriteResult::Exists(_)) => Err(vec![format!(
             "{}: changed on disk while ticking; run the command again",
             change_rel(id)
         )]),

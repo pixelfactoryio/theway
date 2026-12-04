@@ -93,6 +93,7 @@ export function WorkflowPage({ project, name, tab }: { project: string | null; n
     name,
     file: file.data,
     fetching: file.isFetching,
+    error: file.error,
     language: "yaml",
     docName: `${name}.yaml`,
   })
@@ -112,7 +113,7 @@ export function WorkflowPage({ project, name, tab }: { project: string | null; n
   const history = tab === "history"
   const historyTab = useHistoryTab({ draft, kind: "workflows", project, name, language: "yaml", active: history })
   useSaveKey(() => {
-    if (draft.dirty) void draft.save(false)
+    if (draft.savable) void draft.save(false)
   })
 
   const data = file.data
@@ -403,6 +404,8 @@ export function WorkflowPage({ project, name, tab }: { project: string | null; n
           history ? undefined : (
             <SaveControls
               dirty={draft.dirty}
+              savable={draft.savable}
+              discardable={draft.dirty || draft.deleted}
               saving={draft.saving}
               onSave={() => void draft.save(false)}
               onDiscard={draft.discard}

@@ -77,7 +77,7 @@ export function RunCommandControl({ commands }: { commands: readonly RunCommand[
 }
 
 /** One view of an item: its own address, and a dot while it has unsaved edits. */
-export type FrameTab = { value: string; label: string; href: string; dirty?: boolean }
+export type FrameTab = { value: string; label: string; href: string; dirty?: boolean; deleted?: boolean }
 
 /**
  * An item page's title, under its views and above every one of them, so it stands at the same place whichever view is

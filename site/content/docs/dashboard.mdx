@@ -35,7 +35,10 @@ Serves the page at `http://127.0.0.1:4870/`, reachable from this machine only, u
 
 - Files edited: workflows, prompts, and an active change's `change.yaml` and Markdown files. Archived changes are read-only.
 - The editor shows a file's errors while you edit. Saving with errors asks first.
-- Saving is explicit (Save or Cmd/Ctrl+S). If the file changed on disk since you opened it (for example after `theway task done`), Save is refused. Reload loads the file from disk and drops your draft.
+- Saving is explicit (Save or Cmd/Ctrl+S). If the file changed on disk since you opened it (for example after `theway task done`), Save is refused, and three ways out are offered:
+  - **Reload** loads the file from disk and drops your draft.
+  - **Compare** shows the file on disk beside your draft.
+  - **Keep mine** writes your draft over the file on disk, after asking.
 - Do not add, move or remove tasks while a workflow runs on the change: agents address tasks by number.
 
 <DashboardShot shot="workflow" alt="The agents workflow in the editor: its steps as cards, triage's on-fail fix beside it, the workflow's settings in the panel." className="my-6 rounded-xl border border-fd-border" />
@@ -43,6 +46,9 @@ Serves the page at `http://127.0.0.1:4870/`, reachable from this machine only, u
 ## Changes on disk
 
 - The page follows changes made outside it, by the CLI, an agent or another editor, without a reload: lists, changes and open files without unsaved edits show the new content.
+- An open file without unsaved edits takes the new content as one edit: Undo brings your previous text back, as unsaved edits.
+- An open file deleted or renamed on disk keeps its draft, its name struck through. Save on that file writes it again, and Discard drops it.
+- An open change archived or deleted keeps its page, with a link to the archived copy when there is one. Nothing can be saved there.
 - While the page cannot reach the dashboard server, a strip says it is reconnecting. Once it reconnects, the page loads what changed in the meantime.
 
 ## Keyboard

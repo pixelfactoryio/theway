@@ -110,18 +110,43 @@ test("the same text with the current base answers 200 and writes nothing", async
   expect(statSync(join(dir, "spec.md")).mtimeMs).toBe(before)
 })
 
-test("a base that is not a string, or a missing text, answers 400", async () => {
+test("a base that is not a string or null, or a missing text, answers 400", async () => {
   const { h, dir } = home()
-  for (const body of [
-    { text: YAML, base: null },
-    { text: YAML },
-    { text: YAML, base: 1 },
-    { base: sha(YAML) },
-    [YAML],
-  ]) {
+  for (const body of [{ text: YAML }, { text: YAML, base: 1 }, { base: sha(YAML) }, [YAML]]) {
     expect(await put(h, route("change.yaml"), body)).toEqual({ status: 400, body: { error: "invalid body" } })
   }
   expect(readFileSync(join(dir, "change.yaml"), "utf-8")).toBe(YAML)
+})
+
+test("a null base creates a missing change.yaml or Markdown file, and answers 409 file exists over an existing one", async () => {
+  const { h, dir } = home()
+  rmSync(join(dir, "change.yaml"))
+  expect(await put(h, route("change.yaml"), { text: YAML, base: null })).toEqual({
+    status: 200,
+    body: { version: sha(YAML) },
+  })
+  expect(await put(h, route("notes.md"), { text: "N", base: null })).toEqual({
+    status: 200,
+    body: { version: sha("N") },
+  })
+  expect(readFileSync(join(dir, "change.yaml"), "utf-8")).toBe(YAML)
+  expect(readFileSync(join(dir, "notes.md"), "utf-8")).toBe("N")
+  expect(await put(h, route("spec.md"), { text: "x", base: null })).toEqual({
+    status: 409,
+    body: { error: "file exists", version: sha(SPEC) },
+  })
+  expect(readFileSync(join(dir, "spec.md"), "utf-8")).toBe(SPEC)
+  for (const name of ["..%2Fx.md", "a%2Fb.md", ".hidden.md", "x.txt", "x%00.md"]) {
+    expect([name, await put(h, route(name), { text: "x", base: null })]).toEqual([
+      name,
+      { status: 404, body: { error: "unknown file" } },
+    ])
+  }
+  expect(readdirSync(dir).sort()).toEqual(["change.yaml", "notes.md", "notes.txt", "spec.md"])
+  expect(await put(h, route("spec.md", "2026-01-01-add-b"), { text: "x", base: null })).toEqual({
+    status: 404,
+    body: { error: "unknown change" },
+  })
 })
 
 test("unknown targets answer 404 with their error and write nothing", async () => {

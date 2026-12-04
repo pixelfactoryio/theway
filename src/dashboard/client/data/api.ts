@@ -1,6 +1,6 @@
 import type { z } from "zod"
 
-import { ErrorBodySchema } from "@/lib/files"
+import { ConflictBodySchema, ErrorBodySchema } from "@/lib/files"
 
 /** The content of this page's `theway-<name>` meta; `""` when absent. */
 export const meta = (name: "token" | "version" | "nonce"): string =>
@@ -24,9 +24,10 @@ export function unexpectedAnswer(path: string, error: z.ZodError): string {
 
 /**
  * A write's answer: its status, the 200 body parsed with the write's schema (`null` otherwise) and `error`: for a 200,
- * `""` or the parse failure; else the answer's `error`, `""` without one, or `NO_ANSWER` without a JSON answer.
+ * `""` or the parse failure; else the answer's `error`, `""` without one, or `NO_ANSWER` without a JSON answer. A 409
+ * whose body parses as a conflict also carries the file's version on disk, `null` when the file is absent.
  */
-export type Sent<T> = { status: number; body: T | null; error: string }
+export type Sent<T> = { status: number; body: T | null; error: string; diskVersion?: string | null }
 
 /** A failed write's text: its `error`, else its status. */
 export const failureOf = (res: Sent<unknown>): string => (res.error !== "" ? res.error : `${res.status}`)
@@ -57,6 +58,11 @@ export async function sendJson<S extends z.ZodType>(
   }
   if (json === null || typeof json !== "object" || Array.isArray(json))
     return { status: res.status, body: null, error: NO_ANSWER }
+  if (res.status === 409) {
+    const conflict = ConflictBodySchema.safeParse(json)
+    if (conflict.success)
+      return { status: 409, body: null, error: conflict.data.error, diskVersion: conflict.data.version }
+  }
   const failure = ErrorBodySchema.safeParse(json)
   return { status: res.status, body: null, error: failure.success ? failure.data.error : "" }
 }

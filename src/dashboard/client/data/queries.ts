@@ -119,6 +119,15 @@ export function useChangeLists(keys: readonly string[]): ChangeLists {
   }
 }
 
+/** One project's change list, `GET /api/projects/:key/changes`, read while `enabled`. */
+export function useChangeList(key: string, enabled: boolean) {
+  return useQuery({
+    queryKey: queryKeys.changes(key),
+    queryFn: () => getJson(apiPath.changes(key), ChangeListSchema),
+    enabled,
+  })
+}
+
 /** An active change (`{ id }`) or an archived one (`{ dir }`): `GET /api/projects/:key/changes/…`. */
 export function useChange(key: string, ref: { id: string } | { dir: string }) {
   const path = "dir" in ref ? apiPath.archived(key, ref.dir) : apiPath.change(key, ref.id)
@@ -220,8 +229,8 @@ export function writes(client: QueryClient) {
     /** `POST /api/changes/check`: the lines of a `change.yaml` text. */
     checkChange: (text: string) => sendJson("POST", apiPath.checkChange, { text }, ChangeCheckSchema),
 
-    /** `PUT` of a workflow or prompt file against its version `base`. */
-    saveFile: async (kind: FileKind, project: string | null, name: string, text: string, base: string) => {
+    /** `PUT` of a workflow or prompt file against its version `base` (`null`: the file is absent, and is created). */
+    saveFile: async (kind: FileKind, project: string | null, name: string, text: string, base: string | null) => {
       const path = apiPath.file(kind, project, name)
       return refresh(await sendJson("PUT", path, { text, base }, SavedSchema), fileKeys(path))
     },
@@ -240,8 +249,8 @@ export function writes(client: QueryClient) {
         fileKeys(apiPath.file(kind, project, name)),
       ),
 
-    /** `PUT` of one file of an active change against its version `base`. */
-    saveChangeFile: async (key: string, id: string, name: string, text: string, base: string) =>
+    /** `PUT` of one file of an active change against its version `base` (`null`: the file is absent, and is created). */
+    saveChangeFile: async (key: string, id: string, name: string, text: string, base: string | null) =>
       refresh(await sendJson("PUT", apiPath.changeFile(key, id, name), { text, base }, SavedSchema), [
         // The change itself too: its panel shows the change as saved.
         queryKeys.change(apiPath.change(key, id)),

@@ -16,6 +16,7 @@ export type {
 } from "../../contract"
 export {
   CheckBodySchema,
+  ConflictBodySchema,
   ErrorBodySchema,
   FileBodySchema,
   PromptListSchema,

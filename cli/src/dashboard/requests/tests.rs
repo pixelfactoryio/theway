@@ -296,7 +296,16 @@ fn a_body_that_is_not_an_object_of_its_route_s_shape_is_refused() {
     assert!(decode::<TextBody>(b"null").is_err());
     assert!(decode::<TextBody>(br#"["x"]"#).is_err());
     assert!(decode::<ChangeFileBody>(br#"["x", "v"]"#).is_err());
-    assert!(decode::<ChangeFileBody>(br#"{ "text": "x", "base": null }"#).is_err());
+    assert!(decode::<ChangeFileBody>(br#"{ "text": "x" }"#).is_err());
+    assert!(decode::<ChangeFileBody>(br#"{ "text": "x", "base": 1 }"#).is_err());
+    assert_eq!(
+        decode::<ChangeFileBody>(br#"{ "text": "x", "base": null }"#).map(|b| b.base),
+        Ok(None)
+    );
+    assert_eq!(
+        decode::<ChangeFileBody>(br#"{ "text": "x", "base": "v" }"#).map(|b| b.base),
+        Ok(Some("v".to_string()))
+    );
     assert_eq!(
         decode::<TextBody>(br#" { "text": "x" }"#).map(|b| b.text),
         Ok("x".to_string())

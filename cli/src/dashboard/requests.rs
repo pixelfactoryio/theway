@@ -98,11 +98,12 @@ pub struct RestoreBody {
     pub base: Option<String>,
 }
 
-/// `PUT` of a change's file: its new text and the version it replaces.
+/// `PUT` of a change's file: its new text and the version it replaces (`null`: the file is absent, and is created).
 #[derive(Debug, Deserialize)]
 pub struct ChangeFileBody {
     pub text: String,
-    pub base: String,
+    #[serde(deserialize_with = "nullable")]
+    pub base: Option<String>,
 }
 
 /// The path parameters of a file route: the project (absent on a global route), the file's name and, on a version
