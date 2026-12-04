@@ -38,12 +38,12 @@ Serves the page at `http://127.0.0.1:4870/`, reachable from this machine only, u
 - Saving is explicit (Save or Cmd/Ctrl+S). If the file changed on disk since you opened it (for example after `theway task done`), Save is refused. Reload loads the file from disk and drops your draft.
 - Do not add, move or remove tasks while a workflow runs on the change: agents address tasks by number.
 
+<DashboardShot shot="workflow" alt="The agents workflow in the editor: its steps as cards, triage's on-fail fix beside it, the workflow's settings in the panel." className="my-6 rounded-xl border border-fd-border" />
+
 ## Changes on disk
 
 - The page follows changes made outside it, by the CLI, an agent or another editor, without a reload: lists, changes and open files without unsaved edits show the new content.
 - While the page cannot reach the dashboard server, a strip says it is reconnecting. Once it reconnects, the page loads what changed in the meantime.
-
-<DashboardShot shot="workflow" alt="The agents workflow in the editor: its steps as cards, triage's on-fail fix beside it, the workflow's settings in the panel." className="my-6 rounded-xl border border-fd-border" />
 
 ## Keyboard
 
