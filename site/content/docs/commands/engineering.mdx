@@ -12,59 +12,47 @@ description: "Write the spec and ordered tasks for a change, without code; with 
 
 ## Description
 
-Writes a spec an implementer with no prior context can follow without guessing (the problem, the findings, the decisions and why) and its ordered tasks. No code: [`/theway:workflow`](./workflow.mdx) writes it later.
-
-Alias of `/theway:workflow --workflow engineering <request>`, or `--workflow engineering-light` with `--light`. Both are shipped [workflows](../concepts/workflows.mdx).
-
-Action words in the request ("rename X", "try the fix") describe what to plan. Keeps no state between runs: after a stop, run it again with the new information.
-
-### Steps
-
-1. **`scaffold`**, in your session.
-   - Picks the [change ID](../concepts/changes.mdx#change-ids); `theway validate-id` must exit 0 before any folder is written.
-   - Investigates: reads the code, checks today's behavior, settles unknowns with probes (clone, throwaway script, service call). One question per probe. Findings go into the spec as question, method, result.
-   - Writes `spec.md`, `change.yaml` (checked with `theway change` until it exits 0) and, if needed, `design.md`.
-   - `blocked` on any open question: one it cannot settle, a decision, an open point in the spec, a request that contradicts a standard. The review does not run.
-2. **`spec-review`**, one critic agent per lens, in parallel. Critics edit nothing.
-   - `grounding`: the spec's claims about code, tools, providers and libraries, against the code and official docs. `fix-` change: re-runs the reproduction.
-   - `implementability`: open choices, Success Criteria that cannot be checked or have no task, tasks outside Scope or not doable as written, contradictions, gaps and overlaps between series members.
-   - Both: a spec or task that contradicts a standard.
-3. **`spec-triage`**: a verdict per finding (`confirmed`, `false_positive`, `duplicate`, `nit`, `out_of_scope`); a confirmed finding is `fixable` or `decision`.
-   - Confirmed `fixable`: `fix-spec` edits the change files, then the triage checks each fix. One round (`tries: 1`).
-   - Confirmed `decision`: the run stops, `blocked`, with `open question:` and each question.
-   - A decision the triage settles from the code, the docs or the spec reads `confirmed, settled`, with the choice in its reason.
-
-### fix- changes
-
-Reproduces the bug first, with a `mktemp -d` probe or the project's commands and tests, without changing the repository. The command and its output go into the spec, quoted. Stops when:
-
-- **Not reproduced**: asks, listing each attempt and what would help (an environment, a log, exact steps).
-- **Possibly already covered**: an active change ID in `theway list` plausibly names the same bug. Judged from IDs only.
-- **Works as intended**: reports the code and docs that show it.
-
-Task 1 writes the regression test.
-
-### Series
-
-Triggered by asking for a series, several sequential changes or a split into N changes, or by an argument ending in `-NN`. [`theway next-id <series-id> --count <N>`](../cli.mdx#next-id) prints the member IDs; one folder per member; the critics review all members together. See [Series](../concepts/changes.mdx#series).
-
-## Light
-
-`--light`: for a small change with nothing to decide (known cause, local change, no contract others rely on). Short spec, 1 to 3 tasks, one `grounding` critic. No `design.md`. Never a series.
-
-Escalates on a decision, a public contract change (adding a flag, field, option, config key or file key counts), a TAMM risk at Medium or High, a series request, or a request that contradicts a standard. Answers `escalated: <what was found>; run /theway:engineering <request> without --light`.
-
-A confirmed `decision` in the triage also escalates. The light files stay; the full command writes over them.
-
-A light spec carries `**Mode:** light`. Downstream, [`/theway:workflow`](./workflow.mdx) proves a light `fix-` change's regression test before and after the fix, without a base worktree ([fix checks](./workflow.mdx#fix-checks)), and the `conformance` reviewer checks the diff against the Change section.
+Runs the `engineering` [workflow](../concepts/workflows.mdx), or `engineering-light` with `--light`. Claude writes the spec and the ordered tasks of a change. The critic agents `grounding` and `implementability` review them, `grounding` alone with `--light`, and an agent fixes the confirmed findings once. Claude writes no code, creates no branch and makes no commit.
 
 ## Options
 
 | Argument | Meaning |
 |---|---|
-| `--light` | Light spec. Anywhere in the arguments, counted once. |
-| `<request>` | What the change should do. |
-| `<change-id>: <request>` | Uses that change ID; the run writes over its existing files. |
+| `--light` | Writes a [light](#light) spec. Accepted anywhere in the arguments. |
+| `<request>` | What the change should do. Claude plans it and never carries it out, even when it says "rename X" or "try the fix". |
+| `<change-id>: <request>` | Uses that change ID and writes over its existing files. |
+
+## Stops
+
+| When | Answer |
+|---|---|
+| A question Claude cannot settle, a decision that is yours, or a request that contradicts a standard | `blocked`, before the review |
+| A confirmed finding that needs a decision | `blocked`, with `open question:` and each question |
+| `fix-` change, the bug does not reproduce | A question that lists each attempt and what would help |
+| `fix-` change, an active change ID names the same bug | A question that names that change and asks whether it covers the bug |
+| `fix-` change, the code works as intended | The code and the docs that show it |
+
+The command keeps no state between runs. After a stop, run it again with the missing information.
+
+## fix- changes
+
+Claude reproduces the bug before it writes the spec, with a probe in a `mktemp -d` directory or with the project's commands and tests. The repository is not changed.
+
+## Series
+
+When the request asks for a series, for several sequential changes or for a split into N changes, Claude writes one change per member. Claude does the same for a change ID that ends in `-NN`. See [Series](../concepts/changes.mdx#series).
+
+## Light
+
+`--light` writes a short spec and 1 to 3 tasks for a small change with a known cause, a local scope and no contract that others rely on. One critic, `grounding`, reviews it. A light change has no `design.md` and is never a series.
+
+| When | Answer |
+|---|---|
+| A decision, a public contract change, a TAMM risk at Medium or High, or a request that contradicts a standard | `escalated: <what was found>; run /theway:engineering <request> without --light` |
+| A request for a series | `blocked`, with `a series is not a light change; run /theway:engineering without --light` |
+| A confirmed review finding that needs a decision | `blocked`, with `escalated: run /theway:engineering without --light for this request` and each question |
+
+A new flag, field, option, config key or file key is a public contract change. The escalation check writes no file. After an escalation by the review the light files stay, and `/theway:engineering <change-id>: <request>` writes over them.
 
 ## Files
 
@@ -76,13 +64,9 @@ Writes `<home>/projects/<key>/changes/<change-id>/`:
 | `change.yaml` | Description and ordered tasks. See [`theway change`](../cli.mdx#change). | 1 to 3 tasks. |
 | `design.md` | Optional: API contracts, data models, architecture decisions, diagrams. | None. |
 
-`fix-` change: the first two Success Criteria are fixed. The regression test fails before the fix (on the base commit, for the Root Cause, in a full spec) and passes with it; the reproduction no longer reproduces.
+Probes write only to `mktemp -d` directories.
 
-Probes write only to `mktemp -d` directories. No branch, no commit.
-
-Writes under the home ask for approval: install grants only read access to it. Allow edits with `/permissions`, or use auto mode.
-
-To change a workflow for one project (another lens, a model, more `tries`), copy `<home>/workflows/engineering.yaml` or `engineering-light.yaml` to `<home>/projects/<key>/workflows/`. See [Files and layering](../concepts/workflows.mdx#files-and-layering).
+`theway install` adds `Read(<home>/**)` to `permissions.allow` and no write rule. Claude Code asks you to approve each write to the home unless you add a `/permissions` rule for it or use auto mode.
 
 ## See also
 

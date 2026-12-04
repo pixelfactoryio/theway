@@ -11,26 +11,28 @@ description: Move a finished change to changes/archive/ under a dated folder
 
 ## Description
 
-Moves the change folder to the archive. Only on an explicit request naming the change: "it's merged" or "ship it" is not one, and the command asks.
-
-1. Runs `theway list` and shows the task count.
-2. Not at `N/N tasks done`, or `change.yaml` invalid: shows the open tasks or the error lines and asks you to fix them or accept. Tasks are ticked with [`theway task done`](../cli.mdx#task-done).
-3. Runs [`theway archive <change-id>`](../cli.mdx#archive), with `--force` only on your explicit acceptance.
-4. Reports the `Archived: <path>` line.
+Moves the change folder to the archive. It runs only when you name the change and ask for the archive. "It's merged" or "ship it" is not such a request.
 
 ## Options
 
-`<change-id>`: the change to archive. Required.
+`<change-id>` is the change to archive. It is required.
+
+## Stops
+
+| When | Answer |
+|---|---|
+| A task is still open | `theway: <change-id> has open tasks — not archiving.`, then a question. On your explicit yes the command runs [`theway archive <change-id> --force`](../cli.mdx#archive). |
+| `change.yaml` is invalid | `theway: <change-id> has an invalid change.yaml — not archiving.`, then the same question |
+| The change is not active | `theway: <path> not found` |
+| The archive folder already exists, because the change was archived earlier the same day | `theway: <path> already exists — not archiving.` |
 
 ## Files
 
-Moves `<home>/projects/<key>/changes/<change-id>/`, every file in it, to:
+Moves `<home>/projects/<key>/changes/<change-id>/` to:
 
 ```text
 <home>/projects/<key>/changes/archive/YYYY-MM-DD-<change-id>/
 ```
-
-Refuses when that folder exists (the same change archived twice in a day).
 
 ## See also
 

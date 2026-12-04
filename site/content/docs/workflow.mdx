@@ -3,6 +3,8 @@ title: How it works
 description: "The three commands of a change, and the `develop` and `agents` workflows."
 ---
 
+From a one-line request, Claude makes the decisions of a change while it codes, and you discover them in the diff. With the shipped workflows, Claude writes those decisions in a spec first, and critic agents review it before Claude implements it. These three commands take a change from your request to the archive.
+
 ```text
 /theway:engineering [--light] <request>
 /theway:workflow [--workflow <name>] <change-id>
@@ -11,29 +13,23 @@ description: "The three commands of a change, and the `develop` and `agents` wor
 
 ## Engineering
 
-[`/theway:engineering`](./commands/engineering.mdx) writes `spec.md`, `change.yaml` and, if needed, `design.md`. No code.
-
-- Two critic agents review the spec. Confirmed gaps are fixed; a gap that needs a decision stops the run.
-- For a `fix-` change it reproduces the bug first; if it can't, it asks you.
-- `--light`: short spec, 1 to 3 tasks, one critic. It stops and tells you to run the full command when the change needs a decision, changes a contract, carries a Medium or High risk, or is a series.
-
-Files: `~/.theway/projects/<key>/changes/<change-id>/`.
+[`/theway:engineering`](./commands/engineering.mdx) writes the spec and the tasks of a change. It writes no code.
 
 ## Workflow
 
-[`/theway:workflow`](./commands/workflow.mdx) runs a [workflow](./concepts/workflows.mdx): steps, each a prompt answering `pass`, `fail` or `blocked`.
+[`/theway:workflow`](./commands/workflow.mdx) runs a [workflow](./concepts/workflows.mdx) on the change. With the shipped `develop` and `agents` workflows, Claude implements it.
 
 | | `develop` (default) | `agents` |
 |---|---|---|
 | Code | Your session | Agents, on a feature branch |
-| Commits | None | Yes, then a PR |
-| Review | None | One reviewer per lens, triage, one fix round |
-| CI | Local | On the PR, up to 2 fixes |
-| Series | No | Yes: asks before merging each PR |
+| Commits | None | Yes, then a pull request |
+| Review | None | One agent per lens, a triage, one fix round |
+| CI | Local | On the pull request, up to 2 fix rounds |
+| Series | No | Yes. Claude asks before each merge. |
 
 ## Archive
 
-[`/theway:archive`](./commands/archive.mdx) moves the change to `changes/archive/YYYY-MM-DD-<change-id>/`. Runs only when you ask. With a task still open, it asks before archiving.
+[`/theway:archive`](./commands/archive.mdx) moves the finished change to the archive.
 
 ## See also
 

@@ -1,9 +1,11 @@
 ---
 title: Dashboard
-description: A local web page that shows every project's changes and the home's workflows and prompts, and edits them.
+description: A local web page to view and edit every project's changes, workflows and prompts.
 ---
 
 import { DashboardShot } from '@/components/dashboard-shot';
+
+Changes, workflows and prompts are kept in the theway home, outside your repositories, so the project open in your editor shows none of them. The dashboard shows the open changes of every project, and you edit a change, a workflow or a prompt there.
 
 ## Synopsis
 
@@ -11,57 +13,18 @@ import { DashboardShot } from '@/components/dashboard-shot';
 theway dashboard [--port <n>]
 ```
 
-Serves the page at `http://127.0.0.1:4870/`, reachable from this machine only, until stopped. Options, errors and files: [`theway dashboard`](./cli.mdx#dashboard).
+`theway dashboard` serves the dashboard at `http://127.0.0.1:4870/` until you stop it. It listens on `127.0.0.1` only.
 
-<DashboardShot shot="now" alt="Now: the open changes of two projects, grouped In progress, Not started and Ready to archive, with their progress." className="my-6 rounded-xl border border-fd-border" />
+<DashboardShot shot="now" alt="The Now view with the open changes of two projects, grouped In progress, Not started and Ready to archive." className="my-6 rounded-xl border border-fd-border" />
 
-## Pages
+## Notes
 
-| Route | Page |
-|---|---|
-| `#/` | Now: open changes of every project, grouped Invalid, In progress, Not started, then Ready to archive per project |
-| `#/projects` | All projects and groups |
-| `#/<key>`, `#/group/<id>` | A project's or group's changes, then the archive by month |
-| `#/<key>/changes/<id>` | A change: its files as tabs, tasks and details in the side panel |
-| `#/workflows`, `#/prompts` | The home's and each project's workflows or prompts, with their errors |
+- Do not add, move or remove tasks while a workflow runs on the change, because agents address tasks by number.
+- A workflow or a prompt keeps its 20 previous versions.
 
-- Series members (`<id>-01`, `<id>-02`, …) show as one expandable row.
-- Lists share a search and **is** / **is not** filters, kept in the address (`?status=error#/prompts`).
-- A workflow has Editor (step cards), YAML and History views; a prompt has Prompt and History.
+<DashboardShot shot="change" alt="A change with its rendered spec, five tasks with two done and its details." className="my-6 rounded-xl border border-fd-border" />
 
-<DashboardShot shot="change" alt="A change: its spec rendered, its five tasks with two done, and its details." className="my-6 rounded-xl border border-fd-border" />
-
-## Editing
-
-- Files edited: workflows, prompts, and an active change's `change.yaml` and Markdown files. Archived changes are read-only.
-- The editor shows a file's errors while you edit. Saving with errors asks first.
-- Saving is explicit (Save or Cmd/Ctrl+S). If the file changed on disk since you opened it (for example after `theway task done`), Save is refused, and three ways out are offered:
-  - **Reload** loads the file from disk and drops your draft.
-  - **Compare** shows the file on disk beside your draft.
-  - **Keep mine** writes your draft over the file on disk, after asking.
-- Do not add, move or remove tasks while a workflow runs on the change: agents address tasks by number.
-
-<DashboardShot shot="workflow" alt="The agents workflow in the editor: its steps as cards, triage's on-fail fix beside it, the workflow's settings in the panel." className="my-6 rounded-xl border border-fd-border" />
-
-## Changes on disk
-
-- The page follows changes made outside it, by the CLI, an agent or another editor, without a reload: lists, changes and open files without unsaved edits show the new content.
-- An open file without unsaved edits takes the new content as one edit: Undo brings your previous text back, as unsaved edits.
-- An open file deleted or renamed on disk keeps its draft, its name struck through. Save on that file writes it again, and Discard drops it.
-- An open change archived or deleted keeps its page, with a link to the archived copy when there is one. Nothing can be saved there.
-- While the page cannot reach the dashboard server, a strip says it is reconnecting. Once it reconnects, the page loads what changed in the meantime.
-
-## Keyboard
-
-| Keys | Action |
-|---|---|
-| Cmd/Ctrl+K, Cmd/Ctrl+P | Search: any change, project, workflow, prompt or action |
-| Cmd/Ctrl+S | Save the page's unsaved files |
-| Cmd/Ctrl+B | Show or hide the sidebar |
-| G then N, A, W, P | Now, All projects, Workflows, Prompts |
-| C | Copy the page's ID or name |
-| ↑ ↓ (J K), Enter | Move in a list, open |
-| `?` | Show the shortcuts |
+<DashboardShot shot="workflow" alt="The agents workflow in the editor, with its steps as cards, the on-fail prompt of triage beside it and the workflow's settings in the panel." className="my-6 rounded-xl border border-fd-border" />
 
 ## See also
 

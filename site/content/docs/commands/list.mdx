@@ -11,28 +11,7 @@ description: List the active and archived changes of the current project
 
 ## Description
 
-Runs [`theway list`](../cli.mdx#list) and shows its output as is. The [project key](../concepts/changes.mdx#project-key) comes from the current directory.
-
-For each change shown as `invalid: …`, runs [`theway change <change-id>`](../cli.mdx#change) and shows its error lines. Edits nothing unless asked.
-
-```text
-theway changes — -home-you-code-my-api
-
-Active changes
-
-  add-user-auth-01     2 files   3/3 tasks done
-  add-user-auth-02     2 files   3/3 tasks done
-  add-user-auth-03     2 files   3/3 tasks done
-
-Archived changes (1)
-
-  2025-11-03-add-rate-limiting
-
-Summary: 3 active change(s), 1 archived.
-```
-
-- Active change: its file count (regular, non-hidden files) and tasks done, or `invalid: <error>` when `change.yaml` is missing or invalid.
-- Archived change: its folder name.
+Runs [`theway list`](../cli.mdx#list) for the project of the current directory. It edits nothing.
 
 ## Options
 
@@ -40,7 +19,7 @@ None.
 
 ## Files
 
-Reads `<home>/projects/<key>/changes/`.
+Reads `<home>/projects/<key>/changes/`. `<key>` is the [project key](../concepts/changes.mdx#project-key).
 
 ## See also
 

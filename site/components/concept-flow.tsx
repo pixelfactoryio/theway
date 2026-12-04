@@ -49,9 +49,9 @@ export function ConceptFlow() {
   return (
     <figure
       className="not-prose my-8 grid grid-cols-1 sm:grid-cols-[minmax(0,1.1fr)_auto_minmax(0,0.9fr)_auto_minmax(0,1.2fr)] sm:items-stretch"
-      aria-label="A workflow lists steps; each step runs a prompt; pass runs the next step, fail runs the step's fix then the step again, blocked stops the run."
+      aria-label="A workflow lists steps. Each step runs a prompt. On pass, the next step runs. On fail, the step's fix prompt runs, then the step again. On blocked, the run stops."
     >
-      <Box title="Workflow" href="/docs/concepts/workflows/" via="a YAML file">
+      <Box title="Workflow" href="/docs/concepts/workflows/">
         <span className="flex flex-wrap items-center gap-1">
           <StepChip>implement</StepChip>
           <ArrowRight aria-hidden className="size-3" />
@@ -59,11 +59,11 @@ export function ConceptFlow() {
           <ArrowRight aria-hidden className="size-3" />
           <StepChip>open-pr</StepChip>
         </span>
-        <span className="mt-1.5 block">Steps, in order.</span>
+        <span className="mt-1.5 block">The steps run in order.</span>
       </Box>
       <Hop />
-      <Box title="Step" href="/docs/concepts/workflows/#steps" via="a Markdown prompt">
-        Runs in your session, or through an agent on the model it names.
+      <Box title="Step" href="/docs/concepts/workflows/#steps">
+        It runs a prompt in your session or through an agent.
       </Box>
       <Hop />
       <Box title="Result" href="/docs/concepts/workflows/#pass-fail-blocked">
@@ -75,7 +75,7 @@ export function ConceptFlow() {
               again <RotateCcw aria-hidden className="inline size-3 align-[-2px]" />
             </span>
           </Outcome>
-          <Outcome result="blocked">the run stops and reports</Outcome>
+          <Outcome result="blocked">the run stops</Outcome>
         </span>
       </Box>
     </figure>

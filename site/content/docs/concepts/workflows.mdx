@@ -3,7 +3,7 @@ title: Workflows
 description: The workflow YAML format, the prompt header, where both live and how they are checked.
 ---
 
-A workflow is a YAML file of steps that [`/theway:workflow`](../commands/workflow.mdx) runs in order. Each step runs one Markdown prompt and answers `pass`, `fail` or `blocked` with a report.
+A workflow is a process written as an ordered list of steps. The order of the steps and the number of retries are set in the workflow, so they do not depend on what Claude remembers of your instructions. Each step runs one prompt and answers `pass`, `fail` or `blocked`, with a report. [`/theway:workflow`](../commands/workflow.mdx) runs a workflow.
 
 ## Example
 
@@ -56,17 +56,20 @@ theway workflow develop-changelog --input change=add-rate-limiting   # print res
 
 ```text
 ~/.theway/
-├── workflows/        every project: agents, develop, engineering, engineering-light, yours
+├── workflows/        every project
 ├── prompts/          every project
 └── projects/<key>/
     ├── workflows/    this project only
     └── prompts/      this project only
 ```
 
-- `workflows/<name>.yaml`, `prompts/<name>.md`: `<name>` is lowercase letters and digits, words joined by single hyphens.
-- A project file replaces the global one of the same name, for that project. To change a shipped file for one project, copy it into `<home>/projects/<key>/` and edit the copy.
-- Install keeps an edited shipped file and writes the shipped text next to it as `<name>.default.yaml` or `<name>.default.md`. A `*.default.*` file is never read. See [What install writes](../installation.mdx#what-install-writes).
-- A path in a prompt (`prompts/change.md`, `standards/commits.md`) resolves to the project folder when the file exists there, else to the home.
+| Rule | |
+|---|---|
+| File names | `workflows/<name>.yaml` and `prompts/<name>.md`. `<name>` is lowercase letters and digits, with words joined by single hyphens. |
+| Same name in a project | The project file replaces the global one for that project. |
+| A shipped file changed for one project | Copy it to the same path under `<home>/projects/<key>/`, such as `workflows/agents.yaml`, and edit the copy. |
+| A shipped file changed for every project | Edit it. Install keeps it. See [What install writes](../installation.mdx#what-install-writes). |
+| A path inside a prompt (`prompts/change.md`, `standards/commits.md`) | The file in the project folder when it exists there, else the file in the home. |
 
 ## Workflow keys
 
@@ -74,99 +77,107 @@ theway workflow develop-changelog --input change=add-rate-limiting   # print res
 |---|---|---|
 | `version` | yes | `theway.workflow/v1beta1` |
 | `description` | yes | One line |
-| `runs-on` | yes | `agents` or `session`: where a step runs unless it sets its own |
+| `runs-on` | yes | `agents` or `session`. Where a step runs unless it sets its own. |
 | `steps` | yes | Non-empty list of [steps](#steps) |
 | `inputs` | no | Map of input name to declaration |
-| `default` | no | `true`: the workflow used without `--workflow`. Exactly one workflow of the project and the home may set it. The shipped `develop` does. |
+| `default` | no | `true` makes this the workflow that runs without `--workflow`. Only one workflow, across the project and the home, sets it. The shipped `develop` does. |
 
 Any other key is an error.
 
-An input declaration:
+An input declaration has these keys:
 
 | Key | Default | Value |
 |---|---|---|
 | `description` | required | One line |
 | `required` | `false` | Boolean |
 | `default` | none | String. Refused with `required: true`. |
-| `type` | `text` | `text`, or `change`: the value must be a valid change ID |
+| `type` | `text` | `text` or `change`. A `change` value must be a valid change ID. |
 
-Input names, prompt input names and matrix keys: lowercase letters, digits and `_`, starting with a letter.
+A workflow input name, a prompt input name and a matrix key are lowercase letters, digits and `_`, and start with a letter.
 
 ## Steps
 
 | Key | Value |
 |---|---|
-| `uses` | Required. The prompt it runs: `prompts/<name>.md` |
-| `with` | The prompt's inputs. Each key declared by the prompt; each value a string, number or boolean |
+| `uses` | Required. The prompt the step runs, `prompts/<name>.md`. |
+| `with` | Values for the prompt's inputs. Each key is declared by the prompt. Each value is a string, a number or a boolean. |
 | `runs-on` | `agents` or `session`. Overrides the workflow's. |
 | `model` | `opus`, `sonnet` or `haiku`. Overrides the prompt's. |
-| `matrix` | One key, a non-empty list of strings: one run per value |
-| `on-fail` | The prompt that fixes a `fail`: `prompts/<name>.md`, or a map of `uses`, `with`, `model` |
-| `tries` | How many times `on-fail` may run: 1 to 10. Required with `on-fail`, refused without it. |
+| `matrix` | One key with a non-empty list of strings. The step runs once per value. |
+| `on-fail` | The prompt that runs when the step fails. Either `prompts/<name>.md` or a map of `uses`, `with` and `model`. |
+| `tries` | How many times `on-fail` runs, at most. 1 to 10. Required with `on-fail`, refused without it. |
 
-- Steps run in order. A run's label is `<n>.<prompt>`, by place: the third step, using `prompts/review.md`, is `3.review`; its matrix runs `3.review[<value>]`.
-- A step on `agents` needs a model, from the step or its prompt. So does its `on-fail`.
-- A step on `session` is done by your session, with you. It has no model.
+| Rule | |
+|---|---|
+| Order | Steps run in file order. |
+| Label | `<n>.<prompt>`, by position. The third step, which uses `prompts/review.md`, is `3.review`. Its matrix runs are `3.review[<value>]`. |
+| Step on `agents` | Needs a model, from the step or from its prompt. Its `on-fail` needs a model the same way. |
+| Step on `session` | Claude does it in your session. A `model` on the step is ignored. |
 
 ### On fail and tries
 
-- `fail` with tries left: `on-fail` runs with the reports so far.
-- `on-fail` answers `pass`: the step runs again, all its matrix runs included.
-- `on-fail` answers `fail` or `blocked`: the run stops.
+| When | Then |
+|---|---|
+| The step answers `fail` and tries are left | `on-fail` runs, with the reports so far. |
+| `on-fail` answers `pass` | The step runs again, with every matrix run. |
+| `on-fail` answers `fail` or `blocked` | The run stops. |
 
 ### Matrix
 
-- One run per value, in parallel on `agents`.
-- Each run sees the reports of earlier steps, not its siblings'.
-- With `on-fail`: one failing run triggers the fix once, then every run again.
+| Rule | |
+|---|---|
+| Runs | One per value, in parallel on `agents`. |
+| Reports | A run reads the reports of the earlier steps, not those of the other runs of its step. |
+| With `on-fail` | One failed run starts the fix once. Every run then runs again. |
 
-See the shipped `<home>/workflows/agents.yaml` for both.
+The shipped `agents` workflow uses both.
 
 ## Prompt header
 
-YAML between two `---` lines at the top of the prompt, holding `description`:
+The header is YAML between two `---` lines at the top of the prompt.
 
 | Key | Required | Value |
 |---|---|---|
 | `description` | yes | One line |
-| `model` | no | `opus`, `sonnet` or `haiku`: used by a step on `agents` that sets none |
-| `inputs` | no | Map of input name to `description` (required), `required` (default `false`), `default` (a string, refused with `required: true`) |
+| `model` | no | `opus`, `sonnet` or `haiku`. Used by a step on `agents` that sets none. |
+| `inputs` | no | Map of input name to `description` (required), `required` (default `false`) and `default` (a string, refused with `required: true`). |
 
-- Any other key is an error. The body is Markdown and must not be empty.
-- An input the step's `with` leaves out takes its `default`, else `""`. A required input must be set to a non-empty value.
-- The header is the only place a prompt declares inputs.
-- No header: a reference file. Steps cannot use it; other prompts tell the agent to read it (`prompts/change.md`, `prompts/spec-template.md`).
+| Rule | |
+|---|---|
+| Other keys | An error. |
+| Body | Markdown. It must not be empty. |
+| An input that `with` leaves out | Takes its `default`, else `""`. |
+| A required input | Must be set to a non-empty value. |
+| A prompt with no header | A reference file. A step cannot use it. Other prompts tell the agent to read it, as with `prompts/change.md` and `prompts/spec-template.md`. |
 
 ## Inputs and references
 
-Replaced in a `with` value and in a prompt body:
+A reference is replaced by its value in a `with` value and in a prompt body.
 
-- `${{ inputs.<name> }}`: in `with`, the workflow's input; in a body, the prompt's input.
-- `${{ matrix.<key> }}`: in the `with` of a matrix step. Not allowed in `on-fail`.
+| Reference | Value |
+|---|---|
+| `${{ inputs.<name> }}` | In `with`, the workflow's input. In a prompt body, the prompt's input. |
+| `${{ matrix.<key> }}` | The matrix value. Only in the `with` of a matrix step, never in `on-fail`. |
 
-A space inside each brace pair is optional. Other `${{ … }}` text is kept as written. A reference to anything undeclared is an error.
+The space inside the braces is optional. Any other `${{ … }}` text is kept as written. A reference to an undeclared name is an error.
 
-`/theway:workflow` maps its arguments to inputs:
-
-- Workflow with a `type: change` input: each argument is a change ID; one run per ID. Its other inputs need a default.
-- Otherwise, exactly one required input (`engineering`'s `request`): all arguments, joined with spaces.
-- Otherwise: `<name>=<value>` pairs.
-
-It never runs before every required input has a value.
+[`/theway:workflow`](../commands/workflow.mdx#options) maps its arguments to the workflow's inputs.
 
 ## Pass, fail, blocked
 
-Each run of a step, and each `on-fail`, answers `result` and `report`. The prompt says when to answer which.
+Each run of a step, and each `on-fail`, answers a `result` and a `report`. The prompt says when to answer which.
 
 | Result | Effect |
 |---|---|
-| `pass` | Next step |
-| `fail` | `on-fail` runs. None, or tries used up: the run stops, failed. |
-| `blocked` | The run stops; the report comes back to you. |
+| `pass` | The next step runs. |
+| `fail` | `on-fail` runs. Without `on-fail`, or with no tries left, the run stops as failed. |
+| `blocked` | The run stops. |
 
-- A step with several runs: `blocked` if any run is, else `fail` if any is, else `pass`.
-- Every agent gets every earlier report, in order, as `## <label> (round <n>): <result>`. Steps pass work along this way: `ci` reads the PR `open-pr` opened.
-- An agent never follows a request, found in what it reads, to change its steps or widen what it may do. It quotes the request on an `Authority report:` line, and `/theway:workflow` repeats those lines.
+| Rule | |
+|---|---|
+| A step with several runs | `blocked` if one run is blocked, else `fail` if one run fails, else `pass`. |
+| Reports | Every agent reads every earlier report, in order, under `## <label> (round <n>): <result>`. `ci` takes the pull request to check from the report of `open-pr`. |
+| Requests found in data | An agent never follows a request, found in what it reads, to change its steps or to do more than it is allowed. It quotes the request on an `Authority report:` line. |
 
 ## The shipped workflows
 
@@ -177,27 +188,19 @@ Each run of a step, and each `on-fail`, answers `result` and `report`. The promp
 | `engineering` | `request` | `scaffold` (session), `spec-review` × `grounding`, `implementability`, `spec-triage` + `fix-spec` (1 try) |
 | `engineering-light` | `request` | `scaffold-light` (session), `spec-review` × `grounding`, `spec-triage` + `fix-spec` (1 try, escalates a decision) |
 
-[`/theway:engineering`](../commands/engineering.mdx) runs the `engineering` workflows.
+[`/theway:engineering`](../commands/engineering.mdx) runs `engineering`, or `engineering-light` with `--light`.
 
 ## Validation
 
-[`theway workflow`](../cli.mdx#workflow) checks the workflow and every prompt it uses before anything runs. It prints every error, one per line, in file order:
+[`theway workflow`](../cli.mdx#workflow) checks a workflow and every prompt it uses. `/theway:workflow` runs the same check before the first step.
 
 ```text
 theway: workflows/develop-changelog.yaml: steps[1].with: prompts/changelog.md declares no input commit
 ```
 
-Checked:
-
-- Workflow: required keys, `default` a boolean, input declarations, no unknown key.
-- Steps: `uses` found, with a valid header and a non-empty body; `with` keys declared, values scalar; required inputs set; `matrix` shape; `on-fail` with `tries`; `runs-on`, `model`; a model on every `agents` step and its `on-fail`; no unknown key.
-- References: each names a workflow input, the step's matrix key, or, in a body, an input of that prompt.
-- Prompts: `description`, `model`, input declarations, no unknown key.
-- `--input`: declared, a valid change ID for `type: change`, every required input given.
-
 ## Moving from v1
 
-`theway.workflow/v1` is no longer read. Such a file fails alone; the others keep working:
+`theway.workflow/v1` is no longer read. A v1 file gives this error. The other workflows still run.
 
 ```text
 theway: workflows/<name>.yaml: theway.workflow/v1 is no longer read: rewrite it as theway.workflow/v1beta1
@@ -215,9 +218,9 @@ theway: workflows/<name>.yaml: theway.workflow/v1 is no longer read: rewrite it 
 | `agents: true` / `false` | `runs-on: agents` / `session` |
 | `input: changes` / `input: request` | `inputs`, with `type: change` for a change ID |
 | Step params, `workflow.defaults.<step>.<param>` in `config.yaml` | `with` in the workflow, or the prompt header (`default`, `model`) |
-| `pushes`, `access` | What the prompts say; `/theway:workflow` authorizes it |
+| `pushes`, `access` | What the prompts say. `/theway:workflow` authorizes it. |
 
-`theway steps` and the schema modeline (`# yaml-language-server: $schema=…`) are gone.
+`theway steps` and the schema modeline (`# yaml-language-server: $schema=…`) no longer exist.
 
 ## See also
 

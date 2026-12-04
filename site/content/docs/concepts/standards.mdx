@@ -3,7 +3,7 @@ title: Standards
 description: Markdown rule files the commands follow, their folders, `applies_to` and the `standards.<key>.enabled` switch.
 ---
 
-A standard is a Markdown file of rules that `/theway:engineering`, `/theway:workflow` and `/theway:document` follow. Kept in the theway home, outside any repository.
+A rule such as "write the failing test first" has to be repeated in every request unless it is written where Claude reads it. A standard is a set of such rules. Claude follows the standards that apply to the command it runs, `/theway:engineering`, `/theway:workflow` or `/theway:document`.
 
 ## Files
 
@@ -17,10 +17,12 @@ A standard is a Markdown file of rules that `/theway:engineering`, `/theway:work
         └── review.md
 ```
 
-- Every `.md` file directly in either folder is a user standard, on by default. Subfolders and other files are ignored.
-- `<key>` is the [project key](./changes.mdx#project-key).
-- Both folders are optional. Install never touches your files.
-- Order: global files, then project files, each sorted by name.
+| Rule | |
+|---|---|
+| User standard | Every `.md` file directly in either folder. It is on by default. Subfolders and other files are ignored. |
+| `<key>` | The [project key](./changes.mdx#project-key). |
+| Order | Global files, then project files. Each group is sorted by name. |
+| Install | Never changes your files. |
 
 `<home>/standards/tdd.md`:
 
@@ -30,28 +32,31 @@ A standard is a Markdown file of rules that `/theway:engineering`, `/theway:work
 Write the failing test before the code that makes it pass.
 ```
 
-### Same name
+When a project file has the name of a global file, these rules apply.
 
-- The project file replaces the global one, for the phases the project file applies to. Other phases still get the global one.
-- The project file keeps the key of its name: both config files' switches apply. A project `sre.md` stays off until `standards.sre.enabled: true`, like the shipped one.
-- A project file named like an always-read standard (`develop.md`) is a user standard; the commands still read the shipped one.
+| Rule | |
+|---|---|
+| Phases | The project file replaces the global one for the phases the project file applies to. The global one applies to the other phases. |
+| Switch | The key of the file name switches the project file, from either config file. A project `sre.md` is off until `standards.sre.enabled: true`. |
+| `develop.md`, `interaction.md`, `authority.md` | A project file with one of these names is a user standard. The commands still read the shipped file. |
 
 ## Shipped standards
 
 | Files | Behavior |
 |---|---|
-| `core-principles.md`, `sre.md`, `web-development.md`, `quality.md` | Opt-in. Off by default; once on, read like yours. Your file at one of these names counts as that opt-in standard. |
-| `interaction.md`, `develop.md`, `authority.md` | Always read by the commands that need them. Never listed, not switchable. |
+| `core-principles.md`, `sre.md`, `web-development.md`, `quality.md` | Opt-in, off by default. Your own file at one of these names counts as that opt-in standard. |
+| `interaction.md`, `develop.md`, `authority.md` | Claude reads `interaction.md` and the `theway authority` text in every command, and `develop.md` in every step of a change. Never listed, never switched. |
 | `commits.md`, `git-host.md` | [Convention standards](#convention-standards). |
 
-- A global `authority.md` that theway did not install (absent from `.shipped.json`) is your own standard. `theway authority` then prints `authority.default.md`.
-- Other names theway ships, and `*.default.md` copies, are never user standards.
-- When theway starts shipping a name you already use, install keeps your file and says so. See [What install writes](../installation.mdx#what-install-writes).
-- TAMM, the critics' lenses and the spec templates are [prompts](./workflows.mdx#files-and-layering), not standards.
+| Rule | |
+|---|---|
+| A global `authority.md` that `.shipped.json` does not list | Your own standard. `theway authority` then prints `authority.default.md`. |
+| Other shipped names, `*.default.md` copies | Never user standards. |
+| TAMM, the critics' lenses, the spec templates | [Prompts](./workflows.mdx#files-and-layering), not standards. |
 
 ## applies_to
 
-Optional frontmatter. Limits a standard, yours or opt-in, to some phases:
+`applies_to` is optional frontmatter. It limits a user standard or an opt-in standard to some phases.
 
 | Phase | Command |
 |---|---|
@@ -65,9 +70,11 @@ applies_to: [engineering, develop]
 ---
 ```
 
-- Flow or block list.
-- No frontmatter, or no `applies_to:`: all three phases. The shipped opt-in files have none.
-- Any other value or form: the file applies to no phase, and [`theway standards`](../cli.mdx#standards) warns. The commands quote the warning.
+| Frontmatter | Applies to |
+|---|---|
+| A flow list or a block list of phases | Those phases |
+| None, or no `applies_to` | All three phases. The shipped opt-in files have none. |
+| Any other value | No phase. [`theway standards`](../cli.mdx#standards) prints the warning below. |
 
 ```text
 theway: warning: <path>: applies_to must list engineering, develop and/or document; skipped
@@ -75,21 +82,22 @@ theway: warning: <path>: applies_to must list engineering, develop and/or docume
 
 ## Switching a standard
 
-`standards.<key>.enabled` in [`config.yaml`](../configuration.mdx#standards). `<key>` is the file stem with `-` turned into `_`: `code-review.md` is `standards.code_review`.
+`standards.<key>.enabled` in [`config.yaml`](../configuration.mdx#standards) switches a standard. `<key>` is the file stem with `-` turned into `_`. `code-review.md` gives `standards.code_review`.
 
-- Defaults: opt-in standards off, user standards on.
-- Stems that give the same key (`a-b.md`, `a_b.md`) share it. When one is opt-in, the key defaults to `false`.
-- The project's `config.yaml` overrides the global one key by key ([Layering](../configuration.mdx#layering)).
-- Off: not listed by `theway standards`, so no command reads it.
-- A key with no standard file behind it warns:
+| Rule | |
+|---|---|
+| Defaults | Opt-in standards are off. User standards are on. |
+| Two stems with one key (`a-b.md`, `a_b.md`) | They share the switch. It defaults to `false` when one of them is opt-in. |
+| Project `config.yaml` | Overrides the global one, key by key. See [Layering](../configuration.mdx#layering). |
+| Print the effective values | [`theway config`](../cli.mdx#config) |
+
+A key with no standard file gives this warning:
 
 ```text
 theway: warning: <file>: standards.<key> has no standard file; ignored
 ```
 
-[`theway config`](../cli.mdx#config) prints every switchable standard with its effective value.
-
-Turn a global `tdd.md` off for `/home/you/code/my-api` only, in `<home>/projects/-home-you-code-my-api/config.yaml`:
+This turns a global `tdd.md` off for `/home/you/code/my-api` only, in `<home>/projects/-home-you-code-my-api/config.yaml`:
 
 ```yaml
 standards:
@@ -99,19 +107,23 @@ standards:
 
 ## Convention standards
 
-Team conventions the shipped `/theway:workflow` prompts follow:
+Claude follows two convention standards in the shipped `/theway:workflow` prompts.
 
-- `commits.md`: branch name (`<change-id>`), commit type from the ID's verb (`add-` → `feat`, `fix-` → `fix`, `refactor-` → `refactor`), Conventional Commit messages, PR title and body.
-- `git-host.md`: one `## ` heading per git host operation, each with its command. Shipped for GitHub via `gh`. Headings: `Default branch`, `Sync the default branch`, `Push the feature branch`, `Open the PR`, `Wait for the checks`, `Read a failed check's log`, `Re-run failed jobs`, `Diffstat`, `Merge`. Prompts name an operation by its heading, never a command.
+| File | Holds |
+|---|---|
+| `commits.md` | The branch name (`<change-id>`), the commit type from the ID's verb (`add-` gives `feat`, `fix-` gives `fix`, `refactor-` gives `refactor`), Conventional Commit messages, the pull request title and body. |
+| `git-host.md` | One `## ` heading per git host operation, with its command. Shipped for GitHub through `gh`. |
 
-Unlike other standards:
+The headings of `git-host.md` are `Default branch`, `Sync the default branch`, `Push the feature branch`, `Open the PR`, `Wait for the checks`, `Read a failed check's log`, `Re-run failed jobs`, `Diffstat` and `Merge`. A prompt names an operation by its heading, never by a command.
 
-- Read by path (`standards/commits.md`), the project copy first. Never in `theway context`'s `standards` list.
-- Not switchable: `standards.commits` and `standards.git_host` warn `cannot be switched`.
-- Edit `<home>/standards/<name>.md`: install keeps your file and writes the shipped one as `<name>.default.md`.
-- `<home>/projects/<key>/standards/<name>.md` replaces it for one project.
+| Rule | |
+|---|---|
+| Read | By path (`standards/commits.md`), the project copy first. Never in the `standards` list of `theway context`. |
+| Switch | None. `standards.commits` and `standards.git_host` give the warning `cannot be switched`. |
+| Edit for every project | `<home>/standards/<name>.md`. Install keeps your file and writes the shipped one as `<name>.default.md`. |
+| Edit for one project | `<home>/projects/<key>/standards/<name>.md` |
 
-GitLab, in a project `git-host.md` that keeps the nine headings:
+A project `git-host.md` for GitLab keeps the nine headings:
 
 ```md
 ## Open the PR
@@ -123,15 +135,9 @@ GitLab, in a project `git-host.md` that keeps the nine headings:
 `glab mr merge <number> --squash`. Never bypass required reviews or checks.
 ```
 
-## Who reads them
+## Standards per phase
 
-The commands read every path in the `standards` list of [`theway context <phase>`](../cli.mdx#context), the same paths [`theway standards <phase>`](../cli.mdx#standards) prints.
-
-| Command | Use |
-|---|---|
-| [`/theway:engineering`](../commands/engineering.mdx) | Writes the spec and tasks with them. A request that contradicts one stops the run with an open question; with `--light`, it escalates. The critics report a spec or task that contradicts one. |
-| [`/theway:workflow`](../commands/workflow.mdx) | The implementer follows them and stops when one contradicts the spec. Reviewers report a violation, naming the file and the rule. A fix that breaks one is `not resolved`. |
-| [`/theway:document`](../commands/document.mdx) | Follows those that apply to `document`. |
+[`theway standards <phase>`](../cli.mdx#standards) prints the paths that a command of that phase reads. [`theway context <phase>`](../cli.mdx#context) gives the same paths in its `standards` list.
 
 ## See also
 

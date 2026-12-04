@@ -45,9 +45,8 @@ const stages: Stage[] = [
     command: '/theway:engineering',
     body: (
       <>
-        It investigates the request and writes <code>spec.md</code> and <code>change.yaml</code> in the change folder: the
-        decisions and their reasons, the risks and the ordered tasks. Critic agents then review them through two lenses.
-        No code is written in this step.
+        Writes the spec and the tasks of a change from your request. Two critic agents review them. It writes no
+        code.
       </>
     ),
     facts: [
@@ -64,11 +63,8 @@ const stages: Stage[] = [
         { key: 'description', text: 'Limit each client IP to 60 requests per minute' },
         { key: 'tasks', text: '' },
         { text: '  - text: Add the limiter middleware' },
-        { text: '    done: false', dim: true },
         { text: '  - text: Read the limits from the config' },
-        { text: '    done: false', dim: true },
         { text: '  - text: Return 429 with Retry-After' },
-        { text: '    done: false', dim: true },
       ],
     },
   },
@@ -76,20 +72,13 @@ const stages: Stage[] = [
     command: '/theway:workflow',
     body: (
       <>
-        By default the <code>develop</code> workflow works through the tasks in your session and commits nothing. The{' '}
-        <code>agents</code> workflow hands them to agents that implement, review, fix what is confirmed, open the pull
-        request, then fix or re-run failed CI checks, up to two rounds. Every step answers pass, fail or blocked.
+        Runs a workflow on a change. With <code>develop</code>, the default, Claude does the tasks in your session and
+        commits nothing. With <code>agents</code>, agents implement the tasks on a feature branch, review the diff,
+        open the pull request and fix failed CI checks.
       </>
     ),
     facts: [
-      [
-        'Shipped workflows',
-        <>
-          <code>develop</code>, <code>agents</code>, <code>engineering</code>, <code>engineering-light</code>
-        </>,
-      ],
-      ['Your own', <code key="o">workflows/&lt;name&gt;.yaml</code>],
-      ['Merging', 'You merge the PR. In a series, the run asks before each merge.'],
+      ['Merging', 'You merge the pull request. In a series, Claude asks before each merge, then merges on your yes.'],
     ],
     crop: {
       kind: 'session',
@@ -112,24 +101,22 @@ const stages: Stage[] = [
     command: '/theway:archive',
     body: (
       <>
-        A finished change moves to <code>changes/archive/</code> under a dated folder, with its spec and tasks. It runs
-        only when you name the change. With a task still open, it lists it and asks before archiving.
+        Moves a finished change to a dated folder under <code>changes/archive/</code>.
       </>
     ),
     facts: [
-      ['Listing', <code key="li">/theway:list</code>],
-      ['Open tasks', 'Archive lists them and asks before moving the change.'],
+      ['Open tasks', 'Archived only on your explicit yes'],
     ],
     crop: {
       kind: 'session',
       entries: [
         { kind: 'prompt', text: `/theway:archive ${change}` },
-        { kind: 'tool', name: 'Bash', args: 'theway list', result: `${change}  3 files   3/3 tasks done` },
+        { kind: 'tool', name: 'Bash', args: 'theway list', result: `${change}       3 files   3/3 tasks done` },
         {
           kind: 'tool',
           name: 'Bash',
           args: `theway archive ${change}`,
-          result: `Archived: ~/.theway/projects/-home-you-code-my-api/changes/archive/2026-11-26-${change}`,
+          result: `Archived: /home/you/.theway/projects/-home-you-code-my-api/changes/archive/2026-11-26-${change}`,
         },
       ],
     },
@@ -149,13 +136,13 @@ const agentsWorkflow: Line[] = readFileSync(join(process.cwd(), '..', 'plugin', 
 
 /* The keys of a step, as the Workflows docs page lists them. */
 const stepKeys: [string, string][] = [
-  ['uses', 'the prompt it runs, prompts/<name>.md'],
-  ['with', "the prompt's inputs"],
-  ['runs-on', 'agents or session'],
+  ['uses', 'the prompt the step runs'],
+  ['with', "values for the prompt's inputs"],
+  ['runs-on', 'session or agents'],
   ['model', 'opus, sonnet or haiku'],
-  ['matrix', 'one run per value'],
-  ['on-fail', 'the prompt that fixes a fail; the step then runs again'],
-  ['tries', 'how many times on-fail may run'],
+  ['matrix', 'one run of the step per value'],
+  ['on-fail', 'the prompt that runs when the step fails'],
+  ['tries', 'how many times on-fail runs, at most'],
 ];
 
 /* The review loop of the agents workflow (plugin/home/workflows/agents.yaml), on the full-change example. */
@@ -164,7 +151,7 @@ type LoopStep = { who: string; text: string; repeat?: string; crop: Crop };
 const loop: LoopStep[] = [
   {
     who: 'prompts/review.md',
-    text: 'One reviewer agent per lens tries to break the diff and checks it against `spec.md` and the project’s standards. It reports every finding with its file, line and evidence.',
+    text: 'One agent per lens reviews the diff against `spec.md` and the project’s standards.',
     crop: {
       kind: 'session',
       entries: [
@@ -177,7 +164,7 @@ const loop: LoopStep[] = [
   },
   {
     who: 'prompts/triage.md',
-    text: 'Checks each finding against the code and `spec.md` and gives it one verdict: confirmed, false positive, duplicate, nit or out of scope. It fails while a finding is confirmed.',
+    text: 'An agent checks each finding against the code and `spec.md`. The step fails when a finding is confirmed.',
     crop: {
       kind: 'session',
       entries: [
@@ -189,8 +176,8 @@ const loop: LoopStep[] = [
   },
   {
     who: 'prompts/fix-review.md',
-    text: 'Fixes the confirmed findings and nothing else, commits on the feature branch and re-runs the CI commands locally. The triage then runs again and checks the fix.',
-    repeat: 'triage again, once',
+    text: 'An agent fixes the confirmed findings and commits on the feature branch.',
+    repeat: 'triage runs once more',
     crop: {
       kind: 'session',
       entries: [
@@ -203,14 +190,14 @@ const loop: LoopStep[] = [
 ];
 
 const startHere: [string, string, string][] = [
-  ['Installation', 'Install, update, pin and uninstall theway.', '/docs/installation/'],
+  ['Installation', 'Install, update, pin a version, uninstall.', '/docs/installation/'],
   [
     'A full change',
-    'Rate limiting added to a small Node API: the request, the spec, the tasks, the code and the tests.',
+    'Rate limiting added to a small Node API, from the request to the tests.',
     '/docs/examples/full-change/',
   ],
-  ['Workflows', 'The YAML files `/theway:workflow` runs and the prompts their steps use.', '/docs/concepts/workflows/'],
-  ['Configuration', 'Every key of `config.yaml`, with its default and meaning.', '/docs/configuration/'],
+  ['Workflows', 'The keys of a workflow file and of a prompt header.', '/docs/concepts/workflows/'],
+  ['Configuration', 'Every key of `config.yaml`, with its default.', '/docs/configuration/'],
 ];
 
 const h2 = 'text-balance text-title font-semibold tracking-display';
@@ -402,13 +389,13 @@ export default function HomePage() {
       <section aria-labelledby="hero" className={`${column} pt-12 md:pt-20`}>
         <div className="mx-auto flex max-w-[54rem] flex-col md:items-center md:text-center">
           <h1 id="hero" className="text-pretty text-display-sm font-semibold tracking-display md:text-balance md:text-display">
-            A Claude Code plugin for workflows of&nbsp;prompts
+            A Claude Code plugin that runs every change through the same&nbsp;steps
           </h1>
           <p className={`mt-5 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
-            A workflow is a YAML file of steps, each a Markdown prompt. <code>/theway:workflow</code> has Claude run the
-            steps in order, in your session or through agents; a step that fails runs its fix prompt, then runs again.
-            The shipped workflows write a spec, then implement it, review it and open the pull request. Edit them, or
-            write your own.
+            Claude Code writes code fast, but it follows a process only when you drive it. In every session you ask
+            for the spec, then the review, then the CI fix, and a step you forget does not happen. With theway, you
+            write that process once, as a workflow. Claude Code runs every step of it on each change, and stops when a
+            decision is yours.
           </p>
           <InstallPill commands={installCommands} className="mt-8 w-full text-left" />
           <div className="mt-6 grid w-full gap-2.5 sm:flex sm:w-auto sm:gap-3">
@@ -430,22 +417,16 @@ export default function HomePage() {
           Workflows
         </h2>
         <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
-          A workflow is the list of steps a change goes through, in a YAML file that <code>/theway:workflow</code> runs
-          in order. Each step runs a Markdown prompt, in your session or through an agent.
+          A workflow lists the steps of a process, in the order they run. This one is <code>agents</code>, shipped
+          with theway. With it, a change goes from a new branch to a reviewed pull request, and agents fix the checks that fail.
         </p>
         <div className="mt-12 grid gap-8 md:mt-16 lg:grid-cols-12 lg:gap-12">
           <div className={`flex flex-col ${textMeasure} lg:col-span-5 lg:pt-2`}>
-            <p className={`text-pretty text-ui text-dim ${prose}`}>
-              Every run of a step answers pass, fail or blocked, with a report the later steps read. A fail runs the
-              step&apos;s <code>on-fail</code> prompt, when it has one, then the step again, up to <code>tries</code>{' '}
-              times. Without <code>on-fail</code>, or with no tries left, a fail stops the run; so does blocked. Either
-              way the run reports to you.
-            </p>
-            <p className={`mt-3 text-pretty text-ui text-dim ${prose}`}>
-              Writing the spec is a workflow too. theway ships <code>develop</code> (the default), <code>agents</code>,{' '}
-              <code>engineering</code> and <code>engineering-light</code>. Yours go in{' '}
-              <code>~/.theway/workflows/</code>. A file with the same name in a project&apos;s folder replaces the global
-              one for that project.
+            <p className={`text-pretty text-ui text-dim ${prose} [&_code]:whitespace-nowrap`}>
+              A step answers <code>pass</code>, <code>fail</code> or <code>blocked</code>. On <code>fail</code>, its{' '}
+              <code>on-fail</code> prompt runs, up to <code>tries</code> times. When <code>on-fail</code> answers{' '}
+              <code>pass</code>, the step runs again. A <code>fail</code> with no <code>on-fail</code> or no tries left
+              stops the run. So does <code>blocked</code>.
             </p>
             <FactRows rows={stepKeys} monoKeys />
           </div>
@@ -460,13 +441,14 @@ export default function HomePage() {
           Dashboard
         </h2>
         <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
-          <code>theway dashboard</code> shows every project&apos;s changes, workflows and prompts, and edits them in
-          place: step cards or YAML for a workflow, Markdown for a prompt or a change. The editor shows a file&apos;s errors before
-          you save it, the same ones the CLI reports. Each file keeps its 20 previous versions.
+          The changes, workflows and prompts of all your projects are kept outside your repositories, so the project
+          open in your editor shows none of them. <code>theway dashboard</code> serves a local page with the open
+          changes of every project, and you edit a change, a workflow or a prompt there. A workflow or a prompt keeps
+          its 20 previous versions.
         </p>
         <DashboardShot
           shot="change"
-          alt="The dashboard on a change: its spec rendered, its five tasks with two done, and its details."
+          alt="The dashboard on a change, with its rendered spec, five tasks with two done and the details panel."
           className={`mt-12 md:mt-16 ${window}`}
         />
         <Link
@@ -483,10 +465,9 @@ export default function HomePage() {
           An example review in the <code>agents</code> workflow
         </h2>
         <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
-          The <code>agents</code> workflow ships with theway and reviews a change this way. A workflow of yours can
-          review differently or not at all: these steps are prompts you can edit, replace or drop. Here they run on the
-          change <code className="whitespace-nowrap">add-rate-limit</code>; the triage step names{' '}
-          <code>fix-review</code> as its fix prompt.
+          An agent that reviews a diff reports some findings that are not real. In the shipped <code>agents</code>{' '}
+          workflow, a second agent checks each finding against the code before anything is fixed. These three steps
+          ran on the change <code className="whitespace-nowrap">add-rate-limit</code>.
         </p>
         <ol className="mt-12 md:mt-16">
           {loop.map((step, i) => (
@@ -523,8 +504,9 @@ export default function HomePage() {
           Commands
         </h2>
         <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
-          A change&apos;s spec, tasks and notes are files in your theway home, <code>~/.theway</code> by default, outside
-          the repository.
+          From a one-line request, Claude makes its decisions while it codes, and you discover them in the diff. With
+          these commands, Claude writes them down first, in a change. A change is a spec and an ordered list of tasks,
+          kept outside the repository.
         </p>
         <ol className="mt-12 flex flex-col gap-20 md:mt-16 md:gap-28">
           {stages.map((stage) => (
@@ -557,8 +539,8 @@ export default function HomePage() {
               Install theway
             </h2>
             <p className={`mt-2 ${textMeasure} text-pretty text-ui text-dim ${prose}`}>
-              It installs the <code>theway</code> CLI in <code>~/.local/bin</code> and the Claude Code plugin. Then
-              start a new session or run <code>/reload-plugins</code>.
+              The script installs the <code>theway</code> CLI in <code>~/.local/bin</code> and the Claude Code plugin.
+              Then start a new Claude Code session or run <code>/reload-plugins</code>.
             </p>
           </div>
           <InstallPill commands={installCommands} className="w-full max-w-[54rem] min-[1360px]:max-w-none min-[1360px]:flex-1" />

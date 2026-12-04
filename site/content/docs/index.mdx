@@ -6,6 +6,8 @@ description: "theway's concepts: workflows, changes, TAMM and standards."
 import { ConceptFlow } from '@/components/concept-flow';
 import { FileText, Gauge, ScrollText } from 'lucide-react';
 
+Claude Code follows a process only when you drive it, and a step you forget does not happen. With theway, you write the process once, as a workflow. Claude Code runs every step of it on each change, and stops when a decision is yours.
+
 <ConceptFlow />
 
 ## A workflow's steps
@@ -14,19 +16,25 @@ import { FileText, Gauge, ScrollText } from 'lucide-react';
 - uses: prompts/review.md
   matrix:
     lens: [prompts/conformance.md, prompts/correctness.md]
+  with:
+    change: ${{ inputs.change }}
+    lens: ${{ matrix.lens }}
 - uses: prompts/triage.md
-  on-fail: prompts/fix-review.md
+  with:
+    change: ${{ inputs.change }}
+  on-fail:
+    uses: prompts/fix-review.md
+    with:
+      change: ${{ inputs.change }}
   tries: 1
 ```
 
 ## Concepts
 
-`engineering` writes a change's spec and tasks; `develop` or `agents` implements them.
-
 <Cards className="concept-cards">
-  <Card icon={<FileText />} title="Change" href="/docs/concepts/changes/" description="One unit of work, such as add-rate-limiting: a spec and an ordered task list." />
-  <Card icon={<Gauge />} title="TAMM" href="/docs/concepts/tamm/" description="The spec's risk framework: Time, Autonomy, Mastery, Machine. Medium and High risks get countermeasures." />
-  <Card icon={<ScrollText />} title="Standards" href="/docs/concepts/standards/" description="The rules the shipped prompts follow, such as how to develop, commit and open a PR." />
+  <Card icon={<FileText />} title="Change" href="/docs/concepts/changes/" description="A spec and an ordered list of tasks for one piece of work, such as add-rate-limiting." />
+  <Card icon={<Gauge />} title="TAMM" href="/docs/concepts/tamm/" description="The four risk dimensions of a spec. They are Time, Autonomy, Mastery and Machine." />
+  <Card icon={<ScrollText />} title="Standards" href="/docs/concepts/standards/" description="Rules Claude follows when it runs a command, such as how to commit and how to open a pull request." />
 </Cards>
 
 ## See also

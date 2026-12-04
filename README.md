@@ -1,16 +1,18 @@
 # theway
 
-theway is a Claude Code plugin for workflows: YAML lists of steps, each a Markdown prompt that answers pass or fail; a failed step runs its fix prompt, then runs again. The shipped workflows write a spec, then implement it.
+Claude Code writes code fast, but it follows a process only when you drive it. In every session you ask for the spec, then the review, then the CI fix, and a step you forget does not happen.
 
-Each step runs in your session or through agents, on the model it names, and its report goes to the steps after it. Workflows and prompts can be edited or added for every project or for one. See [Workflows](https://pixelfactoryio.github.io/theway/docs/concepts/workflows/).
+theway is a Claude Code plugin. With it, you write that process once, as a workflow. Claude Code runs every step of it on each change, and stops when a decision is yours.
 
-The shipped workflows are spec-first: `/theway:engineering` writes a spec and an ordered task list, and `/theway:workflow` implements it, in your session (`develop`) or through agents that open a reviewed, CI-green pull request (`agents`). The spec and its tasks are a change: a folder in the theway home (`~/.theway` by default), which holds your changes, workflows, prompts and standards outside your repository.
+From a one-line request, Claude makes its decisions while it codes, and you discover them in the diff. The workflows that ship with theway put those decisions in a spec first. With `/theway:engineering`, Claude writes the spec and an ordered list of tasks, and two critic agents review them before you read the spec. With `/theway:workflow`, Claude implements the tasks in your session. With `/theway:workflow --workflow agents`, agents implement them on a branch, review the diff, open the pull request and fix the failed checks.
+
+The spec and its tasks are a change. theway keeps changes, workflows, prompts and standards in the theway home, `~/.theway` by default, outside your repository. To change the shipped workflows or write your own, see [Workflows](https://pixelfactoryio.github.io/theway/docs/concepts/workflows/).
 
 ![A Claude Code session: /theway:engineering writes the spec and tasks, then /theway:develop implements them](.github/demo.gif)
 
 *Real Claude Code session on Sonnet, sped up. Idle waits shortened.*
 
-`theway dashboard` serves a local web view of your changes, workflows and prompts at `http://127.0.0.1:4870/`: a single page built into the CLI, reachable from this machine only, that reads the theway home as it is on every request.
+Because these files are outside your repositories, `theway dashboard` serves a local page at `http://127.0.0.1:4870/` with the open changes of every project, and you edit a change, a workflow or a prompt there.
 
 ## Install
 
@@ -65,19 +67,19 @@ In your repository, start Claude Code and describe the change:
 /theway:engineering add rate limiting, 60 requests per minute per IP, /health exempt
 ```
 
-It reads the code, then writes a spec and an ordered task list in a new change, here `add-rate-limiting`. It writes no code. Read the spec, then implement it:
+Claude reads the code, then writes a spec and an ordered list of tasks in a new change, here `add-rate-limiting`. It writes no code. Read the spec, then implement it:
 
 ```text
 /theway:workflow add-rate-limiting
 ```
 
-This does the tasks in your session, on the working tree, and commits nothing. To have agents do them on a branch and open a reviewed pull request instead:
+Claude does the tasks in your session, on the working tree, and commits nothing. To have agents do them on a branch and open a reviewed pull request, run this command instead:
 
 ```text
 /theway:workflow --workflow agents add-rate-limiting
 ```
 
-Writing the change asks for approval: install grants only read access to the theway home. Allow edits with `/permissions`, or use auto mode.
+Claude Code asks you to approve each write to the theway home, because install adds a read rule only. Allow edits with `/permissions`, or use auto mode.
 
 The whole run, with its spec, tasks and report: [Full change](https://pixelfactoryio.github.io/theway/docs/examples/full-change/).
 

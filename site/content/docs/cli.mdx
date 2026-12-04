@@ -23,30 +23,43 @@ theway validate-id <id> [--series]
 theway next-id <series-id> [--count <n>] [--project <key>]
 ```
 
-Installed at `~/.local/bin/theway` (or `$THEWAY_INSTALL_DIR/theway`) by the install script and npx; Homebrew and a global npm install keep their own. The slash commands call plain `theway`: its folder must be on `PATH`. See [Installation](./installation.mdx#install-script-recommended).
+The slash commands run the first `theway` on `PATH`. [After install](./installation.mdx#after-install) names the binary's folder for each install method.
 
-- `--version`, `-V`: prints the version.
-- Errors: `theway: <message>` on stderr, exit 1. Warnings: `theway: warning: <message>` on stderr, exit code unchanged.
-- Every command but install and uninstall warns when the installed plugin is another version: `theway: warning: the plugin in <path> is <version> and theway is <version>; run theway install, then /reload-plugins`.
-- An invalid flag value is refused by the argument parser: `error: option '<flag>' argument '<value>' is invalid. <reason>`.
+## Errors and warnings
+
+| Line on stderr | Exit code |
+|---|---|
+| `theway: <message>` | 1 |
+| `theway: warning: <message>` | Unchanged |
+| `error: <message>`, from the argument parser | 1 |
+
+```text
+error: invalid value '<value>' for '<option> <placeholder>': <reason>
+error: unexpected argument '<argument>' found
+error: unknown command '<name>'
+(Did you mean <command>?)
+```
+
+Every command except `install` and `uninstall` warns when the installed plugin has another version.
+
+```text
+theway: warning: the plugin in <path> is <version> and theway is <version>; run theway install, then /reload-plugins
+```
 
 ## Locations
 
-Data home (config, standards, templates, workflows, prompts, changes), resolved on every run, first match wins:
+Every command takes the data home from the first source below that is set.
 
-1. `THEWAY_HOME`, when set and not empty.
-2. The pointer file `${XDG_CONFIG_HOME:-~/.config}/theway/home`, when not empty. Install writes it when the home is not the default.
+1. `THEWAY_HOME`, when not empty. A relative path resolves against the current directory.
+2. The path in `${XDG_CONFIG_HOME:-~/.config}/theway/home`, when the file is not empty. `theway install` writes this pointer file for a home other than `~/.theway`, and removes it otherwise.
 3. `~/.theway`.
-
-[`theway path --verbose`](#path) names the one used.
 
 | Variable | Replaces |
 |---|---|
-| `THEWAY_HOME` | the data home |
 | `CLAUDE_CONFIG_DIR` | `~/.claude` |
-| `THEWAY_INSTALL_DIR` | `~/.local/bin`, for install and uninstall |
+| `THEWAY_INSTALL_DIR` | `~/.local/bin`, for `install` and `uninstall` |
 
-Project files: `<home>/projects/<key>/`. The key is derived from the current directory (see [`project`](#project)); `--project <key>` replaces it. [User standards](./concepts/standards.mdx): `<home>/standards/` and `<home>/projects/<key>/standards/`; install never touches them.
+A project's files are in `<home>/projects/<key>/`. [`theway project`](#project) prints the key.
 
 ## install
 
@@ -54,41 +67,49 @@ Project files: `<home>/projects/<key>/`. The key is derived from the current dir
 theway install [--home <path>] [--standards <keys>]
 ```
 
-The install script and npx run it; after `brew install`, `brew upgrade` or `npm install -g`, run it yourself. See [Installation](./installation.mdx).
+Writes the plugin, the data home, the pointer file and the permission rules. From the install script or npx, it writes the binary to the install folder. [What install writes](./installation.mdx#what-install-writes) lists each path, and [Installation](./installation.mdx) lists the questions.
 
-Copies the plugin to `~/.claude/skills/theway` and, for the install script and npx, the binary to the install folder; sets up the data home, writes or removes the pointer file and adds theway's permission rules to `~/.claude/settings.json`. See [What install writes](./installation.mdx#what-install-writes).
-
-- On a terminal, a first install asks for the data home (only when theway was never installed) and the opt-in standards (only when the home has no `config.yaml`). Without a terminal and without `--standards`, opt-in standards stay off and a line says how to enable one.
-- Install script and npx: prints the `PATH` line to add (`export PATH=…`, or `$env:Path = …` on Windows) when the install folder is not on `PATH`; warns when another `theway` comes first.
-- Homebrew and npm: warns when the install folder holds another copy of theway, which the package manager does not update.
-
-| Option | Meaning |
+| Option | Value |
 |---|---|
-| `--home <path>` | Data home: absolute, or starting with `~/` (`~\` on Windows). |
-| `--standards <keys>` | Opt-in standards for a new `config.yaml`, comma-separated: `core_principles`, `sre`, `web_development`, `quality`, or `none`. |
+| `--home <path>` | The data home. An absolute path, or one that starts with `~/`, or `~\` on Windows |
+| `--standards <keys>` | The opt-in standards that a new `config.yaml` turns on. Comma-separated `core_principles`, `sre`, `web_development`, `quality`, or `none` alone |
 
-Checks everything before its first write. Exits 1 when:
+Every check runs before the first write. Install exits 1 under these conditions.
 
 | Condition | Message |
 |---|---|
-| `--home` not absolute nor `~/` | `invalid --home '<value>': must be an absolute path or start with ~/; nothing was changed` |
-| `--home` and `THEWAY_HOME` differ | `--home <a> and THEWAY_HOME <b> differ; unset THEWAY_HOME or drop --home; nothing was changed` |
-| Unknown `--standards` key | `unknown standard '<key>' in --standards; valid: core_principles, sre, web_development, quality, or none` |
-| `none` with a key | `--standards none cannot be combined with other standards` |
-| `--standards` on an existing home | `--standards applies only to a first install; <home>/config.yaml exists, so set standards.<key>.enabled there instead; nothing was changed` |
-| Unsafe home: your home folder or a parent, a custom path with a glob character or line break, a Windows path not on a drive letter | `refusing data home <path>: <reason>; set THEWAY_HOME or --home to a dedicated folder` |
-| Install target is another program | `<path> exists and is not a theway binary; nothing was changed. Remove it, or set THEWAY_INSTALL_DIR to another folder` |
-| A question cancelled | `install cancelled; nothing was changed` |
-| `settings.json` unreadable / invalid | `cannot read <path>: <reason>; nothing was changed` · `<path> is not valid settings JSON; nothing was changed` |
-| A target folder not writable | `cannot write <path>: <reason>; nothing was changed` |
+| `--home` is neither absolute nor `~/` | `invalid --home '<value>': must be an absolute path or start with ~/; nothing was changed` |
+| `--home` and `THEWAY_HOME` differ | `--home <path> and THEWAY_HOME <path> differ; unset THEWAY_HOME or drop --home; nothing was changed` |
+| A `--standards` key is unknown | `unknown standard '<key>' in --standards; valid: core_principles, sre, web_development, quality, or none` |
+| `none` comes with other keys | `--standards none cannot be combined with other standards` |
+| `--standards` on a home that has a `config.yaml` | `--standards applies only to a first install; <home>/config.yaml exists, so set standards.<key>.enabled there instead; nothing was changed` |
+| The data home is unsafe | `refusing data home <path>: <reason>; set THEWAY_HOME or --home to a dedicated folder` |
+| The install folder holds another program named `theway` | `<path> exists and is not a theway binary; nothing was changed. Remove it, or set THEWAY_INSTALL_DIR to another folder` |
+| A question is cancelled | `install cancelled; nothing was changed` |
+| `settings.json` cannot be read | `cannot read <path>: <reason>; nothing was changed` |
+| `settings.json` is not a JSON object, or its `permissions` or `permissions.allow` has the wrong type | `<path> is not valid settings JSON; nothing was changed` |
+| A target folder is not writable | `cannot write <path>: <reason>; nothing was changed` |
 
-A failure during the writes (full disk, a file where a folder is needed) stops without rollback and names what was written:
+| Unsafe home | `<reason>` |
+|---|---|
+| Your home folder or one of its parents | `it is your home folder or one of its parents` |
+| A custom path with `*`, `?`, `[`, `]`, `{`, `}` or a line break | `it contains a glob character or a line break` |
+| A Windows path without a drive letter | `it is not on a drive letter` |
+
+A failure during the writes stops install without a rollback.
 
 ```text
-theway: install stopped: <reason>; already written: the plugin in <path>, the theway binary at <path>
+theway: install stopped: <reason>; already written: the theway binary at <path>, the plugin in <path>
 ```
 
-The line ends with `; nothing was written` when nothing was, and `; the previous plugin is in <path>` when the old plugin folder was moved aside.
+The line ends with `; nothing was written` when nothing was written. It ends with `; the previous plugin is in <path>` when the old plugin folder was moved aside. When the data home cannot be written, the data home's error line comes first and `<reason>` is `the data home could not be written`.
+
+Warnings:
+
+```text
+theway: warning: <path> comes before <path> on PATH, so the commands run it; theway copies on PATH: <path>, <path>
+theway: warning: <path> is another copy of theway, not updated by <Homebrew|npm>; delete it
+```
 
 ## uninstall
 
@@ -96,14 +117,25 @@ The line ends with `; nothing was written` when nothing was, and `; the previous
 theway uninstall
 ```
 
-Removes `~/.claude/skills/theway`, the theway binary when install wrote it, the pointer file and the permission rules of `THEWAY_HOME`, the pointer's home and `~/.theway`. Keeps the data home. Under Homebrew and npm, its last line names the package manager's uninstall command. See [Uninstall](./installation.mdx#uninstall).
+Removes the plugin, theway's binaries in the install folder, the pointer file and the permission rules. The rules removed are those for `THEWAY_HOME`, for the home the pointer names and for `~/.theway`. The data home and a Homebrew or npm binary stay.
 
-- Checks `settings.json` and the folders first; exits 1 with the `cannot read`, `cannot write` or `not valid settings JSON` lines of install.
-- A failure while removing stops without restoring: `theway: uninstall stopped: <reason>; already removed: …`, or `; nothing was removed`.
+Uninstall checks `settings.json` and the folders before it removes anything. It exits 1 with the `cannot read`, `is not valid settings JSON` and `cannot write` messages of [install](#install).
+
+A failure while removing stops uninstall without a restore.
+
+```text
+theway: uninstall stopped: <reason>; already removed: <item>, <item>
+```
+
+The line ends with `; nothing was removed` when nothing was removed.
 
 ## list
 
-Active and archived changes of the project.
+```text
+theway list [--project <key>]
+```
+
+Lists the active and archived changes of the project.
 
 ```text
 theway changes — -home-you-code-my-api
@@ -111,64 +143,64 @@ theway changes — -home-you-code-my-api
 Active changes
 
   add-rate-limiting    3 files   1/3 tasks done
+  add-user-auth-01     1 files   invalid: version: must be theway.change/v1beta1
 
 Archived changes (1)
 
   2026-11-02-add-redis-cache
 
-Summary: 1 active change(s), 1 archived.
+Summary: 2 active change(s), 1 archived.
 ```
 
-- Active line: the change ID, its file count and the tasks done in its [`change.yaml`](#change).
-- An invalid `change.yaml` shows its first error in place of the count: `invalid: not found`, `invalid: version: must be theway.change/v1beta1`.
+A folder in `changes/` whose name is not a change ID is skipped with a warning.
+
+```text
+theway: warning: changes/<name> is not a valid change id; skipped
+```
 
 ## archive
 
-Moves `changes/<change-id>` to `changes/archive/YYYY-MM-DD-<change-id>` (local date). Prints `Archived: <path>`.
+```text
+theway archive <change-id> [--force] [--project <key>]
+```
 
-`--force`: archives despite an invalid `change.yaml` or open tasks, with `theway: warning: archiving with an invalid change.yaml (--force)` or `theway: warning: archiving with open tasks (--force):` and the tasks.
+Moves `changes/<change-id>` to `changes/archive/YYYY-MM-DD-<change-id>`, with the local date.
 
-Exits 1 when the key or ID is invalid, the folder is missing (`<path> not found`), the target exists (`<path> already exists — not archiving.`), or, without `--force`:
+| Option | Effect |
+|---|---|
+| `--force` | Archives a change with open tasks or an invalid `change.yaml`, and prints a warning |
+
+Exit 1, nothing moved:
 
 ```text
+theway: <path> not found
+theway: <path> already exists — not archiving.
 theway: add-rate-limiting has open tasks — not archiving.
 2. Answer 429 with a `Retry-After` header when the bucket is empty
 Tick them with theway task done, or re-run with --force.
+theway: add-rate-limiting has an invalid change.yaml — not archiving.
+changes/add-rate-limiting/change.yaml: tasks[1].done: must be true or false
+Fix it, or re-run with --force.
+theway: cannot move: <reason>
 ```
 
-An invalid `change.yaml` gives `theway: <change-id> has an invalid change.yaml — not archiving.`, its error lines, then `Fix it, or re-run with --force.`
+With `--force`:
+
+```text
+theway: warning: archiving with open tasks (--force):
+2. Answer 429 with a `Retry-After` header when the bucket is empty
+theway: warning: archiving with an invalid change.yaml (--force)
+```
 
 ## change
 
-Validates `changes/<change-id>/change.yaml` and prints it as JSON.
-
-```yaml
-version: theway.change/v1beta1
-description: Limit requests per API key with a token bucket
-tasks:
-  - text: Add a token bucket per API key, kept in memory
-    done: true
-  - text: Answer 429 with a `Retry-After` header when the bucket is empty
-  - text: Read the limit and the burst from the settings
+```text
+theway change <change-id> [--project <key>]
 ```
 
-| Where | Rule | Message |
-|---|---|---|
-| file | exists, a YAML map | `not found` · `invalid YAML: <reason>` · `must be a map` |
-| any node | no anchor (`&name`) or alias (`*name`) | `anchors and aliases are not allowed` |
-| `version` | required, `theway.change/v1beta1` | `must be theway.change/v1beta1` |
-| `description` | required, non-empty, one line | `must be a non-empty string on one line` |
-| `tasks` | required, at least one item | `must be a list with at least one task` |
-| `tasks[i]` | a map | `must be a map` |
-| `tasks[i].text` | required, non-empty string | `must be a non-empty string` |
-| `tasks[i].done` | optional, `true`/`false`, default `false` | `must be true or false` |
-| other key | root or task | `unknown key` |
+Checks `changes/<change-id>/change.yaml` and prints the change as JSON. The file format is on [Changes](./concepts/changes.mdx).
 
-- Missing required key: `<key>: is required`. All errors are reported, in key order, then missing keys.
-- Anchors and aliases are checked first; if any, only they are reported.
-- Task numbers count from 1; `tasks[i]` in messages counts from 0.
-
-Valid: exit 0, stdout:
+Exit 0:
 
 ```json
 {
@@ -183,20 +215,40 @@ Valid: exit 0, stdout:
 }
 ```
 
-Invalid: exit 1, nothing on stdout, one line per error:
+Exit 1, nothing on stdout, one line per error:
 
 ```text
-theway: changes/<change-id>/change.yaml: tasks[1].done: must be true or false
+theway: changes/<change-id>/change.yaml: <where>: <message>
 ```
+
+| Where | Rule | Message |
+|---|---|---|
+| File | Exists, holds a YAML map | `not found` · `invalid YAML: <reason>` · `must be a map` |
+| Any node | No anchor `&name` and no alias `*name` | `anchors and aliases are not allowed` |
+| `version` | Required, `theway.change/v1beta1` | `must be theway.change/v1beta1` |
+| `description` | Required, non-empty, one line | `must be a non-empty string on one line` |
+| `tasks` | Required, at least one item | `must be a list with at least one task` |
+| `tasks[i]` | A map | `must be a map` |
+| `tasks[i].text` | Required, non-empty string | `must be a non-empty string` |
+| `tasks[i].done` | Optional, `true` or `false`, default `false` | `must be true or false` |
+| Any other key | At the root or in a task | `unknown key` |
+| A missing required key | | `is required` |
+
+- `tasks[i]` counts from 0. Task numbers on the command line count from 1.
 
 ## task done
 
-Sets `done: true` on tasks `<n>` and prints `<done>/<total> tasks done`.
+```text
+theway task done <change-id> <n>... [--project <key>]
+```
 
-- Keeps values, comments, line endings and file mode. Other lines may be re-laid out (two-space indent, `>-` text on one line, final newline).
-- A task already done stays done. To undo, edit `change.yaml`. `theway task` alone prints its help.
+Sets `done: true` on each task numbered `<n>`, from 1. Only the `done` keys change. No command clears `done`.
 
-Exits 1 on an invalid file (the [`change`](#change) lines) or a bad argument, one line each:
+```text
+2/3 tasks done
+```
+
+Exit 1, nothing written, on an invalid `change.yaml` with the [`change`](#change) lines, or on a bad argument.
 
 ```text
 theway: changes/<change-id>/change.yaml: task 01: not a task number
@@ -207,41 +259,55 @@ theway: changes/<change-id>/change.yaml: cannot write: <reason>
 
 ## path
 
+```text
+theway path [<change-id>] [--verbose] [--project <key>]
+```
+
 | Form | Prints |
 |---|---|
-| `theway path` | the data home; a given `--project` is validated, no key derived |
-| `theway path <change-id>` | `<home>/projects/<key>/changes/<change-id>`, existing or not |
+| `theway path` | The data home. A given `--project` is checked, and no key is derived |
+| `theway path <change-id>` | `<home>/projects/<key>/changes/<change-id>`, whether it exists or not |
+| `--verbose` | Adds `theway: home <path> (from env\|pointer\|default)` on stderr |
 
-- `--verbose`: adds `theway: home <path> (from env|pointer|default)` on stderr.
-- `THEWAY_HOME` set and different from the pointer: uses `THEWAY_HOME` and warns with both values. Reinstall to update the pointer.
-- Change ID: lowercase letters and digits in words joined by single hyphens, at most 200 characters. Otherwise exit 1:
+`theway path` warns when `THEWAY_HOME` and the pointer file name different homes. `theway install` run with that `THEWAY_HOME` rewrites the pointer.
+
+```text
+theway: warning: THEWAY_HOME is <path> (from env) but <pointer file> holds <path> (from pointer); using <path>
+```
+
+A change ID is lowercase letters and digits in words joined by single hyphens, at most 200 characters. Otherwise path exits 1.
 
 ```text
 theway: invalid change id '..': must be lowercase letters and digits in words separated by single hyphens
+theway: invalid change id '<id>': must be at most 200 characters
 ```
 
 ## project
+
+```text
+theway project [--project <key>]
+```
+
+Prints the project key and the project folder.
 
 ```text
 key: -home-you-code-my-api
 dir: /home/you/.theway/projects/-home-you-code-my-api
 ```
 
-Key: the project root's absolute physical path, every character outside `[A-Za-z0-9]` replaced by `-`. Root:
+The key is the project root's physical path with every character outside `[A-Za-z0-9]` replaced by `-`. The root of each kind of checkout is under [Project key](./concepts/changes.mdx#project-key).
 
-| Where | Root |
+| Option | Effect |
 |---|---|
-| repository, subfolder, linked worktree | the main repository's root (all worktrees share one key) |
-| bare repository, separate git dir, submodule | the worktree root (`git rev-parse --show-toplevel`), else the current directory |
-| outside git, or no `git` | the current directory |
+| `--project <key>` | Replaces the derived key. No git command runs, and the `root` file is neither read nor written |
 
-See [Project key](./concepts/changes.mdx#project-key).
+A command that derives a key whose folder exists without a `root` file writes the root path to `<home>/projects/<key>/root`. A failed write prints a warning.
 
-`--project <key>`: replaces the derived key, no git command runs, the `root` file is never read or written. Accepted by `list`, `archive`, `change`, `task done`, `path`, `project`, `config`, `standards`, `context`, `workflow`, `next-id`. The key is checked before other arguments.
+```text
+theway: warning: cannot record <path>: <reason>
+```
 
-A derived key claims its folder when it exists and has no `root` file: the root path is written to `<home>/projects/<key>/root` (on failure: `theway: warning: cannot record <path>: <reason>`).
-
-Exits 1 when:
+Exit 1:
 
 ```text
 theway: invalid project 'a/b': must be letters, digits and "-", at most 200 characters
@@ -251,63 +317,45 @@ theway: project key <key> is used by <recorded root>; pass --project <key> to us
 
 ## config
 
-Prints the effective [configuration](./configuration.mdx) as YAML: defaults, then `<home>/config.yaml`, then `<home>/projects/<key>/config.yaml`, merged key by key (see [Layering](./configuration.mdx#layering)). Every key, no comments.
-
 ```text
-standards:
-  core_principles:
-    enabled: false
-  ...
+theway config [--project <key>]
 ```
 
-`standards` lists every switchable [standard](./concepts/standards.mdx#switching-a-standard): `core_principles`, `sre`, `web_development`, `quality`, then the user standards' keys, sorted. A key is the file stem with `-` as `_`.
+Prints the project's effective [configuration](./configuration.mdx) as YAML.
 
-Invalid entries are ignored with a warning (global file first), exit 0. `<file>` is `config.yaml` or `projects/<key>/config.yaml`:
+Invalid entries are ignored with the warnings under [Layering](./configuration.mdx#layering), and the exit code stays 0.
 
-```text
-theway: warning: <file>: unknown key <key>; ignored
-theway: warning: <file>: standards.<key>.enabled must be true or false; ignored
-theway: warning: <file>: standards.<key> must be a map; ignored
-theway: warning: <file>: not a map; ignored
-theway: warning: <file>: standards.<key> has no standard file; ignored
-theway: warning: <file>: standards.<key> cannot be switched; ignored
-```
-
-- `workflow` is an unknown key: set its values in the workflow file or the prompt header.
-- `cannot be switched`: `interaction`, `develop`, `authority` (unless a project file has that name, or `authority.md` is a user standard) and the [convention standards](./concepts/standards.mdx#convention-standards) `commits`, `git_host`.
-
-Exits 1, nothing on stdout:
+Exit 1, nothing on stdout:
 
 ```text
 theway: config.yaml not found in <home>; run theway install, then /reload-plugins
-theway: <file>: cannot be read
+theway: <file>: cannot be read: <reason>
 theway: <file>: invalid YAML: duplicated key in mapping at line 3, column 3
 ```
 
+`<file>` is `config.yaml` or `projects/<key>/config.yaml`.
+
 ## standards
 
-Prints the absolute path of each enabled [standard](./concepts/standards.mdx) for the phase, one per line: `<home>/standards/` first, then `<home>/projects/<key>/standards/`, each sorted.
+```text
+theway standards <engineering|develop|document> [--project <key>]
+```
+
+Prints the absolute path of each enabled [standard](./concepts/standards.mdx) for the phase, one per line.
 
 ```text
 /home/you/.theway/standards/tdd.md
 /home/you/.theway/projects/-home-you-code-my-api/standards/review.md
 ```
 
-- Only regular `.md` files directly in each folder.
-- Never listed: `interaction.md`, `develop.md`, `authority.md` when `.shipped.json` lists it, `commits.md` and `git-host.md`, other shipped files, `*.default.md`.
-- Phases: the `applies_to` frontmatter (`engineering`, `develop`, `document`); all three without one.
-- Enabled: effective `standards.<key>.enabled`, as [`config`](#config) computes it, without its warnings. No `config.yaml`: defaults (opt-in off, user standards on).
-- A project file named like a global one replaces it for the project file's phases.
-- Nothing to print: exit 0.
-
-Skipped with a warning, exit 0:
+Nothing to print gives exit 0. A file that cannot be used is skipped with a warning, and the exit code stays 0.
 
 ```text
 theway: warning: <path>: applies_to must list engineering, develop and/or document; skipped
-theway: warning: <path>: cannot be read; skipped
+theway: warning: <path>: cannot be read: <reason>; skipped
 ```
 
-Exits 1 on an invalid key, an unreadable or invalid config (the [`config`](#config) messages), or:
+Exit 1 on an invalid project key, on the `cannot be read` and `invalid YAML` messages of [`config`](#config), or on an invalid phase.
 
 ```text
 theway: invalid phase '<value>': must be engineering, develop or document
@@ -315,16 +363,20 @@ theway: invalid phase '<value>': must be engineering, develop or document
 
 ## context
 
-What a command loads in its first step, as one YAML document:
+```text
+theway context <engineering|develop|document> [<change-id>] [--project <key>]
+```
+
+Prints what a slash command loads for the phase, as one YAML document.
 
 | Key | Value |
 |---|---|
-| `home` | data home, as [`path`](#path) |
-| `project` | key, as [`project`](#project) |
+| `home` | The data home, as [`path`](#path) prints it |
+| `project` | The key, as [`project`](#project) prints it |
 | `project_dir` | `<home>/projects/<key>` |
-| `change_dir` | only with `<change-id>`: `<project_dir>/changes/<change-id>` |
-| `standards` | paths, as [`standards`](#standards) for the phase; `[]` when none |
-| `config` | effective config, as [`config`](#config) |
+| `change_dir` | With `<change-id>` only. `<project_dir>/changes/<change-id>` |
+| `standards` | The paths [`standards`](#standards) prints for the phase, `[]` when none |
+| `config` | The effective config, as [`config`](#config) prints it |
 
 ```text
 home: /home/you/.theway
@@ -338,23 +390,27 @@ config:
     ...
 ```
 
-Writes the `config` and `standards` warnings to stderr. Exits 1, nothing on stdout, with the messages of `project`, `standards`, `path` and `config`.
+The warnings of `config` and `standards` go to stderr. Exit 1, nothing on stdout, with the messages of [`project`](#project), [`standards`](#standards), [`path`](#path) and [`config`](#config).
 
 ## workflow
 
-Reads a [workflow](./concepts/workflows.mdx) and the prompts its steps use, checks them, prints the resolved document as JSON.
+```text
+theway workflow [<name>] [--input <name>=<value>]... [--compact] [--project <key>]
+```
 
-| Option | Meaning |
+Checks a [workflow](./concepts/workflows.mdx) and the prompts of its steps, and prints the resolved workflow as JSON.
+
+| Option | Effect |
 |---|---|
-| `<name>` | `<home>/projects/<key>/workflows/<name>.yaml`, else `<home>/workflows/<name>.yaml`. Matches `^[a-z0-9]+(-[a-z0-9]+)*$`. |
-| no `<name>` | the one workflow with `default: true` (shipped: `develop`), a project file hiding the global one of its name |
-| `--input <name>=<value>` | repeatable; sets a workflow input |
-| `--compact` | prints the document without prompt text, descriptions and `with` as written |
+| `<name>` | Reads `<home>/projects/<key>/workflows/<name>.yaml`, else `<home>/workflows/<name>.yaml`. Matches `^[a-z0-9]+(-[a-z0-9]+)*$` |
+| No `<name>` | Reads the one workflow with `default: true`. The shipped one is `develop`. A project file hides the global file of its name |
+| `--input <name>=<value>` | Sets a workflow input. Repeatable |
+| `--compact` | Leaves out the prompt text, the descriptions and `with` as written |
 
-- Prompts `prompts/<name>.md`: project folder first, then the home. `*.default.yaml` files are never workflows.
-- Resolved (`"resolved": true`): every required input given, or none declared. Then `${{ inputs.… }}` and `${{ matrix.… }}` are substituted; unset inputs take their `default`, else `""`.
-- Without `--input`, a workflow with a required input keeps its references and says `"resolved": false`; input values are `null`.
-- Refused: an undeclared input, a value without `=`, a name given twice, an invalid change ID for a `type: change` input, and, once any `--input` is given, a missing or empty required input.
+- A step's `prompts/<name>.md` is read from the project folder first, then from the home. `*.default.yaml` and `*.default.md` files are never read.
+- `"resolved"` is `true` when every required input is given, or when none is declared. `${{ inputs.… }}` and `${{ matrix.… }}` are then substituted. An unset input takes its `default`, else `""`.
+- Without `--input`, a workflow with a required input keeps its references, `"resolved"` is `false` and the input values are `null`.
+- Once any `--input` is given, a missing or empty required input is an error.
 
 `theway workflow agents --input change=add-rate-limiting --compact`, shortened:
 
@@ -390,11 +446,7 @@ Reads a [workflow](./concepts/workflows.mdx) and the prompts its steps use, chec
 }
 ```
 
-- Step: `runs_on` its own, else the workflow's; `model` its own, else its prompt's (`null` in the session).
-- Runs: one per step, or one per matrix value. Label `<n>.<prompt>`, or `<n>.<prompt>[<value>]`; `<n>` counts from 1.
-- Full document (no `--compact`) adds: top level `version`, `description`, `default`; per step `description` and `with` as written; per run and `on_fail`, `prompt` (the body with values substituted); per `on_fail`, `description`.
-
-Errors: one line each, `theway: <file>: <place>: <message>`, in file order, nothing on stdout, exit 1. Rules: [Validation](./concepts/workflows.mdx#validation).
+Errors print one line each, in file order, nothing on stdout, exit 1. The rules are under [Validation](./concepts/workflows.mdx#validation).
 
 ```text
 theway: invalid workflow name '<name>'
@@ -403,72 +455,114 @@ theway: workflows/agents.yaml and workflows/develop.yaml both set default: true
 theway: workflows/w.yaml: not found in <home>/projects/<key>/workflows or <home>/workflows
 theway: workflows/w.yaml: steps[0].uses: prompts/nope.md not found in <home>/projects/<key>/prompts or <home>/prompts
 theway: prompts/open-pr.md: body: ${{ inputs.nope }} names no input of this prompt
+theway: --input x: must be <name>=<value>
+theway: --input change: given twice
+theway: --input nope: workflows/agents.yaml declares no such input
 theway: --input change: required input is not given
 theway: workflows/w.yaml: theway.workflow/v1 is no longer read: rewrite it as theway.workflow/v1beta1
 ```
 
-See [Moving from v1](./concepts/workflows.mdx#moving-from-v1).
+To fix the last error, rewrite the file as [Moving from v1](./concepts/workflows.mdx#moving-from-v1) says. Without `<name>`, a `.yaml` file whose name is invalid is skipped with a warning.
+
+```text
+theway: warning: workflows/<file>.yaml: not a valid workflow name; ignored
+```
 
 ## dashboard
 
-Serves a local web UI of the data home: every project's changes, the home's workflows and prompts, viewed and edited in place. Runs until stopped.
+```text
+theway dashboard [--port <n>]
+```
+
+Serves the [dashboard](./dashboard.mdx) on `127.0.0.1` until SIGINT or SIGTERM, then exits 0.
 
 ```text
 theway dashboard: http://127.0.0.1:4870/
 ```
 
-| Option | Meaning |
+| Option | Value |
 |---|---|
-| `--port <n>` | 0 to 65535, default 4870; `0` picks a free port (the line shows it) |
+| `--port <n>` | 0 to 65535, default 4870. `0` takes a free port, which the line above shows |
 
-- Listens on `127.0.0.1` only; nothing loads from another host. Reloading the page shows changes made on disk.
-- `Host` must be `127.0.0.1:<port>` or `localhost:<port>` (bare names on port 80), else `403 {"error":"forbidden host"}`. Unknown path: `404 {"error":"not found"}`.
-- Each response with status 400 or more: `theway: <METHOD> <path> <status> <ms>ms` on stderr.
-- Start project: the current directory's project, shown under Recent. None, with a warning, when its key is too long or claimed by another root: `theway: warning: project key <key> is used by <recorded root>; the dashboard has no start project for <root>`.
-- Port taken: `theway: port <n> is in use; pass --port <n>`, exit 1. Other start errors: `theway: <message>`, exit 1. SIGINT or SIGTERM: exit 0.
+- The page loads no resource from another host.
+- A request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` gets `403 {"error":"forbidden host"}`. On port 80 the bare names pass.
+- Each response with status 400 or more logs `theway: <METHOD> <path> <status> <ms>ms` on stderr.
+- The start project is the current directory's project.
 
-Pages, editing and keyboard: [Dashboard](./dashboard.mdx).
+Warnings:
+
+```text
+theway: warning: project key for <root> is longer than 200 characters; the dashboard has no start project
+theway: warning: project key <key> is used by <recorded root>; the dashboard has no start project for <root>
+theway: warning: theway dashboard: changes on disk are not watched: <reason>
+```
+
+Exit 1:
+
+```text
+theway: port <n> is in use; pass --port <n>
+theway: <message>
+```
 
 ### Files
 
 | Path | Content |
 |---|---|
-| `<home>/dashboard.json` | pins, groups, recents, dismissed suggestions |
-| `<home>/history/global/<kind>/<name>/`, `<home>/history/projects/<key>/<kind>/<name>/` | text replaced by each save or restore; 20 newest kept |
-| `<home>/workflows/`, `<home>/prompts/`, the same in `projects/<key>/` | workflows and prompts saved |
-| `projects/<key>/changes/<id>/` | an active change's `change.yaml` and Markdown files |
-| `projects/<key>/root` | the current project's root, recorded at start when missing |
+| `<home>/dashboard.json` | Pins, groups, recents, dismissed suggestions |
+| `<home>/history/global/<kind>/<name>/`, `<home>/history/projects/<key>/<kind>/<name>/` | The text each save or restore replaced. The 20 newest are kept |
+| `<home>/workflows/`, `<home>/prompts/`, and the same in `projects/<key>/` | Saved workflows and prompts |
+| `projects/<key>/changes/<id>/` | An active change's `change.yaml` and Markdown files |
+| `projects/<key>/root` | The current project's root, written at start when missing |
 
 ## authority
 
-Prints the authority text, without trailing blank lines. An empty or whitespace-only file counts as missing.
+```text
+theway authority
+```
+
+Prints the authority text. [`/theway:workflow`](./commands/workflow.mdx) puts this text in every agent prompt.
 
 | `.shipped.json` lists `standards/authority.md` | Prints |
 |---|---|
-| yes | `<home>/standards/authority.md`, else `authority.default.md` |
-| no (it is a user standard) | `<home>/standards/authority.default.md` |
+| Yes | `<home>/standards/authority.md`, else `<home>/standards/authority.default.md` |
+| No, it is a user standard | `<home>/standards/authority.default.md` |
 
-Nothing to print: exit 1 with `theway: no <path>; run theway install, then /reload-plugins`.
+An empty or whitespace-only file counts as missing. With nothing to print, the command exits 1.
 
-Quoted verbatim in every agent prompt the commands spawn.
+```text
+theway: no <path>; run theway install, then /reload-plugins
+```
 
 ## validate-id
 
-Checks a [change ID](./concepts/changes.mdx#change-ids). Exit 0 when valid, else exit 1 and `theway: invalid change id '<id>': <reason>`.
+```text
+theway validate-id <id> [--series]
+```
 
-- Lowercase kebab-case, starting with `add-`, `update-`, `refactor-`, `remove-` or `fix-`.
-- Without `--series`: must not end in a one- or two-digit number.
-- `--series`: must end in a two-digit ordinal from `01` (`add-user-auth-01`). No letter suffix, `-00` or double ordinal.
+Checks a [change ID](./concepts/changes.mdx#change-ids). Exit 0 when valid. Otherwise exit 1 with `theway: invalid change id '<id>': <reason>`.
 
-| Input | Reason |
+- An ID is lowercase kebab-case and starts with `add-`, `update-`, `refactor-`, `remove-` or `fix-`.
+- Without `--series`, it must not end in a one- or two-digit number.
+- With `--series`, it must end in a two-digit ordinal from `01`, as in `add-user-auth-01`.
+
+| Input | `<reason>` |
 |---|---|
 | `Add-x` | `uppercase letters are not allowed; use lowercase kebab-case` |
 | `add_x` | `underscores are not allowed; use kebab-case (-)` |
 | `new-x` | `must start with a verb prefix: add-, update-, refactor-, remove- or fix-` |
+| `add--x` | `must be kebab-case: lowercase [a-z0-9] segments joined by single hyphens` |
 | `add-x-01` | `ends in an ordinal (-01) but is not a series member; drop it or pass --series` |
+| `add-x-1` | `ends in a number (-1); ordinals are only for series members (--series), as -NN` |
 | `add-x-a --series` | `letter suffix (-a) is not allowed; series members end in a two-digit ordinal (-NN, e.g. -01)` |
+| `add-x-1 --series` | `series member must end in a zero-padded two-digit ordinal (-NN, e.g. -01)` |
+| `add-x-00 --series` | `series ordinal must start at 01, not 00` |
+| `add-x-01-02 --series` | `double ordinal (-01-02); a series member carries exactly one -NN` |
 
 ## next-id
+
+```text
+theway next-id <series-id> [--count <n>] [--project <key>]
+```
 
 Prints the next `<n>` free member IDs of a [series](./concepts/changes.mdx#series), one per line.
 
@@ -477,14 +571,19 @@ add-user-auth-04
 add-user-auth-05
 ```
 
-| Option | Meaning |
+| Option | Value |
 |---|---|
-| `<series-id>` | a trailing `-NN` is dropped first (`add-user-auth-07` = `add-user-auth`); the rest must pass [`validate-id`](#validate-id) and not end in a number |
-| `--count <n>` | positive integer, default 1 |
+| `<series-id>` | A trailing `-NN` is dropped first, so `add-user-auth-07` reads as `add-user-auth`. The rest must pass [`validate-id`](#validate-id) and must not end in a number |
+| `--count <n>` | A positive integer, default 1 |
 
-- Continues after the highest `NN` among `changes/<series-id>-NN` and `changes/archive/YYYY-MM-DD-<series-id>-NN`; starts at `01`.
-- Invalid ID, as `add-thing-01-01`: `theway: invalid change id 'add-thing-01': ends in a number (-01); a series id cannot end in a number`.
-- Past `-99`: `theway: series <series-id> would go past -99`, exit 1.
+Numbering continues after the highest `NN` among `changes/<series-id>-NN` and `changes/archive/YYYY-MM-DD-<series-id>-NN`. A series with no member starts at `01`.
+
+Exit 1:
+
+```text
+theway: invalid change id 'add-thing-01': ends in a number (-01); a series id cannot end in a number
+theway: series add-user-auth would go past -99
+```
 
 ## See also
 

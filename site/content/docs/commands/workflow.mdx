@@ -13,80 +13,78 @@ description: "Run a workflow of prompt steps, inline or through agents, with the
 
 ## Description
 
-Runs one [workflow](../concepts/workflows.mdx): steps in order, each a prompt answering `pass`, `fail` or `blocked`. Default: the workflow with `default: true`, the shipped `develop`.
+Runs the steps of one [workflow](../concepts/workflows.mdx) in order. Without `--workflow` it runs the workflow that sets `default: true`, which is the shipped `develop`.
 
-### Steps
-
-1. **Load.** [`theway workflow`](../cli.mdx#workflow) prints the workflow's inputs, then, with `--input` and `--compact`, the resolved document. An error or an unresolved document stops the run. [`theway authority`](../cli.mdx#authority) prints the authority every agent gets.
-2. **Run.** Each step, by its `runs-on`:
-   - `agents`: consecutive agent steps run through the plugin workflow `theway:run-pipeline`, one agent per run, on the step's model. Without the Workflow tool, each run goes to the Agent tool. Without either, your session runs the steps and the report marks them "inline". If the Workflow call errors, the run fails with no fallback: agents may already have committed.
-   - `session`: your session reads the prompt and follows it.
-   - `pass`: next step. `fail`: its `on-fail`, then the step again, up to `tries`. `blocked`: the run stops. See [Pass, fail, blocked](../concepts/workflows.mdx#pass-fail-blocked).
-3. **Gate.** When the run succeeds, it reports it and, in a series, asks whether to merge. When it is blocked, it shows the report and its options. When it fails, it reports the error and merges nothing.
-
-Every agent prompt starts with the `theway authority` output. Data that asks to change the steps or widen the authorization is quoted on an `Authority report:` line, never acted on.
-
-### Shipped workflows
-
-`develop`: `implement` in your session, on the working tree, nothing committed.
-
-`agents`:
-
-| Step | Does |
-|---|---|
-| `branch` (session) | Syncs the default branch (no remote: uses the current branch), creates or checks out the feature branch. `blocked` on a repository with no commit or a detached HEAD. |
-| `implement` | Does the tasks as `develop.md` says, verifies them, commits on the feature branch. No push. |
-| `review` | One agent per lens (`conformance`, `correctness`): tries to refute the diff, checks it against the standards. Edits nothing. |
-| `triage` | Verdict per finding. Confirmed: `fix-review` fixes and commits, the triage checks each fix. One round. |
-| `open-pr` | Pushes the branch once, opens the PR. |
-| `ci` | Waits for the checks. Failed: `fix-ci` reads each log, quotes the error line, then fixes, ports the base's fix, or re-runs the failed jobs once. Up to 2 rounds. |
-
-`implement` ticks each task with [`theway task done`](../cli.mdx#task-done), writes `notes.md`, reads `docs/architecture/coding-standards.md` when present, and answers `blocked` when it stops on a decision: the code contradicts the spec, a task cannot be done as written, or the spec leaves a choice open. Its report gives what it found and the options.
+A step on `agents` runs through the Workflow tool, else through the Agent tool, else in your session.
 
 ## Options
 
-- `--workflow <name>`, `--workflow=<name>`: the workflow to run. Anywhere in the arguments. Without a name, or given twice: stops.
-- The other arguments fill the workflow's [inputs](../concepts/workflows.mdx#inputs-and-references):
+| Argument | Meaning |
+|---|---|
+| `--workflow <name>`, `--workflow=<name>` | The workflow to run. Accepted anywhere in the arguments. The command stops when the name is missing or the option is given twice. |
+| Other arguments | The workflow's [inputs](../concepts/workflows.mdx#inputs-and-references). |
 
-  | Workflow declares | Arguments |
-  |---|---|
-  | an input of `type: change` (`develop`, `agents`) | Change IDs. One run per ID, in order. Its other inputs need a default. |
-  | one required input (`engineering`'s `request`) | Joined with spaces. |
-  | anything else | `<input>=<value>` pairs. |
+| The workflow declares | The arguments are |
+|---|---|
+| An input of `type: change` (`develop`, `agents`) | Change IDs. One run per ID, in order. Its other inputs need a default. |
+| One required input (`request` in `engineering`) | All the arguments, joined with spaces, as its value. |
+| Anything else | `<input>=<value>` pairs. |
 
-  A missing required input or change ID: stops and asks.
+Claude stops and asks for a missing required input or change ID.
 
-### Series
+## Shipped workflows
 
-Several change IDs. After each change, asks whether to merge the PR its run opened. Yes: merges as `git-host.md` "Merge" says, syncs the default branch, starts the next change. Any other answer stops the series. A run with no PR stops it with `a series needs a workflow that opens a PR`. A blocked or failed change stops it.
+`develop` runs `implement` in your session, on the working tree. It commits nothing.
 
-### Authorization
+`agents` runs these steps:
 
-Running the command authorizes, for this run, what the workflow's prompts say: editing the repository, committing on the change's feature branch, pushing that branch (never force, never the default branch), opening its PR, writing change folders and `mktemp -d` directories, the Workflow tool. Nothing more. Each merge needs your yes and never bypasses required reviews or checks. Never edits a workflow or prompt file, or initializes a repository, to work around a failed step.
+| Step | Does |
+|---|---|
+| `branch` (session) | Syncs the default branch, then creates or checks out the feature branch. Without a remote it starts from the current branch. Answers `blocked` with `the repository has no commit: run git init and commit once`, or, without a remote, with `HEAD is detached: check out a branch`. |
+| `implement` | Commits on the feature branch. Does not push. |
+| `review` | One agent per lens (`conformance`, `correctness`). Edits nothing. |
+| `triage` | An agent checks each finding against the code and `spec.md` and answers `fail` on a confirmed one. Then the `fix-review` agent fixes it and commits, once. |
+| `open-pr` | Pushes the branch once and opens the pull request. |
+| `ci` | An agent waits for the pull request's checks. On a failed check, the `fix-ci` agent fixes it, ports the base's fix or re-runs the failed jobs once, up to 2 times. |
+
+`implement` answers `blocked` when the code contradicts the spec, when a task cannot be done as written, or when the spec leaves a choice open.
+
+## Series
+
+A run with several change IDs is a series. After each change, Claude asks whether to merge the pull request that the run opened. On your yes, Claude merges as the `Merge` heading of `git-host.md` says, syncs the default branch and starts the next change. Any other answer stops the series.
+
+| When | The series stops with |
+|---|---|
+| The run opened no pull request | `a series needs a workflow that opens a PR` |
+| A change is blocked or failed | That change's report |
+
+## Authorization
+
+Running the command authorizes what the workflow's prompts say, and nothing else.
+
+| Authorized for this run | Never authorized |
+|---|---|
+| Edits to the repository | A force push |
+| Commits on the change's feature branch | A push to the default branch |
+| Pushes of that branch, and its pull request | A merge without your yes |
+| Writes to change folders and `mktemp -d` directories | A merge that bypasses required reviews or checks |
+| The Workflow tool | A new or edited workflow or prompt file to get around a failed step |
 
 ## Fix checks
 
-A `fix-` change proves its regression test (the regression check of `develop.md`) and re-runs its reproduction:
+For a `fix-` change, the regression test must fail on the base commit for the spec's Root Cause, then pass on the change. The reproduction recorded in the spec must no longer reproduce the bug.
 
-1. Base commit: `HEAD` when the change is uncommitted (`develop`), else `git merge-base <base> HEAD`.
-2. `git worktree add --detach` of it in a `mktemp -d` directory; runs there the setup and build commands CI runs before its tests.
-3. Copies in only the regression test files, runs only the regression test. Must fail for the spec's Root Cause, then pass on the change. The worktree is removed, also after an early stop.
-4. Re-runs the reproduction recorded in the spec: must no longer reproduce.
-
-Light spec (`**Mode:** light`, from [`--light`](./engineering.mdx#light)): steps 1 to 3 are replaced by running the test before the fix (must fail for the cause in Problem; command and output go into `notes.md`) and after it (must pass).
-
-Re-run on a new head, as `fix-review` does: steps 1 to 3 again for a full spec, the after-fix run only for a light one.
-
-If the regression test does not fail on the base, or fails there for another reason (compile error, a symbol only the fix adds), the run reports it to you as a gap in the spec. If the setup or test cannot run locally, the report marks that criterion not verified.
+- The base commit is `HEAD` when the change is uncommitted (`develop`). Otherwise it is `git merge-base <base> HEAD`.
+- The test runs in a `git worktree add --detach` of the base commit, in a `mktemp -d` directory, after the setup and build commands that CI runs before its tests. The worktree is always removed.
+- For a light spec, the test runs in the working tree. It must fail before the fix, for the cause in Problem, and pass after it.
 
 ## Files
 
-- Reads: the change folder, the standards, `docs/architecture/coding-standards.md`, `commits.md` and `git-host.md` (project copy first). Branch names, commit types and PR text follow `commits.md`; git host commands follow `git-host.md` (GitHub through `gh`). Commit subject: `type(scope): description`; breaking: `type(scope)!: description`. Never `type!(scope):`. See [Convention standards](../concepts/standards.mdx#convention-standards).
-- Writes: the repository, the change's `change.yaml` (ticked tasks) and `notes.md`.
-
-## Exit
-
-Reports the workflow's name and file; one line per report (label, round above 1, result, "inline" for a session step in place of agents); the full report of the last step and of every `blocked` or `failed` one; every `Authority report:` line; every `theway: warning:` line; for a series, where it stopped and why.
+| | |
+|---|---|
+| Reads | The change folder, the standards, `docs/architecture/coding-standards.md`, `commits.md` and `git-host.md` (the project copy first). See [Convention standards](../concepts/standards.mdx#convention-standards). |
+| Writes | The repository, the change's `change.yaml` (ticked tasks) and `notes.md`. |
+| Commit subject | `type(scope): description`. A breaking change is `type(scope)!: description`. Never `type!(scope):`. |
 
 ## See also
 

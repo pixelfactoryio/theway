@@ -3,7 +3,7 @@ title: Run through a workflow
 description: "The `add-rate-limiting` change run through the `agents` workflow: local review, PR, CI."
 ---
 
-`my-api`: the change of the [full change](./full-change.mdx), same spec and tasks, through agents instead of the default `develop`.
+`add-rate-limiting`, with the spec and tasks of the [full change](./full-change.mdx), runs through the `agents` workflow.
 
 ## Request
 
@@ -15,24 +15,15 @@ description: "The `add-rate-limiting` change run through the `agents` workflow: 
 
 ## Steps
 
-| Step | Runs | Result |
-|---|---|---|
-| `1.branch` | Session | Syncs `main`, creates branch `add-rate-limiting` |
-| `2.implement` | Agent | Commits (`feat`, from `add-`), ticks the nine tasks, `npm test`: 10 pass |
-| `3.review` | One agent per lens: `conformance`, `correctness` | Three findings. Review always answers `pass`; triage judges them. |
-| `4.triage` | Agent | Two `confirmed`, one `false_positive`: `fail` |
-| `4.fix-review` | Agent | Adds both tests in a `test` commit, writes `notes.md`, `npm test`: 12 pass |
-| `4.triage` (round 2) | Agent | Both findings resolved: `pass` |
-| `5.open-pr` | Agent | Pushes once, opens PR #12 `feat: add per-ip rate limiting` |
-| `6.ci` | Agent | Checks green on the first round; `fix-ci` does not run |
+`1.branch` runs in your session. The other steps run through agents. A review agent always answers `pass`. The triage agent judges the findings.
 
-One change, so no merge question: the PR waits for your validation.
+A single change gets no merge question. The PR stays open.
 
 ## Report
 
 ```text
 Workflow: agents (/home/you/.theway/workflows/agents.yaml)
-- 1.branch: pass (inline)
+- 1.branch: pass
 - 2.implement: pass
 - 3.review[prompts/conformance.md]: pass
 - 3.review[prompts/correctness.md]: pass

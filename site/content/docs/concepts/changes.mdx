@@ -3,11 +3,11 @@ title: Changes
 description: Change IDs, series, the project key, the change folder and the archive.
 ---
 
-A change is one unit of work: a folder holding its spec and its tasks.
+From a one-line request, Claude makes the decisions of a change while it codes, and you discover them in the diff. In a change, Claude writes those decisions down first, as a spec and an ordered list of tasks, and you read them before any code exists. Claude then implements the tasks, and in the `agents` workflow review agents check the diff against the spec.
 
 ## Change IDs
 
-Lowercase kebab-case, starting with a verb: `add-`, `update-`, `refactor-`, `remove-` or `fix-`.
+A change ID is lowercase kebab-case and starts with `add-`, `update-`, `refactor-`, `remove-` or `fix-`.
 
 ```text
 add-user-authentication
@@ -15,13 +15,15 @@ update-payment-api
 fix-login-crash
 ```
 
-- A standalone ID must not end in a one- or two-digit number: `-NN` is for series members.
-- [`theway validate-id`](../cli.mdx#validate-id) checks the format. `/theway:engineering` runs it before writing a standalone change.
-- `fix-`: a bug fix. [`/theway:engineering`](../commands/engineering.mdx) reproduces the bug first; the spec records the symptom, reproduction, root cause and regression test. A small fix with nothing to decide can use `--light`: the spec holds the reproduction, and a regression test fails before the fix and passes after it.
+| Rule | |
+|---|---|
+| `fix-` | A bug fix. [`/theway:engineering`](../commands/engineering.mdx) reproduces the bug first. |
+| Ending in `-N` or `-NN` | Refused for a standalone ID. That ending names a series member. |
+| Check | [`theway validate-id`](../cli.mdx#validate-id) |
 
 ## Series
 
-Dependent changes sharing a `<series-id>`. Each member is `<series-id>-NN`: two digits, from `01`, in dependency order.
+A series is a set of dependent changes with one `<series-id>`. A member is `<series-id>-NN`, with two digits from `01`, in dependency order.
 
 ```text
 add-user-auth-01
@@ -29,35 +31,40 @@ add-user-auth-02
 add-user-auth-03
 ```
 
-- [`theway next-id`](../cli.mdx#next-id) prints the next free member IDs, counting active and archived members. Folders are never renamed or renumbered. Up to `-99`.
-- A series ID must not end in a number.
-- `validate-id --series` rejects topic suffixes (`add-user-auth-login`), letter suffixes (`-a`), unpadded numbers (`-1`), `-00` and double ordinals.
-- `/theway:engineering` writes every member in one run.
-- `/theway:workflow` runs the members in order and asks before merging each member's PR. A run that opens no PR stops the series after that change.
+| Rule | |
+|---|---|
+| Series ID | Must not end in a number. |
+| Members | At most 99. Folders are never renamed or renumbered. |
+| Next free IDs | [`theway next-id`](../cli.mdx#next-id), which counts active and archived members. |
+| Refused by `validate-id --series` | A topic suffix (`add-user-auth-login`), a letter suffix (`-a`), an unpadded number (`-1`), `-00`, a double ordinal. |
+| Run | [`/theway:workflow`](../commands/workflow.mdx#series) runs the members in order. |
 
 ## Project key
 
-A project's files live in `<home>/projects/<key>/`. The key is the project root's absolute path with every character outside `[A-Za-z0-9]` replaced by `-`: `/home/you/code/my-api` gives `-home-you-code-my-api`.
+The project key names a project. It is the absolute path of the project root with every character outside `[A-Za-z0-9]` replaced by `-`. `/home/you/code/my-api` gives `-home-you-code-my-api`.
 
-| Where | Root |
+| Where the command runs | Project root |
 |---|---|
-| Git repository, a subfolder, a linked worktree | The main repository's root: one key for all |
-| Bare repository, separate git dir | Its worktree root |
-| Linked worktree of a `--separate-git-dir` repository, submodule | Its own root: its own key |
+| A git repository, one of its subfolders, a linked worktree | The main repository's root. They share one key. |
+| A bare repository, a separate git dir | Its worktree root |
+| A linked worktree of a `--separate-git-dir` repository, a submodule | Its own root, with its own key |
 | Outside git | The current directory |
 
-- Symlinks in the root are resolved first.
-- Moving or re-cloning a repository changes its path: a new, empty project. Two clones are two projects.
-- `--project <key>` replaces the derived key on every subcommand that uses a project. Letters, digits and `-`, at most 200 characters. A derived key over 200 characters is an error asking for `--project`.
-- Different paths can give the same key (`/x/a-b`, `/x/a/b`). The first command whose key folder exists records its root in `<home>/projects/<key>/root`. A command from another root then exits 1:
+| Rule | |
+|---|---|
+| Symlinks | Resolved before the key is derived. |
+| Moved or re-cloned repository | A new path, a new key and an empty project. Two clones are two projects. |
+| `--project <key>` | Replaces the derived key on every subcommand that uses a project. Letters, digits and `-`, at most 200 characters. It neither reads nor writes `root`. |
+| Derived key over 200 characters | An error that asks for `--project`. |
+| Print the key | [`theway project`](../cli.mdx#project) |
+
+`/x/a-b` and `/x/a/b` give the same key, `-x-a-b`. The first command whose key folder exists records its root in `<home>/projects/<key>/root`. A command from another root then exits 1:
 
 ```text
 theway: project key <key> is used by <recorded root>; pass --project <key> to use another key for <root>
 ```
 
-Pass `--project` with another key. `--project` neither reads nor writes `root`. Edit or delete `root` to release the claim, for example after moving a repository.
-
-[`theway project`](../cli.mdx#project) prints the key and the folder.
+Pass `--project` with another key, or edit or delete `root` after moving a repository.
 
 ## Folder layout
 
@@ -88,16 +95,13 @@ tasks:
 |---|---|
 | `version` | `theway.change/v1beta1` |
 | `description` | Non-empty, one line |
-| `tasks` | Non-empty list. Each: `text` (required, non-empty), `done` (boolean, default `false`) |
+| `tasks` | Non-empty list. Each task has `text` (required, non-empty) and `done` (boolean, default `false`). |
 
-- A task's number is its position, from 1.
-- Unknown keys, YAML anchors and aliases are errors.
-- Validated on every read. [`theway change`](../cli.mdx#change) checks a hand-edited file; [`theway task done`](../cli.mdx#task-done) marks a task done. `theway list` and `theway archive` report an invalid file.
-- `spec.md`, `design.md`, `notes.md`: Markdown, not validated.
+A task's number is its position, from 1. An unknown key, a YAML anchor or an alias is an error. [`theway change`](../cli.mdx#change) checks a file edited by hand. [`theway task done`](../cli.mdx#task-done) ticks a task.
 
 ## Archive format
 
-`YYYY-MM-DD-<change-id>`, the local date of the archive. The whole folder is kept.
+An archived change keeps its whole folder, renamed `YYYY-MM-DD-<change-id>` with the local date of the archive.
 
 ```text
 ~/.theway/projects/<key>/changes/archive/
