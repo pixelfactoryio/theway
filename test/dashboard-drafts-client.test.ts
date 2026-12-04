@@ -375,6 +375,22 @@ test("a 404 unknown file flags the draft deleted; another 404 is a save failure"
   expect([change.set.get("a.md")!.deleted, change.set.get("a.md")!.saveFailure]).toEqual([false, "unknown change"])
 })
 
+test("a 409 file exists over something that is not a readable file is a save failure, not a delete", async () => {
+  const { set, puts } = setOf(async () => ({ status: 409, body: null, error: "file exists", diskVersion: null }))
+  set.sync([{ name: "a.md", text: "a", version: "1" }])
+  set.markDeleted("a.md")
+  expect(await set.save("a.md")).toBe(false)
+  expect(puts).toEqual([{ name: "a.md", text: "a", base: null }])
+  const d = set.get("a.md")!
+  expect([d.saveFailure, d.conflict, d.diskVersion]).toEqual(["file exists", false, null])
+
+  const clean = setOf(async () => ({ status: 409, body: null, error: "file exists", diskVersion: null }))
+  clean.set.sync([{ name: "b.md", text: "b", version: "1" }])
+  type(clean.set, "b.md", "!")
+  expect(await clean.set.save("b.md")).toBe(false)
+  expect([clean.set.get("b.md")!.deleted, clean.set.get("b.md")!.saveFailure]).toEqual([false, "file exists"])
+})
+
 test("a deleted draft listed again is no longer deleted, and follows the file while clean", () => {
   const { set } = setOf()
   set.sync([{ name: "a.md", text: "a", version: "1" }])

@@ -75,6 +75,9 @@ export const FOLLOW_EVENT = "follow.disk"
 /** The error of a write or read of a file that is gone. */
 export const FILE_GONE = "unknown file"
 
+/** The error of a write refused because the file is not the version it was based on. */
+const FILE_CHANGED = "changed on disk"
+
 /**
  * The transaction that takes a draft's state to `text`, the file's new text on disk, as the changes between the two
  * (`diff` of `@codemirror/merge`), one undo event of its own; `null` when it cannot be one: the line separator of
@@ -424,16 +427,18 @@ export class DraftSet {
 
   /**
    * Takes a refused write of the file `name`: a 409 with the file's version is a conflict, keeping that version; a 409
-   * whose file is absent, or a 404 `unknown file`, flags the draft deleted; any other answer is a save failure.
+   * `changed on disk` whose file is absent, or a 404 `unknown file`, flags the draft deleted; any other answer, such as
+   * a 409 `file exists` over something that cannot be read as a file, is a save failure.
    */
   refused(name: string, res: Sent<unknown>): void {
     const d = this.drafts.get(name)
     if (d === undefined) return
-    if ((res.status === 409 && res.diskVersion === null) || (res.status === 404 && res.error === FILE_GONE)) {
+    const absent = res.status === 409 && res.error === FILE_CHANGED && res.diskVersion === null
+    if (absent || (res.status === 404 && res.error === FILE_GONE)) {
       d.deleted = true
       d.conflict = false
       d.diskVersion = null
-    } else if (res.status === 409) {
+    } else if (res.status === 409 && res.diskVersion !== null) {
       d.conflict = true
       d.diskVersion = res.diskVersion ?? null
     } else d.saveFailure = failureOf(res)
