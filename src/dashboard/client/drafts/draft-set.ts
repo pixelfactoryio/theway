@@ -1,8 +1,10 @@
-import type { EditorState, Text } from "@codemirror/state"
+import { isolateHistory } from "@codemirror/commands"
+import { diff } from "@codemirror/merge"
+import { type EditorState, Text, type TransactionSpec } from "@codemirror/state"
 
 import { failureOf, type Sent } from "@/data/api"
 import { DraftStore } from "@/drafts/draft-store"
-import type { CheckResult, FileError, HeaderFields, WorkflowView } from "@/lib/files"
+import { type CheckResult, type FileError, type HeaderFields, lineSeparatorOf, type WorkflowView } from "@/lib/files"
 
 /**
  * A check's answer: the lines of the text, for a prompt its header fields, for a workflow its view; or why the check
@@ -27,6 +29,10 @@ export type Draft = {
   loadedResult: CheckResult
   /** A save was refused as a change on disk. */
   conflict: boolean
+  /** The file's version on disk from the last refused save, the base Keep mine saves against. */
+  diskVersion: string | null
+  /** The file is gone from disk: Save writes it again, with no base. */
+  deleted: boolean
   /** Why the last save or reload failed, other than a conflict. */
   saveFailure: string | null
   /** The document as last saved: "Saved" shows while the draft still holds it. */
@@ -45,8 +51,8 @@ export type Draft = {
 export type DraftSetOptions = {
   /** A new state of `text` for the file `name`, with an empty undo history. */
   stateOf: (name: string, text: string) => EditorState
-  /** Writes the file `name` against its version `base`. */
-  put: (name: string, text: string, base: string) => Promise<Sent<{ version: string }>>
+  /** Writes the file `name` against its version `base` (`null`: the file is absent, and is created). */
+  put: (name: string, text: string, base: string | null) => Promise<Sent<{ version: string }>>
   /** Checks a text of the file `name`; without it, the set checks nothing. */
   check?: (name: string, text: string) => Promise<Outcome>
   /** How long after the last edit a draft is checked, in milliseconds. */
@@ -63,10 +69,39 @@ const linesOf = (text: string, errors: FileError[] = [], view: WorkflowView | nu
 /** How many answers each draft keeps by text, so Undo and Redo show a text's answer without a new check. */
 const KEPT = 100
 
+/** The user event of a clean draft following its file's new text on disk: not an input, so no edit joins it. */
+export const FOLLOW_EVENT = "follow.disk"
+
+/** The error of a write or read of a file that is gone. */
+export const FILE_GONE = "unknown file"
+
+/**
+ * The transaction that takes a draft's state to `text`, the file's new text on disk, as the changes between the two
+ * (`diff` of `@codemirror/merge`), one undo event of its own; `null` when it cannot be one: the line separator of
+ * `text` is not the state's (fixed when the state is made), or the changes would not give `text` back.
+ */
+export function followSpec(state: EditorState, text: string): TransactionSpec | null {
+  if (lineSeparatorOf(text) !== state.lineBreak) return null
+  // A line break is one position whatever the separator: both sides are diffed with "\n" breaks, the draft's read in
+  // those positions, not as its text (`sliceDoc()`).
+  const next = text.replaceAll("\r\n", "\n")
+  const spec: TransactionSpec = {
+    changes: diff(state.doc.sliceString(0, state.doc.length, "\n"), next).map((c) => ({
+      from: c.fromA,
+      to: c.toA,
+      insert: Text.of(next.slice(c.fromB, c.toB).split("\n")),
+    })),
+    userEvent: FOLLOW_EVENT,
+    annotations: isolateHistory.of("full"),
+  }
+  return state.update(spec).state.sliceDoc() === text ? spec : null
+}
+
 /**
  * The drafts of a page, one per file, each a CodeMirror state kept while the page is open. A draft is replaced only by
- * its own Save, Discard or Reload, or by a refetch while it equals its file. With `check`, a draft is checked
- * `checkDelay` ms after its last edit, and only an answer for the text it still holds is applied.
+ * its own Discard or Reload; a refetch while it equals its file moves it to the new text as one edit Undo takes back.
+ * With `check`, a draft is checked `checkDelay` ms after its last edit, and only an answer for the text it still holds
+ * is applied.
  */
 export class DraftSet {
   private readonly drafts = new Map<string, Draft>()
@@ -101,7 +136,8 @@ export class DraftSet {
 
   /**
    * Takes the route's files: a new draft for a file not held, and a refetched text, version and lines for a draft that
-   * equals its file. A draft that differs from its file ignores the refetch.
+   * equals its file, its text followed as one undoable edit (`follow`). A draft that differs from its file ignores the
+   * refetch. A draft flagged deleted whose file is listed again is no longer deleted.
    */
   sync(files: readonly SyncedFile[]): void {
     let changed = false
@@ -117,6 +153,8 @@ export class DraftSet {
           loaded: { text: f.text, version: f.version },
           loadedResult: lines,
           conflict: false,
+          diskVersion: null,
+          deleted: false,
           saveFailure: null,
           savedDoc: null,
           saving: false,
@@ -126,18 +164,46 @@ export class DraftSet {
           details: null,
         })
         changed = true
-      } else if (!this.isDirty(f.name) && (d.loaded.text !== f.text || d.loaded.version !== f.version)) {
-        const lines = linesOf(f.text, f.errors, f.view)
-        d.loaded = { text: f.text, version: f.version }
-        d.loadedResult = lines
-        d.result = lines
-        d.checkFailure = null
-        d.details = null
-        if (d.store.state.sliceDoc() !== f.text) d.store.replace(this.options.stateOf(f.name, f.text))
-        changed = true
+      } else {
+        if (d.deleted) {
+          d.deleted = false
+          changed = true
+        }
+        if (!this.isDirty(f.name) && (d.loaded.text !== f.text || d.loaded.version !== f.version)) {
+          const lines = linesOf(f.text, f.errors, f.view)
+          d.loaded = { text: f.text, version: f.version }
+          d.loadedResult = lines
+          d.result = lines
+          d.checkFailure = null
+          d.details = null
+          this.follow(d, f.text)
+          changed = true
+        }
       }
     }
     if (changed) this.emit()
+  }
+
+  /**
+   * Moves a clean draft to its file's new `text`: one transaction of the changes, isolated in the undo history, through
+   * the mounted view when there is one; a new state instead when the line separator changed.
+   */
+  private follow(d: Draft, text: string): void {
+    const state = d.store.state
+    if (state.sliceDoc() === text) return
+    const spec = followSpec(state, text)
+    if (spec === null) d.store.replace(this.options.stateOf(d.name, text))
+    else d.store.dispatch(spec)
+  }
+
+  /** Flags the draft `name` as gone from disk: its file was deleted or renamed. */
+  markDeleted(name: string): void {
+    const d = this.drafts.get(name)
+    if (d === undefined || d.deleted) return
+    d.deleted = true
+    d.conflict = false
+    d.diskVersion = null
+    this.emit()
   }
 
   get(name: string): Draft | undefined {
@@ -147,6 +213,28 @@ export class DraftSet {
   /** The names of the drafts, in the order they were added. */
   names(): string[] {
     return [...this.drafts.keys()]
+  }
+
+  /**
+   * The route's file names `listed`, with every draft flagged deleted that it no longer lists put back at its place:
+   * after the nearest draft added before it that the result holds, else first.
+   */
+  order(listed: readonly string[]): string[] {
+    const out = [...listed]
+    const all = this.names()
+    all.forEach((name, i) => {
+      if (out.includes(name) || this.drafts.get(name)?.deleted !== true) return
+      let at = 0
+      for (let j = i - 1; j >= 0; j--) {
+        const k = out.indexOf(all[j] as string)
+        if (k >= 0) {
+          at = k + 1
+          break
+        }
+      }
+      out.splice(at, 0, name)
+    })
+    return out
   }
 
   /** The draft's text: `state.sliceDoc()`, the text with the file's line endings. */
@@ -161,6 +249,11 @@ export class DraftSet {
 
   anyDirty(): boolean {
     return this.names().some((n) => this.isDirty(n))
+  }
+
+  /** Whether Save has something to write: the draft differs from its file, or its file is gone from disk. */
+  needsSave(name: string): boolean {
+    return this.isDirty(name) || this.drafts.get(name)?.deleted === true
   }
 
   /** "Saved": the draft holds the document of its last save. */
@@ -285,32 +378,66 @@ export class DraftSet {
   }
 
   /**
-   * Writes the draft against its loaded version, one save at a time; true once written. The loaded lines become the
-   * check's for the saved text when it is known, else none.
+   * Writes the draft against its loaded version, or with no base when its file is gone from disk, one save at a time;
+   * true once written.
    */
-  async save(name: string): Promise<boolean> {
+  save(name: string): Promise<boolean> {
     const d = this.drafts.get(name)
-    if (d === undefined || d.saving) return false
+    if (d === undefined) return Promise.resolve(false)
+    return this.write(d, d.deleted ? null : d.loaded.version)
+  }
+
+  /** Keep mine: writes the draft over the file's version on disk that the refused save reported. */
+  saveOver(name: string): Promise<boolean> {
+    const d = this.drafts.get(name)
+    if (d === undefined || d.diskVersion === null) return Promise.resolve(false)
+    return this.write(d, d.diskVersion)
+  }
+
+  /**
+   * Writes the draft against `base`, one save at a time; true once written. The loaded lines become the check's for the
+   * saved text when it is known, else none. A refusal is taken as `refused` says.
+   */
+  private async write(d: Draft, base: string | null): Promise<boolean> {
+    if (d.saving) return false
     const state = d.store.state
     const text = state.sliceDoc()
     d.saving = true
     d.saveFailure = null
     this.emit()
-    const res = await this.options.put(name, text, d.loaded.version)
+    const res = await this.options.put(d.name, text, base)
     d.saving = false
     if (res.status === 200 && res.body !== null) {
       d.loaded = { text, version: res.body.version }
       d.loadedResult = this.checked(d, text) ? d.result : linesOf(text)
       d.conflict = false
+      d.diskVersion = null
+      d.deleted = false
       d.savedDoc = state.doc
       if (d.store.state.sliceDoc() === text) d.details = null
       this.emit()
       return true
     }
-    if (res.status === 409) d.conflict = true
-    else d.saveFailure = failureOf(res)
-    this.emit()
+    this.refused(d.name, res)
     return false
+  }
+
+  /**
+   * Takes a refused write of the file `name`: a 409 with the file's version is a conflict, keeping that version; a 409
+   * whose file is absent, or a 404 `unknown file`, flags the draft deleted; any other answer is a save failure.
+   */
+  refused(name: string, res: Sent<unknown>): void {
+    const d = this.drafts.get(name)
+    if (d === undefined) return
+    if ((res.status === 409 && res.diskVersion === null) || (res.status === 404 && res.error === FILE_GONE)) {
+      d.deleted = true
+      d.conflict = false
+      d.diskVersion = null
+    } else if (res.status === 409) {
+      d.conflict = true
+      d.diskVersion = res.diskVersion ?? null
+    } else d.saveFailure = failureOf(res)
+    this.emit()
   }
 
   /** Puts a new state of `text` in the draft: an empty undo history, and the loaded lines shown again. */
@@ -324,10 +451,21 @@ export class DraftSet {
     d.store.replace(this.options.stateOf(d.name, text))
   }
 
-  /** Drops the draft: the loaded text again, with an empty undo history. */
+  /**
+   * Drops the draft: the loaded text again, with an empty undo history. A draft whose file is gone from disk is removed
+   * whole: nothing is left to show.
+   */
   discard(name: string): void {
     const d = this.drafts.get(name)
     if (d === undefined) return
+    if (d.deleted) {
+      this.clearTimer(name)
+      this.drafts.delete(name)
+      this.seen.delete(name)
+      this.answers.delete(name)
+      this.emit()
+      return
+    }
     this.reset(d, d.loaded.text)
     this.emit()
   }
@@ -339,6 +477,8 @@ export class DraftSet {
     d.loaded = { text: fresh.text, version: fresh.version }
     d.loadedResult = linesOf(fresh.text, fresh.errors, fresh.view)
     d.conflict = false
+    d.diskVersion = null
+    d.deleted = false
     d.saveFailure = null
     this.reset(d, fresh.text)
     this.emit()

@@ -14,21 +14,26 @@ import type { Confirm } from "@/drafts/use-drafts"
 import { saveWithErrors } from "@/lib/edit"
 
 /**
- * The page's confirmations: Discard, Reload, Save with errors, and leaving the page. Each says what it asks in its
- * title, what follows in one line under it, and names its actions; the safe one first, the one asked for last.
+ * The page's confirmations: Discard, Reload, Keep mine, Save with errors, and leaving the page. Each says what it asks
+ * in its title, what follows in one line under it, and names its actions; the safe one first, the one asked for last.
+ * With `canSave` false (the change is no longer here), leaving offers only Discard and leave, and Stay.
  */
 export function ChangeDialogs({
   confirm,
   setConfirm,
   onDiscard,
   onReload,
+  onKeepMine,
   onLeaveSave,
+  canSave = true,
 }: {
   confirm: Confirm | null
   setConfirm: (c: Confirm | null) => void
   onDiscard: (file: string) => void
   onReload: (file: string) => void
+  onKeepMine: (file: string) => void
   onLeaveSave: (proceed: () => void) => void
+  canSave?: boolean
 }) {
   const close = () => {
     if (confirm?.kind === "errors") confirm.answer(false)
@@ -68,6 +73,24 @@ export function ChangeDialogs({
               </AlertDialogAction>
             </AlertDialogFooter>
           </>
+        ) : confirm?.kind === "keep" ? (
+          <>
+            <AlertDialogHeader>
+              <AlertDialogTitle className={DIALOG_TITLE}>Overwrite the file on disk?</AlertDialogTitle>
+              <AlertDialogDescription>Your edits replace the changes made on disk.</AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Cancel</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  setConfirm(null)
+                  onKeepMine(confirm.name)
+                }}
+              >
+                Overwrite
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </>
         ) : confirm?.kind === "errors" ? (
           <>
             <AlertDialogHeader>
@@ -83,6 +106,26 @@ export function ChangeDialogs({
                 }}
               >
                 Save anyway
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </>
+        ) : confirm?.kind === "leave" && !canSave ? (
+          <>
+            <AlertDialogHeader>
+              <AlertDialogTitle className={DIALOG_TITLE}>Leave with unsaved changes?</AlertDialogTitle>
+              <AlertDialogDescription>
+                This change is no longer here, so your edits cannot be saved.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Stay</AlertDialogCancel>
+              <AlertDialogAction
+                onClick={() => {
+                  setConfirm(null)
+                  confirm.proceed()
+                }}
+              >
+                Discard and leave
               </AlertDialogAction>
             </AlertDialogFooter>
           </>

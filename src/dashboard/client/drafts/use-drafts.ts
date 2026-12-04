@@ -2,7 +2,7 @@ import type { EditorState } from "@codemirror/state"
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useSyncExternalStore } from "react"
 
 import type { Sent } from "@/data/api"
-import { DraftSet, type Loaded, type Outcome, type SyncedFile } from "@/drafts/draft-set"
+import { DraftSet, FILE_GONE, type Loaded, type Outcome, type SyncedFile } from "@/drafts/draft-set"
 import type { FileError, WorkflowView } from "@/lib/files"
 import { setLeaveGuard, useBeforeUnload } from "@/shell/guard"
 
@@ -10,6 +10,7 @@ import { setLeaveGuard, useBeforeUnload } from "@/shell/guard"
 export type Confirm =
   | { kind: "discard"; name: string }
   | { kind: "reload"; name: string }
+  | { kind: "keep"; name: string }
   | { kind: "errors"; n: number; answer: (yes: boolean) => void }
   | { kind: "leave"; proceed: () => void }
 
@@ -17,7 +18,7 @@ export type DraftsOptions = {
   /** The route's files, taken by `DraftSet.sync`. */
   files: readonly SyncedFile[]
   stateOf: (name: string, text: string) => EditorState
-  put: (name: string, text: string, base: string) => Promise<Sent<{ version: string }>>
+  put: (name: string, text: string, base: string | null) => Promise<Sent<{ version: string }>>
   check?: (name: string, text: string) => Promise<Outcome>
   /** Loads the file `name` again: its text, version and lines, or why it could not. */
   refetch: (name: string) => Promise<(Loaded & { errors?: FileError[]; view?: WorkflowView }) | string>
@@ -33,13 +34,17 @@ export type DraftsOptions = {
   onDiscarded?: (name: string) => void
   /** Called after every Reload that answers true. */
   onReloaded?: (name: string) => void
-  /** The files in the order Leave saves them. */
+  /** The files in the order Leave saves them; a draft flagged deleted is kept at its place (`DraftSet.order`). */
   order: readonly string[]
 }
 
+/** The Compare dialog's file: its name and its text on disk. */
+export type Compare = { name: string; text: string }
+
 /**
- * A page's drafts, one `DraftSet` made once per page, with the page's confirmations (Discard, Reload, Save with errors
- * and leaving), the leave guard and the browser's prompt while a draft or `extraDirty` holds unsaved changes.
+ * A page's drafts, one `DraftSet` made once per page, with the page's confirmations (Discard, Reload, Keep mine, Save
+ * with errors and leaving), the Compare dialog, the leave guard and the browser's prompt while a draft or `extraDirty`
+ * holds unsaved changes.
  */
 export function useDrafts(options: DraftsOptions) {
   // The latest options, for the set's callbacks and the handlers.
@@ -50,6 +55,7 @@ export function useDrafts(options: DraftsOptions) {
   // Made once per page, from the first render's `stateOf`, `put` and `check`.
   const [set] = useState(() => new DraftSet({ stateOf: options.stateOf, put: options.put, check: options.check }))
   const [confirm, setConfirm] = useState<Confirm | null>(null)
+  const [compare, setCompare] = useState<Compare | null>(null)
 
   const { files } = options
   if (set.names().length === 0 && files.length > 0) set.sync(files)
@@ -86,12 +92,16 @@ export function useDrafts(options: DraftsOptions) {
     [set],
   )
 
-  /** Loads the file `name` again and drops its draft, without asking; a failure shows as the save failure. */
+  /**
+   * Loads the file `name` again and drops its draft, without asking; a file gone from disk flags the draft deleted, any
+   * other failure shows as the save failure.
+   */
   const doReload = useCallback(
     async (name: string): Promise<boolean> => {
       const fresh = await latest.current.refetch(name)
       if (typeof fresh === "string") {
-        set.fail(name, fresh)
+        if (fresh === FILE_GONE) set.markDeleted(name)
+        else set.fail(name, fresh)
         return false
       }
       set.reload(name, fresh)
@@ -113,10 +123,37 @@ export function useDrafts(options: DraftsOptions) {
     [set, doReload],
   )
 
-  /** Writes every dirty draft in `order`, stopping at the first failure; its name, or null once all are written. */
+  /** Asks before writing the draft `name` over the file's version on disk (Keep mine). */
+  const keepMine = useCallback((name: string): void => setConfirm({ kind: "keep", name }), [])
+
+  /** Writes the draft `name` over the file's version on disk, without asking; true once written. */
+  const doKeepMine = useCallback(
+    async (name: string): Promise<boolean> => {
+      const ok = await set.saveOver(name)
+      if (ok) latest.current.onSaved?.(name)
+      return ok
+    },
+    [set],
+  )
+
+  /**
+   * Opens the Compare dialog of the file `name` once its text on disk is loaded; a file gone from disk flags the draft
+   * deleted instead, any other failure shows as the save failure.
+   */
+  const openCompare = useCallback(
+    async (name: string): Promise<void> => {
+      const fresh = await latest.current.refetch(name)
+      if (typeof fresh !== "string") setCompare({ name, text: fresh.text })
+      else if (fresh === FILE_GONE) set.markDeleted(name)
+      else set.fail(name, fresh)
+    },
+    [set],
+  )
+
+  /** Writes every draft Save has something for in `order`, stopping at the first failure; its name, or null once all are written. */
   const saveAll = useCallback(async (): Promise<string | null> => {
-    for (const name of latest.current.order) {
-      if (set.isDirty(name) && !(await save(name, false))) return name
+    for (const name of set.order(latest.current.order)) {
+      if (set.needsSave(name) && !(await save(name, false))) return name
     }
     return null
   }, [set, save])
@@ -147,7 +184,22 @@ export function useDrafts(options: DraftsOptions) {
   }, [set, version, extraDirty])
   useBeforeUnload(pending)
 
-  return { set, confirm, setConfirm, save, discard, doDiscard, reload, doReload, saveAll }
+  return {
+    set,
+    confirm,
+    setConfirm,
+    compare,
+    setCompare,
+    save,
+    discard,
+    doDiscard,
+    reload,
+    doReload,
+    keepMine,
+    doKeepMine,
+    openCompare,
+    saveAll,
+  }
 }
 
 export type Drafts = ReturnType<typeof useDrafts>

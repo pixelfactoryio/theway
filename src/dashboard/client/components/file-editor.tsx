@@ -35,6 +35,7 @@ export const previewable = (language: CodeLanguage): boolean => language !== "ya
  */
 export function SaveControls({
   dirty,
+  savable = dirty,
   discardable = dirty,
   saving = false,
   onSave,
@@ -42,6 +43,8 @@ export function SaveControls({
 }: {
   /** Whether anything Save writes differs from its saved text. */
   dirty: boolean
+  /** Whether Save has anything to write (a file gone from disk too); by default, `dirty`. */
+  savable?: boolean
   /** Whether the shown file differs from its saved text; by default, `dirty`. */
   discardable?: boolean
   saving?: boolean
@@ -54,7 +57,7 @@ export function SaveControls({
       <Button variant="ghost" size="xs" onClick={onDiscard} disabled={!discardable}>
         Discard
       </Button>
-      <Button size="xs" onClick={onSave} disabled={!dirty || saving}>
+      <Button size="xs" onClick={onSave} disabled={!savable || saving}>
         Save
         <span className="opacity-70">{shortcutText([MOD, "S"])}</span>
       </Button>

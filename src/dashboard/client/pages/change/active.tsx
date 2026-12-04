@@ -1,7 +1,7 @@
 import { EditorState } from "@codemirror/state"
 import { useQueryClient } from "@tanstack/react-query"
 import { FileCodeIcon } from "lucide-react"
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from "react"
 import { useLocation } from "wouter"
 
 import { CHANGE_FILE } from "../../../../core/change-names"
@@ -10,7 +10,13 @@ import { ChangeDescription, ChangeHeading, UNREADABLE } from "@/components/chang
 import { ChangePanel, ChangeStatus } from "@/components/change-panel"
 import { type CodeLanguage, type CodeViewHandle, editableExtensions } from "@/components/code-view"
 import { DocFrame } from "@/components/doc-frame"
-import { ConflictNotice, SaveFailureNotice } from "@/components/draft-notices"
+import {
+  ChangeGoneNotice,
+  CompareDialog,
+  ConflictNotice,
+  DeletedNotice,
+  SaveFailureNotice,
+} from "@/components/draft-notices"
 import { ErrorStrip, LinesAlert } from "@/components/file-page"
 import { FileEditor, type FileView, SaveControls } from "@/components/file-editor"
 import { formattingKeymap } from "@/components/markdown-editor"
@@ -76,25 +82,42 @@ function PanelTasks({ change, openYaml }: { change: ChangeDetail; openYaml: (() 
 
 /**
  * The page of an active change: each of its files edited whole in the file editor, on a draft per file written only
- * by Save; the panel at the right shows the change as saved, read-only.
+ * by Save; the panel at the right shows the change as saved, read-only. A file the change no longer lists keeps its
+ * draft, flagged deleted, with its tab. With `gone` (the change was archived or deleted), its last data stays on
+ * screen under one strip, with a link to its archived copy when there is one, and nothing can be saved.
  */
-export function ActiveChange({ projectKey, data, tab }: { projectKey: string; data: ChangeDetail; tab?: string }) {
+export function ActiveChange({
+  projectKey,
+  data,
+  tab,
+  gone = null,
+}: {
+  projectKey: string
+  data: ChangeDetail
+  tab?: string
+  gone?: { archivedHref: string | null } | null
+}) {
   const queryClient = useQueryClient()
   const writes = useWrites()
   const project = useLabel()(projectKey)
   const [, navigate] = useLocation()
   const files = useMemo(() => loadedFiles(data), [data])
-  /** Every file in tab order: the Markdown files, then `change.yaml`. */
-  const order = useMemo(() => files.map((f) => f.name), [files])
+  /** Every file the change lists, in tab order: the Markdown files, then `change.yaml`. */
+  const listed = useMemo(() => files.map((f) => f.name), [files])
   const {
     set: drafts,
     confirm,
     setConfirm,
+    compare,
+    setCompare,
     save,
     discard,
     doDiscard,
     reload,
     doReload,
+    keepMine,
+    doKeepMine,
+    openCompare,
     saveAll,
   } = useDrafts({
     files,
@@ -130,8 +153,15 @@ export function ActiveChange({ projectKey, data, tab }: { projectKey: string; da
       return outcome.ok ? outcome.errors.length : 0
     },
     leaves: (target) => leavesChange({ key: projectKey, id: data.id }, target),
-    order,
+    order: listed,
   })
+
+  // A file the change's refetch no longer lists is gone from disk: its draft stays, flagged deleted.
+  useEffect(() => {
+    for (const file of drafts.names()) if (!listed.includes(file)) drafts.markDeleted(file)
+  }, [drafts, listed])
+  /** Every file Save writes, in tab order: the listed ones, and each draft flagged deleted at its place. */
+  const order = drafts.order(listed)
 
   // The `change.yaml` draft's errors, marked on its lines: the last check's, made 400ms after the last keystroke.
   const errors = useSyncExternalStore(drafts.subscribe, () => {
@@ -141,7 +171,7 @@ export function ActiveChange({ projectKey, data, tab }: { projectKey: string; da
   const code = useRef<CodeViewHandle>(null)
   const [view, setView] = useState<FileView>("source")
 
-  const tabs = changeTabs(data.files)
+  const tabs = changeTabs(order.filter((file) => file !== CHANGE_FILE).map((file) => ({ name: file })))
   const current = shownTab(tabs, tab)
   const name = current.file ?? CHANGE_FILE
   const draft = drafts.get(name) ?? null
@@ -162,10 +192,14 @@ export function ActiveChange({ projectKey, data, tab }: { projectKey: string; da
 
   const lines = useMemo(() => alertLines(errors, (line) => () => code.current?.goToLine(line)), [errors])
 
-  /** Save and ⌘S / Ctrl+S: writes every file of the change with unsaved edits, in tab order. */
+  /**
+   * Save and ⌘S / Ctrl+S: writes every file of the change with unsaved edits or gone from disk, in tab order; nothing
+   * once the change is no longer here.
+   */
   const saveDirty = async () => {
+    if (gone !== null) return
     for (const file of order) {
-      if (drafts.isDirty(file) && !(await save(file, true))) return
+      if (drafts.needsSave(file) && !(await save(file, true))) return
     }
   }
   const saveRef = useRef(saveDirty)
@@ -176,7 +210,16 @@ export function ActiveChange({ projectKey, data, tab }: { projectKey: string; da
 
   const notices = (
     <>
-      {draft?.conflict ? <ConflictNotice onReload={() => reload(name)} /> : null}
+      {gone !== null ? <ChangeGoneNotice archivedHref={gone.archivedHref} /> : null}
+      {draft?.conflict ? (
+        <ConflictNotice
+          onReload={() => reload(name)}
+          onCompare={() => void openCompare(name)}
+          onKeepMine={() => keepMine(name)}
+          canKeepMine={draft.diskVersion !== null && gone === null}
+        />
+      ) : null}
+      {draft?.deleted && gone === null ? <DeletedNotice /> : null}
       {draft !== null && draft.saveFailure !== null ? <SaveFailureNotice message={draft.saveFailure} /> : null}
       {language === "yaml" ? <ErrorStrip lines={lines} /> : null}
     </>
@@ -186,6 +229,7 @@ export function ActiveChange({ projectKey, data, tab }: { projectKey: string; da
   const saveControls = (
     <SaveControls
       dirty={order.some((file) => drafts.isDirty(file))}
+      savable={gone === null && order.some((file) => drafts.needsSave(file))}
       discardable={dirty}
       saving={order.some((file) => drafts.get(file)?.saving === true)}
       onSave={() => void saveRef.current()}
@@ -254,7 +298,27 @@ export function ActiveChange({ projectKey, data, tab }: { projectKey: string; da
         setConfirm={setConfirm}
         onDiscard={doDiscard}
         onReload={(file) => void doReload(file)}
+        onKeepMine={(file) => void doKeepMine(file)}
         onLeaveSave={(proceed) => void saveAndLeave(proceed)}
+        canSave={gone === null}
+      />
+      <CompareDialog
+        name={compare?.name ?? name}
+        disk={compare?.text ?? null}
+        draft={compare !== null ? (drafts.text(compare.name) ?? "") : ""}
+        language={languageOf(compare?.name ?? name)}
+        onClose={() => setCompare(null)}
+        onReload={() => {
+          if (compare === null) return
+          setCompare(null)
+          reload(compare.name)
+        }}
+        onKeepMine={() => {
+          if (compare === null) return
+          setCompare(null)
+          keepMine(compare.name)
+        }}
+        canKeepMine={compare !== null && drafts.get(compare.name)?.diskVersion != null && gone === null}
       />
     </>
   )

@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test"
-import { history, undoDepth } from "@codemirror/commands"
+import { history, undo, undoDepth } from "@codemirror/commands"
 import { EditorState } from "@codemirror/state"
 import type { Sent } from "../src/dashboard/client/data/api"
-import { DraftSet, type Outcome } from "../src/dashboard/client/drafts/draft-set"
-import type { FileError } from "../src/dashboard/client/lib/files"
+import { DraftSet, followSpec, type Outcome } from "../src/dashboard/client/drafts/draft-set"
+import { type FileError, lineSeparatorOf } from "../src/dashboard/client/lib/files"
 
 /** A promise and the function that settles it. */
 function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
@@ -14,7 +14,7 @@ function deferred<T>(): { promise: Promise<T>; resolve: (value: T) => void } {
   return { promise, resolve }
 }
 
-type Put = { name: string; text: string; base: string }
+type Put = { name: string; text: string; base: string | null }
 
 /** A set whose `put` answers `answer` (or the next of `answers`) and records its calls, and whose check is `check`. */
 function setOf(
@@ -242,4 +242,160 @@ test("an edit is checked after the delay, and a save keeps the check's lines as 
   expect(set.text("p.md")).toBe("x!")
   expect(set.get("p.md")!.result).toEqual({ text: "x!", errors: [line("bang")], header: null, view: null })
   set.dispose()
+})
+
+/** A set like `setOf`'s whose states hold the file's line separator, as the pages' states do. */
+function separatedSetOf(): DraftSet {
+  return new DraftSet({
+    stateOf: (_, text) =>
+      EditorState.create({ doc: text, extensions: [history(), EditorState.lineSeparator.of(lineSeparatorOf(text))] }),
+    put: async () => ({ status: 200, body: { version: "v2" }, error: "" }),
+    checkDelay: 0,
+  })
+}
+
+/** Runs Undo on the draft `name`. */
+function undoIn(set: DraftSet, name: string): void {
+  const store = set.get(name)!.store
+  undo({ state: store.state, dispatch: store.dispatch })
+}
+
+test("a clean draft follows its file's new text as one undoable edit, and Undo brings the old text back, unsaved", () => {
+  const { set } = setOf()
+  set.sync([{ name: "a.md", text: "one\ntwo\nthree\n", version: "1" }])
+  const store = set.get("a.md")!.store
+  set.sync([{ name: "a.md", text: "one\n2\nthree\nfour\n", version: "2" }])
+  expect(set.get("a.md")!.store).toBe(store)
+  expect(set.text("a.md")).toBe("one\n2\nthree\nfour\n")
+  expect(set.get("a.md")!.loaded).toEqual({ text: "one\n2\nthree\nfour\n", version: "2" })
+  expect(set.isDirty("a.md")).toBe(false)
+  expect(undoDepth(store.state)).toBe(1)
+  expect(store.generation).toBe(0)
+  undoIn(set, "a.md")
+  expect(set.text("a.md")).toBe("one\ntwo\nthree\n")
+  expect(set.isDirty("a.md")).toBe(true)
+})
+
+test("the follow is an undo event of its own: typing right after it, then one Undo, takes back only the typing", () => {
+  const { set } = setOf()
+  set.sync([{ name: "a.md", text: "a\n", version: "1" }])
+  set.sync([{ name: "a.md", text: "a\nb\n", version: "2" }])
+  const store = set.get("a.md")!.store
+  store.dispatch({ changes: { from: store.state.doc.length, insert: "c" }, userEvent: "input.type" })
+  expect(set.text("a.md")).toBe("a\nb\nc")
+  undoIn(set, "a.md")
+  expect(set.text("a.md")).toBe("a\nb\n")
+  expect(set.isDirty("a.md")).toBe(false)
+  undoIn(set, "a.md")
+  expect(set.text("a.md")).toBe("a\n")
+})
+
+test("followSpec maps the changes of a CRLF file to the right positions", () => {
+  const before = "one\r\ntwo\r\nthree\r\n"
+  const after = "one\r\nTWO\r\nthree\r\nfour\r\n"
+  const state = EditorState.create({ doc: before, extensions: [EditorState.lineSeparator.of("\r\n")] })
+  const spec = followSpec(state, after)
+  expect(spec).not.toBeNull()
+  expect(state.update(spec!).state.sliceDoc()).toBe(after)
+
+  const set = separatedSetOf()
+  set.sync([{ name: "w.yaml", text: before, version: "1" }])
+  const store = set.get("w.yaml")!.store
+  set.sync([{ name: "w.yaml", text: after, version: "2" }])
+  expect(set.text("w.yaml")).toBe(after)
+  expect(store.generation).toBe(0)
+  expect(undoDepth(store.state)).toBe(1)
+  expect(set.isDirty("w.yaml")).toBe(false)
+})
+
+test("a file whose line separator changes on disk is followed with a new state instead", () => {
+  const set = separatedSetOf()
+  set.sync([{ name: "w.yaml", text: "a\nb\n", version: "1" }])
+  const store = set.get("w.yaml")!.store
+  expect(followSpec(store.state, "a\r\nb\r\nc\r\n")).toBeNull()
+  set.sync([{ name: "w.yaml", text: "a\r\nb\r\nc\r\n", version: "2" }])
+  expect(set.text("w.yaml")).toBe("a\r\nb\r\nc\r\n")
+  expect(store.generation).toBe(1)
+  expect(undoDepth(store.state)).toBe(0)
+  expect(set.isDirty("w.yaml")).toBe(false)
+})
+
+test("a 409 with a version on disk is a conflict that keeps it, and Keep mine saves over that version", async () => {
+  const answers: Sent<{ version: string }>[] = [
+    { status: 409, body: null, error: "changed on disk", diskVersion: "disk" },
+    { status: 200, body: { version: "mine" }, error: "" },
+  ]
+  const { set, puts } = setOf(async () => answers.shift()!)
+  set.sync([{ name: "a.md", text: "a", version: "1" }])
+  type(set, "a.md", "!")
+  expect(await set.save("a.md")).toBe(false)
+  const d = set.get("a.md")!
+  expect([d.conflict, d.diskVersion, d.deleted]).toEqual([true, "disk", false])
+  expect(await set.saveOver("a.md")).toBe(true)
+  expect(puts).toEqual([
+    { name: "a.md", text: "a!", base: "1" },
+    { name: "a.md", text: "a!", base: "disk" },
+  ])
+  expect([d.conflict, d.diskVersion, d.loaded.version]).toEqual([false, null, "mine"])
+})
+
+test("a 409 whose file is absent flags the draft deleted, and its next save sends no base, enabled without edits", async () => {
+  const answers: Sent<{ version: string }>[] = [
+    { status: 409, body: null, error: "changed on disk", diskVersion: null },
+    { status: 200, body: { version: "v3" }, error: "" },
+  ]
+  const { set, puts } = setOf(async () => answers.shift()!)
+  set.sync([{ name: "a.md", text: "a", version: "1" }])
+  type(set, "a.md", "!")
+  expect(await set.save("a.md")).toBe(false)
+  expect([set.get("a.md")!.deleted, set.get("a.md")!.conflict]).toEqual([true, false])
+  set.discard("a.md")
+  // Discard of a deleted draft drops it whole.
+  expect(set.get("a.md")).toBeUndefined()
+
+  set.sync([{ name: "b.md", text: "b", version: "1" }])
+  set.markDeleted("b.md")
+  expect([set.isDirty("b.md"), set.needsSave("b.md")]).toEqual([false, true])
+  expect(await set.save("b.md")).toBe(true)
+  expect(puts.at(-1)).toEqual({ name: "b.md", text: "b", base: null })
+  expect([set.get("b.md")!.deleted, set.needsSave("b.md")]).toEqual([false, false])
+})
+
+test("a 404 unknown file flags the draft deleted; another 404 is a save failure", async () => {
+  const gone = setOf(async () => ({ status: 404, body: null, error: "unknown file" }))
+  gone.set.sync([{ name: "a.md", text: "a", version: "1" }])
+  type(gone.set, "a.md", "!")
+  expect(await gone.set.save("a.md")).toBe(false)
+  expect([gone.set.get("a.md")!.deleted, gone.set.get("a.md")!.saveFailure]).toEqual([true, null])
+
+  const change = setOf(async () => ({ status: 404, body: null, error: "unknown change" }))
+  change.set.sync([{ name: "a.md", text: "a", version: "1" }])
+  type(change.set, "a.md", "!")
+  expect(await change.set.save("a.md")).toBe(false)
+  expect([change.set.get("a.md")!.deleted, change.set.get("a.md")!.saveFailure]).toEqual([false, "unknown change"])
+})
+
+test("a deleted draft listed again is no longer deleted, and follows the file while clean", () => {
+  const { set } = setOf()
+  set.sync([{ name: "a.md", text: "a", version: "1" }])
+  set.markDeleted("a.md")
+  set.sync([{ name: "a.md", text: "a2", version: "2" }])
+  expect(set.get("a.md")!.deleted).toBe(false)
+  expect(set.text("a.md")).toBe("a2")
+})
+
+test("order keeps each deleted draft the listing no longer holds at its place", () => {
+  const { set } = setOf()
+  set.sync([
+    { name: "spec.md", text: "s", version: "1" },
+    { name: "design.md", text: "d", version: "1" },
+    { name: "notes.md", text: "n", version: "1" },
+    { name: "change.yaml", text: "y", version: "1" },
+  ])
+  expect(set.order(["spec.md", "notes.md", "change.yaml"])).toEqual(["spec.md", "notes.md", "change.yaml"])
+  set.markDeleted("design.md")
+  set.markDeleted("spec.md")
+  expect(set.order(["notes.md", "change.yaml"])).toEqual(["spec.md", "design.md", "notes.md", "change.yaml"])
+  set.markDeleted("change.yaml")
+  expect(set.order(["notes.md"])).toEqual(["spec.md", "design.md", "notes.md", "change.yaml"])
 })
