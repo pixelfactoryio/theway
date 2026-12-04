@@ -644,6 +644,9 @@ fn write_in_with_no_base_creates_a_missing_change_yaml_or_markdown_file_and_refu
         ".md",
         "x.txt",
         "x\0.md",
+        "C:x.md",
+        "a:b.md",
+        "spec.md:s.md",
         "",
         "..",
     ] {

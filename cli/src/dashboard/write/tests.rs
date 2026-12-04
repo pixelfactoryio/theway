@@ -207,6 +207,8 @@ fn a_change_file_put_with_no_base_refuses_a_name_outside_the_rule_with_404_and_w
         ".hidden.md",
         "x.txt",
         "x\0.md",
+        "C:x.md",
+        "a:b.md",
     ] {
         assert_eq!(
             put_change_file(&ctx, name, "x", None),

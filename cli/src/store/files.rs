@@ -4,7 +4,7 @@
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 
 use crate::change::names::CHANGE_FILE;
@@ -358,10 +358,16 @@ impl ChangeStore for FileStore {
 }
 
 /// Whether a missing file `name` may be created in a change: `change.yaml`, or one path segment ending in `.md` that
-/// does not start with `.` and holds no `/`, `\` or NUL.
+/// does not start with `.` and holds no `/`, `\`, `:` or NUL. A `:` would be a drive prefix (`C:x.md`, which
+/// `Path::join` lets replace the folder) or an alternate data stream (`a:b.md`) on Windows.
 fn creatable(name: &str) -> bool {
+    let mut parts = Path::new(name).components();
+    let one_segment = matches!(parts.next(), Some(Component::Normal(_))) && parts.next().is_none();
     name == CHANGE_FILE
-        || (name.ends_with(".md") && !name.starts_with('.') && !name.contains(['/', '\\', '\0']))
+        || (one_segment
+            && name.ends_with(".md")
+            && !name.starts_with('.')
+            && !name.contains(['/', '\\', ':', '\0']))
 }
 
 /// Creates the file `name` of the change of `listing` with `bytes`, when the name rule accepts it (checked before the
