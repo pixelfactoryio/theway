@@ -17,7 +17,7 @@ export function InstallPill({ commands, className = '' }: { commands: readonly I
       defaultValue={commands[0]?.os}
       className={`flex min-w-0 flex-col gap-1 rounded-lg border border-line bg-panel py-1 pl-3.5 pr-1 ${className}`}
     >
-      <div className="flex min-h-8 items-center justify-between gap-3 pr-2">
+      <div className="flex min-h-8 flex-wrap items-center justify-between gap-x-3 gap-y-1 pr-2">
         <TabsList aria-label="Operating system" className="flex gap-0.5 rounded-lg bg-fd-muted p-0.5">
           {commands.map((c) => (
             <TabsTrigger
