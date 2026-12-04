@@ -363,6 +363,14 @@ test("PUT checks base first: a stale base, a taken name and a base against an ab
     body: { error: "changed on disk", version: null },
   })
   expect(existsSync(join(h, "workflows", "gone.yaml"))).toBe(false)
+  // A folder at the file's path is neither a missing file nor a write error.
+  mkdirSync(join(h, "prompts", "folder.md"))
+  for (const base of [null, sha("x")]) {
+    expect(await call(h, "PUT", "/api/prompts/global/folder", { text: REVIEW, base })).toEqual({
+      status: 409,
+      body: { error: "file exists", version: null },
+    })
+  }
   expect(readFileSync(path, "utf-8")).toBe(text)
   expect(existsSync(join(h, "history"))).toBe(false)
 })

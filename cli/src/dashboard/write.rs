@@ -165,7 +165,8 @@ pub fn plan_save(input: &SaveInput, text: &[u8], base: Option<&str>) -> Save {
 }
 
 /// Reads what a save of the file `name` decides on: its current bytes, its version ids and the time; the 500 answer
-/// of a file that cannot be read.
+/// of a file that cannot be read, and 409 `file exists` with no version when something that is not a file (a folder,
+/// a dangling link) is at its path.
 fn resolve_save(
     ctx: &Ctx,
     project: Option<&ProjectKey>,
@@ -174,6 +175,8 @@ fn resolve_save(
     let path = abs_path(ctx, project, name);
     let current = if is_file(&path) {
         Some(fs::read(&path).map_err(|e| cannot_read(&path, e))?)
+    } else if fs::symlink_metadata(&path).is_ok() {
+        return Err(conflict("file exists", None));
     } else {
         None
     };
