@@ -12,7 +12,7 @@ export function SiteNav() {
   return (
     <header>
       <nav aria-label="Main" className={`${column} flex h-14 items-center gap-4`}>
-        <Link href="/" aria-label="theway home" className="mr-2">
+        <Link href="/" aria-label="theway home" className="mr-2 inline-flex min-h-6 items-center">
           <Wordmark />
         </Link>
         <div className="hidden items-center gap-1 sm:flex">
@@ -29,7 +29,7 @@ export function SiteNav() {
         <div className="ml-auto flex items-center gap-2">
           <a
             href={`${githubUrl}/releases/tag/v${version()}`}
-            className="hidden font-mono text-code text-dim transition-colors hover:text-ink md:inline"
+            className="hidden min-h-6 items-center font-mono text-code text-dim transition-colors hover:text-ink md:inline-flex"
           >
             v{version()}
           </a>
