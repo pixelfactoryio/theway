@@ -83,8 +83,11 @@ function InputsValue({ inputs }: { inputs: Drawing["inputFields"] }) {
   )
 }
 
-/** The Workflow card, read-only: with no card or the Inputs card selected, on the YAML and History tabs. */
-export function WorkflowPanel({ drawing }: { drawing: Drawing | null }) {
+/**
+ * The Workflow card, read-only: with no card or the Inputs card selected, on the YAML and History tabs, and for a
+ * workflow that points to a workflow of another repository, whose ref (`uses`) is its Uses row.
+ */
+export function WorkflowPanel({ drawing, uses = null }: { drawing: Drawing | null; uses?: string | null }) {
   return (
     <PropertyCard title="Workflow">
       {drawing !== null ? (
@@ -92,6 +95,11 @@ export function WorkflowPanel({ drawing }: { drawing: Drawing | null }) {
           <CardLines lines={drawing.errors} />
           <PropertyList>
             <PropertyRow label="Description">{drawing.description ?? <Dash />}</PropertyRow>
+            {uses !== null ? (
+              <PropertyRow label={keyLabel("uses")}>
+                <code className="font-mono text-xs break-all">{uses}</code>
+              </PropertyRow>
+            ) : null}
             <PropertyRow label="Runs on">{drawing.runsOn ?? <Dash />}</PropertyRow>
             <PropertyRow label="Default">{drawing.default ? "Yes" : "No"}</PropertyRow>
             <PropertyRow label="Inputs">
