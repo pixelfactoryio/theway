@@ -15,7 +15,7 @@ import { tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
 import { parse } from "yaml"
 import { matrixOf } from "../src/core/language-schema"
-import { escapeRegExp, put, THEWAY_BIN } from "./helpers"
+import { escapeRegExp, fixtures, put, THEWAY_BIN } from "./helpers"
 
 const homes: string[] = []
 
@@ -1749,12 +1749,13 @@ test("v1beta1: --compact prints the resolved workflow without prompt text, descr
     full.inputs,
   ])
   expect(doc.steps.map((s) => Object.keys(s))).toEqual(
-    doc.steps.map(() => ["index", "uses", "file", "runs_on", "model", "matrix", "runs", "on_fail", "tries"]),
+    doc.steps.map(() => ["index", "uses", "file", "root", "runs_on", "model", "matrix", "runs", "on_fail", "tries"]),
   )
   expect(doc.steps[1]).toEqual({
     index: 1,
     uses: "prompts/implement.md",
     file: join(dir, "prompts", "implement.md"),
+    root: null,
     runs_on: "agents",
     model: "opus",
     matrix: null,
@@ -1769,6 +1770,7 @@ test("v1beta1: --compact prints the resolved workflow without prompt text, descr
   expect(doc.steps[3]?.on_fail).toEqual({
     uses: "prompts/fix-review.md",
     file: join(dir, "prompts", "fix-review.md"),
+    root: null,
     model: "opus",
     label: "4.fix-review",
     with: { change: "add-foo" },
@@ -2224,3 +2226,166 @@ test("matrixOf takes one param key with a non-empty list of strings", () => {
     expect([matrix, got]).toEqual([matrix, expected])
   }
 })
+
+// ---- A prompt of another repository by ref, locked with `theway lock` from a fixture repository ----
+
+const TAG_PROMPT =
+  "---\ndescription: Tag the release\nmodel: sonnet\ninputs:\n  version:\n    description: v\n    required: true\n---\n\nTag ${{ inputs.version }}.\n"
+const FIX_TAG_PROMPT = "---\ndescription: Fix the tag\nmodel: opus\n---\n\nFix the tag.\n"
+const REMOTE_HEAD = "version: theway.workflow/v1beta1\ndescription: t\nruns-on: agents\nsteps:\n"
+const REMOTE_STEP = "  - uses: acme/tools/prompts/tag.md@v1\n    with:\n      version: v2\n"
+/** Each test locks a fixture repository with git, which can be slow on Windows. */
+const LOCKING = 60_000
+
+/** A fixture home with `acme/tools@v1` locked by `theway lock` from a fixture repository; its commit's cache folder. */
+function lockedHome(): { dir: string; root: string; sha: string } {
+  const dir = fixtureHome()
+  const fx = fixtures()
+  try {
+    const repo = fx.repo("acme", "tools")
+    const sha = repo.commit("one", { "prompts/tag.md": TAG_PROMPT, "prompts/fix-tag.md": FIX_TAG_PROMPT })
+    repo.git("tag", "v1")
+    const res = spawnSync(THEWAY_BIN, ["lock", "acme/tools@v1"], { cwd: dir, encoding: "utf-8", env: fx.env(dir) })
+    expect([res.status, res.stderr]).toEqual([0, ""])
+    return { dir, root: join(dir, "cache", "acme", "tools", sha), sha }
+  } finally {
+    fx.remove()
+  }
+}
+
+test(
+  "v1beta1: a step of a locked repository resolves from the cache, with its root and its file name as label",
+  () => {
+    const { dir, root } = lockedHome()
+    const res = tWorkflow(dir, `${REMOTE_HEAD}  - uses: prompts/ci.md\n${REMOTE_STEP}`)
+    expect([res.status, res.stderr]).toEqual([0, ""])
+    const doc = JSON.parse(res.stdout) as { steps: (V1beta1Step & { root: string | null })[] }
+    const step = doc.steps[1]
+    expect([step?.uses, step?.file, step?.root, step?.runs.map((r) => [r.label, r.prompt])]).toEqual([
+      "acme/tools/prompts/tag.md@v1",
+      join(root, "prompts", "tag.md"),
+      root,
+      [["2.tag", "Tag v2.\n"]],
+    ])
+    expect(doc.steps[0]?.root).toBeNull()
+    const compact = JSON.parse(v1beta1(dir, "t", "--compact").stdout) as typeof doc
+    expect([compact.steps[1]?.root, Object.keys(compact.steps[1] ?? {}).slice(0, 4)]).toEqual([
+      root,
+      ["index", "uses", "file", "root"],
+    ])
+  },
+  LOCKING,
+)
+
+test(
+  "v1beta1: a fix of a locked repository resolves as a string and as a map, with its own root",
+  () => {
+    const { dir, root } = lockedHome()
+    for (const onFail of [
+      "    on-fail: acme/tools/prompts/fix-tag.md@v1\n",
+      "    on-fail:\n      uses: acme/tools/prompts/fix-tag.md@v1\n",
+    ]) {
+      const res = tWorkflow(dir, `${REMOTE_HEAD}  - uses: prompts/ci.md\n${onFail}    tries: 1\n`)
+      expect([res.status, res.stderr]).toEqual([0, ""])
+      const step = (JSON.parse(res.stdout) as { steps: Record<string, unknown>[] }).steps[0] as Record<string, unknown>
+      expect([step.root, step.on_fail]).toEqual([
+        null,
+        {
+          uses: "acme/tools/prompts/fix-tag.md@v1",
+          file: join(root, "prompts", "fix-tag.md"),
+          root,
+          description: "Fix the tag",
+          model: "opus",
+          with: {},
+          label: "1.fix-tag",
+          prompt: "Fix the tag.\n",
+        },
+      ])
+    }
+  },
+  LOCKING,
+)
+
+test(
+  "v1beta1: a remote uses that is not locked, not cached, missing from its commit or not of the grammar gives its line",
+  () => {
+    const { dir, root, sha } = lockedHome()
+    // A file of the same path in the home or the project folder is never read for a remote uses.
+    put(join(dir, "prompts", "nope.md"), FIX_TAG_PROMPT)
+    put(join(dir, "projects", "p", "prompts", "nope.md"), FIX_TAG_PROMPT)
+    put(join(root, "prompts", "bad.md"), "no header\n")
+    const cases: [string, string][] = [
+      [
+        "  - uses: acme/other/prompts/tag.md@v1\n",
+        "workflows/t.yaml: steps[0].uses: acme/other@v1 is not locked; run theway lock acme/other@v1",
+      ],
+      [
+        "  - uses: prompts/ci.md\n    on-fail: acme/tools/prompts/nope.md@v1\n    tries: 1\n",
+        `workflows/t.yaml: steps[0].on-fail: prompts/nope.md not found in acme/tools@v1 (${root})`,
+      ],
+      [
+        "  - uses: acme/tools/prompts/bad.md@v1\n",
+        "acme/tools/prompts/bad.md@v1: header: missing; a prompt a workflow uses starts with a --- line, YAML holding a description, and a --- line",
+      ],
+      [
+        `${REMOTE_STEP}      nope: x\n`,
+        "workflows/t.yaml: steps[0].with: acme/tools/prompts/tag.md@v1 declares no input nope",
+      ],
+      [
+        "  - uses: acme/tools/prompts/tag.yaml@v1\n",
+        "workflows/t.yaml: steps[0].uses: must be prompts/<name>.md, <name> lowercase letters and digits in words separated by single hyphens, or <owner>/<repo>/<path>.md@<ref>",
+      ],
+    ]
+    for (const [steps, line] of cases) {
+      const res = tWorkflow(dir, `${REMOTE_HEAD}${steps}`)
+      expect([res.status, res.stdout, res.stderr]).toEqual([1, "", `theway: ${line}\n`])
+    }
+    rmSync(root, { recursive: true, force: true })
+    const missing = tWorkflow(
+      dir,
+      `${REMOTE_HEAD}  - uses: prompts/ci.md\n    on-fail:\n      uses: acme/tools/prompts/fix-tag.md@v1\n    tries: 1\n`,
+    )
+    expect([missing.status, missing.stderr]).toEqual([
+      1,
+      `theway: workflows/t.yaml: steps[0].on-fail.uses: acme/tools@v1 is locked to ${sha} and ${root} is missing; run theway lock acme/tools@v1\n`,
+    ])
+  },
+  LOCKING,
+)
+
+test(
+  "v1beta1: a broken lock file gives its own lines once, and a workflow with no remote uses resolves as before",
+  () => {
+    const { dir } = lockedHome()
+    put(join(dir, "lock.yaml"), "version: nope\nrepositories: {}\n")
+    const res = tWorkflow(dir, `${REMOTE_HEAD}${REMOTE_STEP}${REMOTE_STEP}`)
+    expect([res.status, res.stdout, res.stderr]).toEqual([
+      1,
+      "",
+      "theway: lock.yaml: version: must be theway.lock/v1beta1\n",
+    ])
+    const broken = v1beta1(dir, "agents", "--input", "change=add-foo")
+    expect([broken.status, broken.stderr]).toEqual([0, ""])
+    expect(broken.stdout).toBe(`${JSON.stringify(agentsResolved(dir), null, 2)}\n`)
+    rmSync(join(dir, "lock.yaml"))
+    expect(v1beta1(dir, "agents", "--input", "change=add-foo").stdout).toBe(broken.stdout)
+  },
+  LOCKING,
+)
+
+test(
+  "v1beta1: a workflow with remote uses resolves with no git on the PATH",
+  () => {
+    const { dir } = lockedHome()
+    put(join(dir, "workflows", "t.yaml"), `${REMOTE_HEAD}${REMOTE_STEP}`)
+    const empty = home()
+    // Windows spells it Path: every spelling goes.
+    const noPath = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.toUpperCase() !== "PATH"))
+    const res = spawnSync(THEWAY_BIN, ["workflow", "--project", "p", "t"], {
+      encoding: "utf-8",
+      env: { ...noPath, THEWAY_HOME: dir, PATH: empty },
+    })
+    expect([res.status, res.stderr]).toEqual([0, ""])
+  },
+  LOCKING,
+)

@@ -6,6 +6,7 @@ use serde::Serialize;
 use std::sync::LazyLock;
 
 use crate::ids::PromptName;
+use crate::lock::refs::RepoRef;
 use crate::yaml::text::{Value, key_text};
 
 /// The models an agent or a model config key may name.
@@ -94,6 +95,57 @@ pub fn prompt_ref(v: Option<&Value>) -> Option<PromptName> {
     let Some(Value::Str(s)) = v else { return None };
     let m = PROMPT_REF.captures(s)?;
     PromptName::parse(m.get(1)?.as_str()).ok()
+}
+
+/// A file of another repository at a ref: `<owner>/<repo>/<path>@<ref>`.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct RemoteRef {
+    pub repo: RepoRef,
+    /// The file's path in the repository, segments joined by `/`.
+    pub path: String,
+}
+
+impl RemoteRef {
+    /// The segments of `path`.
+    pub fn segments(&self) -> impl Iterator<Item = &str> {
+        self.path.split('/')
+    }
+
+    /// The file's name without its extension `ext`.
+    pub fn stem(&self, ext: &str) -> &str {
+        let name = self.path.rsplit('/').next().unwrap_or(&self.path);
+        name.strip_suffix(ext).unwrap_or(name)
+    }
+}
+
+/// A segment of a remote path: letters, digits, `.`, `_` and `-`; neither `.` nor `..`.
+fn segment_ok(s: &str) -> bool {
+    !s.is_empty()
+        && s != "."
+        && s != ".."
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | '-'))
+}
+
+/// `<owner>/<repo>/<path>@<ref>` parsed, its last segment ending with `ext` and longer than it; `None` when it is off
+/// the grammar.
+pub fn remote_ref(text: &str, ext: &str) -> Option<RemoteRef> {
+    let (left, reference) = text.split_once('@')?;
+    let mut parts = left.splitn(3, '/');
+    let (owner, repo, path) = (parts.next()?, parts.next()?, parts.next()?);
+    let repo = RepoRef::from_parts(owner, repo, reference)?;
+    let last = path.rsplit('/').next()?;
+    (path.split('/').all(segment_ok) && last.len() > ext.len() && last.ends_with(ext)).then(|| {
+        RemoteRef {
+            repo,
+            path: path.to_string(),
+        }
+    })
+}
+
+/// The remote prompt a value names, `<owner>/<repo>/<path>.md@<ref>`, else `None`.
+pub fn remote_prompt_ref(v: Option<&Value>) -> Option<RemoteRef> {
+    remote_ref(v?.as_str()?, ".md")
 }
 
 /// Whether a workflow file's `version` and `default` values set the default: only a file of this version can.

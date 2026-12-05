@@ -29,11 +29,13 @@ pub struct StepRun {
     pub prompt: String,
 }
 
-/// The prompt a failed step runs before it runs again.
+/// The prompt a failed step runs before it runs again. `root` is the folder of a remote prompt's repository, `None`
+/// for a prompt of the project or the home.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ResolvedOnFail {
     pub uses: String,
     pub file: String,
+    pub root: Option<String>,
     pub description: String,
     pub model: Option<String>,
     pub with: IndexMap<String, String>,
@@ -41,12 +43,14 @@ pub struct ResolvedOnFail {
     pub prompt: String,
 }
 
-/// One step of a resolved workflow.
+/// One step of a resolved workflow. `root` is the folder of a remote prompt's repository, `None` for a prompt of the
+/// project or the home.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ResolvedStep {
     pub index: usize,
     pub uses: String,
     pub file: String,
+    pub root: Option<String>,
     pub description: String,
     pub runs_on: RunsOn,
     pub model: Option<String>,
@@ -84,13 +88,14 @@ pub struct CompactWorkflow<'a> {
     steps: Vec<CompactStep<'a>>,
 }
 
-/// A step of the compact document: its `index`, `uses`, `file`, `runs_on`, `model`, `matrix`, runs, on-fail and
-/// `tries`.
+/// A step of the compact document: its `index`, `uses`, `file`, `root`, `runs_on`, `model`, `matrix`, runs, on-fail
+/// and `tries`.
 #[derive(Serialize)]
 struct CompactStep<'a> {
     index: usize,
     uses: &'a str,
     file: &'a str,
+    root: Option<&'a str>,
     runs_on: RunsOn,
     model: Option<&'a str>,
     matrix: Option<&'a Matrix>,
@@ -106,11 +111,12 @@ struct CompactRun<'a> {
     with: &'a IndexMap<String, String>,
 }
 
-/// An on-fail of the compact document: its `uses`, `file`, `model`, `label` and `with`.
+/// An on-fail of the compact document: its `uses`, `file`, `root`, `model`, `label` and `with`.
 #[derive(Serialize)]
 struct CompactOnFail<'a> {
     uses: &'a str,
     file: &'a str,
+    root: Option<&'a str>,
     model: Option<&'a str>,
     label: &'a str,
     with: &'a IndexMap<String, String>,
@@ -132,6 +138,7 @@ impl ResolvedWorkflow {
                     index: s.index,
                     uses: &s.uses,
                     file: &s.file,
+                    root: s.root.as_deref(),
                     runs_on: s.runs_on,
                     model: s.model.as_deref(),
                     matrix: s.matrix.as_ref(),
@@ -146,6 +153,7 @@ impl ResolvedWorkflow {
                     on_fail: s.on_fail.as_ref().map(|o| CompactOnFail {
                         uses: &o.uses,
                         file: &o.file,
+                        root: o.root.as_deref(),
                         model: o.model.as_deref(),
                         label: &o.label,
                         with: &o.with,
