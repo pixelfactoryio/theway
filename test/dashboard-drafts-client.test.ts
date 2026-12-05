@@ -572,7 +572,7 @@ test("a refetch of the loaded text and version with other lines checks a draft w
   expect([set.text("w.yaml"), checked.at(-1), d.result.errors]).toEqual(["a\nb\n", "a\nb\n", []])
 })
 
-test("a refetch of the loaded text, version, lines and view changes nothing and checks nothing", async () => {
+test("a refetch of the loaded text, version, lines and view changes nothing of a clean draft and checks nothing", async () => {
   const checked: string[] = []
   const { set } = setOf(undefined, async (_, text) => {
     checked.push(text)
@@ -580,11 +580,55 @@ test("a refetch of the loaded text, version, lines and view changes nothing and 
   })
   const file = { name: "w.yaml", text: "a\n", version: "1", errors: [line("x")], view: null as never }
   set.sync([file])
-  type(set, "w.yaml", "b\n")
   const before = set.get("w.yaml")!.result
   let calls = 0
   set.subscribe(() => calls++)
   set.sync([{ ...file, errors: [line("x")] }])
   await tick()
-  expect([calls, checked, set.get("w.yaml")!.result, set.text("w.yaml")]).toEqual([0, [], before, "a\nb\n"])
+  expect([calls, checked, set.get("w.yaml")!.result, set.text("w.yaml")]).toEqual([0, [], before, "a\n"])
+})
+
+test("a refetch of the loaded text, version and lines checks a draft with edits again: only its edits name the repository just locked", async () => {
+  const checked: string[] = []
+  let errors = [line("acme/x@v1 is not locked; run theway lock acme/x@v1")]
+  const { set } = setOf(undefined, async (_, text) => {
+    checked.push(text)
+    return { ok: true, errors: text === "a\n" ? [] : errors, header: null, view: null }
+  })
+  const file = { name: "w.yaml", text: "a\n", version: "1", errors: [], view: null as never }
+  set.sync([file])
+  const store = set.get("w.yaml")!.store
+  const typed = async (insert: string) => {
+    store.dispatch({ changes: { from: store.state.doc.length, insert }, annotations: isolateHistory.of("full") })
+    set.edited("w.yaml")
+    await tick()
+    await tick()
+  }
+  await typed("uses: acme/x/prompts/p.md@v1\n")
+  await typed("b\n")
+  expect(set.get("w.yaml")!.result.errors).toEqual(errors)
+  // `theway lock acme/x@v1`: the saved text names no remote ref, so the refetch brings the same lines.
+  errors = []
+  set.sync([{ ...file, errors: [] }])
+  await tick()
+  const d = set.get("w.yaml")!
+  expect(checked.at(-1)).toBe("a\nuses: acme/x/prompts/p.md@v1\nb\n")
+  expect([set.text("w.yaml"), d.result.errors, d.loadedResult.errors, d.disk]).toEqual([
+    "a\nuses: acme/x/prompts/p.md@v1\nb\n",
+    [],
+    [],
+    null,
+  ])
+  // The answer kept for the text before the last edit came under the old lock: Undo checks it again.
+  const before = checked.length
+  undo({ state: store.state, dispatch: (tr) => store.dispatch(tr) })
+  set.edited("w.yaml")
+  await tick()
+  await tick()
+  expect([set.text("w.yaml"), checked.length, checked.at(-1), d.result.errors]).toEqual([
+    "a\nuses: acme/x/prompts/p.md@v1\n",
+    before + 1,
+    "a\nuses: acme/x/prompts/p.md@v1\n",
+    [],
+  ])
 })

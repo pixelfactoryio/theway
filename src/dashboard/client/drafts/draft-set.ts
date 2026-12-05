@@ -148,8 +148,8 @@ export class DraftSet {
   /**
    * Takes the route's files: a new draft for a file not held, and a refetched text, version and lines for a draft that
    * equals its file, its text followed as one undoable edit (`follow`). A draft that differs from its file ignores the
-   * refetch, which is held (`disk`) until the draft has no edits. A refetch of the loaded text and version with other
-   * lines is taken as `refresh` says. A draft flagged deleted whose file is listed again is no longer deleted, and no
+   * refetch, which is held (`disk`) until the draft has no edits. A refetch of the loaded text and version is taken as
+   * `refresh` says. A draft flagged deleted whose file is listed again is no longer deleted, and no
    * longer shows why its save failed.
    */
   sync(files: readonly SyncedFile[]): void {
@@ -198,20 +198,22 @@ export class DraftSet {
   }
 
   /**
-   * Takes a refetch of the loaded text and version whose lines or view differ from the loaded ones, as when the lock
-   * file changed: the answers kept by text are dropped, a draft with no edits takes the route's lines and view, and a
-   * draft with edits is checked again, its text untouched. True when the refetch was taken.
+   * Takes a refetch of the loaded text and version, which follows a change on disk that may be the lock file's: the
+   * answers kept by text are dropped, a draft with edits is checked again, its text untouched, whether or not the
+   * loaded lines changed (its edits may name a repository the saved text does not), and a draft with no edits takes
+   * the route's lines and view when they differ from the loaded ones. True when the loaded lines or view changed.
    */
   private refresh(d: Draft, f: SyncedFile): boolean {
     if (f.errors === undefined) return false
+    this.answers.delete(d.name)
+    if (this.isDirty(d.name) && this.options.check !== undefined) void this.runCheck(d.name, d.store.state.sliceDoc())
     const lines = linesOf(f.text, f.errors, f.view)
     if (sameResult(d.loadedResult, lines)) return false
     d.loadedResult = lines
-    this.answers.delete(d.name)
     if (!this.isDirty(d.name)) {
       d.result = lines
       d.checkFailure = null
-    } else if (this.options.check !== undefined) void this.runCheck(d.name, d.store.state.sliceDoc())
+    }
     return true
   }
 
