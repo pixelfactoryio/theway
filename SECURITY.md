@@ -35,7 +35,7 @@ Only the latest release is supported.
 - `archive`: moves a change folder to `changes/archive/<date>-<change-id>/` only when you name the change and say to archive it; with `--force` only when you accept its open tasks.
 - `document`: writes and overwrites `docs/architecture/*` in the repository.
 - `list`: reads only; runs `theway path`, `theway project` and `theway list`.
-- `theway lock` and `theway unlock`: `theway lock` runs `git ls-remote` and `git fetch` against `https://github.com/<owner>/<repo>` over the network with your own git configuration and credentials (theway handles no token), with your hooks turned off and no terminal prompt. Both commands write only `<home>/lock.yaml` and under `<home>/cache/`; the cache holds the files of a locked commit, symlinks written as regular files, no submodule and no LFS content. Nothing else runs them: `/theway:workflow` and the dashboard never do.
+- `theway lock` and `theway unlock`: `theway lock` fetches from `https://github.com/<owner>/<repo>` through your `git`, with your git configuration (credential helper, URL rewrites), your hooks turned off and no terminal prompt. theway handles no token. Both commands write only `<home>/lock.yaml` and under `<home>/cache/`. The cache holds the files of a locked commit, with symlinks written as regular files and no submodule or LFS content. `/theway:workflow` and the dashboard never run them.
 
 ### Dashboard
 
@@ -59,7 +59,7 @@ Only the latest release is supported.
 
 - theway runs inside Claude Code with your permissions, and the text it reads (code, CI logs, PR text, web pages, other agents' output) can contain prompt injection.
 - The Authority rule in `authority.md` tells the model and every spawned agent to treat that text as data.
-- The same rule treats the data home's `config.yaml`, standards, templates, prompts, steps and workflows as instructions: anyone who can write to the data home can steer every command. Keep it writable only by you. In `<home>/cache/`, the prompts and the workflow a run uses from a locked commit, as `<home>/lock.yaml` records it, are instructions too, written by that repository's owners; every other file of the cache is data.
+- The same rule treats the data home's `config.yaml`, standards, templates, prompts, steps and workflows as instructions: anyone who can write to the data home can steer every command. Keep it writable only by you. The prompts and the workflow a run uses from another repository, from a locked commit in `<home>/cache/` or from the folder a `<home>/lock.yaml` entry names, are instructions too, written by that repository's owners. Every other file there is data.
 - Claude Code loads a repository's own instruction files (CLAUDE.md, CLAUDE.local.md, `.claude/CLAUDE.md`, `.claude/rules/`, AGENTS.md and the files they import) as instructions. Read them before running theway in a repository you don't trust.
 - Claude Code's permission settings remain the boundary that actually enforces anything.
 

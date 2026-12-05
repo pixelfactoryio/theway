@@ -1,6 +1,7 @@
 //! The prompts of the prompts list as a workflow's view and edits read them, and finding one in a workflow's context.
 
 use serde::Serialize;
+use std::collections::HashMap;
 
 use crate::ids::{ProjectKey, PromptName};
 
@@ -22,6 +23,16 @@ pub struct PromptHead {
     pub model: Option<String>,
     pub inputs: Vec<PromptInputRow>,
 }
+
+/// What a card shows of a remote prompt: its header's description and model.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct RemoteHead {
+    pub description: Option<String>,
+    pub model: Option<String>,
+}
+
+/// The remote prompts a workflow names that the lock resolves, by their `uses` as written.
+pub type RemoteHeads = HashMap<String, RemoteHead>;
 
 /// The prompt of `name` in a workflow's context: its project's own when it has one, else the global one. `project`
 /// and `name` are values a client or a document gives, matched as written: one no row has matches none.

@@ -15,6 +15,7 @@ import {
   SavedSchema,
   VersionListSchema,
   VersionTextSchema,
+  WorkflowEditedSchema,
   WorkflowListSchema,
 } from "../src/dashboard/contract"
 import { dashboardOf, put, stopDashboards } from "./helpers"
@@ -69,6 +70,48 @@ function home(): string {
   put(join(changes, "archive", "2026-01-02-add-y", "change.yaml"), yaml("Why", [true]))
   put(join(dir, "prompts", "review.md"), REVIEW)
   put(join(dir, "workflows", "agents.yaml"), AGENTS)
+  return dir
+}
+
+const REMOTE = `version: theway.workflow/v1beta1
+description: Review a change by ref
+runs-on: agents
+inputs:
+  change:
+    description: The change
+    required: true
+steps:
+  - uses: acme/tools/prompts/review.md@v1
+    with:
+      change: \${{ inputs.change }}
+    on-fail:
+      uses: acme/tools/prompts/review.md@v1
+      with:
+        change: \${{ inputs.change }}
+    tries: 2
+`
+
+const POINTER = `version: theway.workflow/v1beta1
+description: Ship a change
+uses: acme/tools/workflows/ship.yaml@v1
+with:
+  change: add-x
+`
+
+/**
+ * `home()` with `acme/tools@v1` locked to a folder holding the prompt `review` and the workflow `ship` that uses it, the
+ * global workflow `remote` whose step and on-fail use that prompt by ref, and the global workflow `pointer` that points
+ * to `ship`.
+ */
+function remoteHome(): string {
+  const dir = home()
+  const src = realpathSync(mkdtempSync(join(tmpdir(), "theway-contract-repo-")))
+  temps.push(src)
+  put(join(src, "prompts", "review.md"), REVIEW.replace("Review the change", "Review it remotely"))
+  put(join(src, "workflows", "ship.yaml"), AGENTS)
+  put(join(dir, "lock.yaml"), `version: theway.lock/v1beta1\nrepositories:\n  acme/tools@v1:\n    path: ${src}\n`)
+  put(join(dir, "workflows", "remote.yaml"), REMOTE)
+  put(join(dir, "workflows", "pointer.yaml"), POINTER)
   return dir
 }
 
@@ -191,4 +234,48 @@ test("creating a file that exists answers 409 file exists and parses with Confli
   const res = await send(home(), "PUT", "/api/prompts/global/review", { text: "x\n", base: null })
   expect(res.status).toBe(409)
   expect(parsed(ConflictBodySchema, res.body)).toEqual({ error: "file exists", version: sha(REVIEW) })
+})
+
+test("a workflow using a prompt by ref, and a pointer, parse with FileBodySchema, CheckBodySchema and WorkflowListSchema", async () => {
+  const h = remoteHome()
+  const remote = parsed(FileBodySchema, await call(h, "GET", "/api/workflows/global/remote"))
+  const step = remote.view?.steps[0]
+  expect([remote.errors, remote.view?.uses, remote.view?.drawing?.steps[0]?.description]).toEqual([
+    [],
+    null,
+    "Review it remotely",
+  ])
+  expect(step?.valid === true ? [step.remote, step.onFail?.remote, step.onFail?.value] : null).toEqual([
+    true,
+    true,
+    "acme/tools/prompts/review.md@v1",
+  ])
+  const pointer = parsed(FileBodySchema, await call(h, "GET", "/api/workflows/global/pointer"))
+  expect([pointer.errors, pointer.view?.uses, pointer.view?.steps]).toEqual([
+    [],
+    "acme/tools/workflows/ship.yaml@v1",
+    [],
+  ])
+  const checked = parsed(
+    CheckBodySchema,
+    await call(h, "POST", "/api/check", { kind: "workflows", project: null, name: "pointer", text: POINTER }),
+  )
+  expect([checked.errors, checked.view?.uses]).toEqual([[], "acme/tools/workflows/ship.yaml@v1"])
+  const list = parsed(WorkflowListSchema, await call(h, "GET", "/api/workflows"))
+  expect(list.workflows.find((w) => w.name === "pointer")).toMatchObject({ steps: 1, runsOn: "agents", errors: [] })
+})
+
+test("POST /api/workflows/edit parses with WorkflowEditedSchema", async () => {
+  const body = parsed(
+    WorkflowEditedSchema,
+    await call(remoteHome(), "POST", "/api/workflows/edit", {
+      project: null,
+      name: "remote",
+      text: REMOTE,
+      edit: { kind: "tries", index: 0, tries: 3 },
+    }),
+  )
+  const step = body.view.steps[0]
+  expect([body.text, body.errors, body.view.uses]).toEqual([REMOTE.replace("tries: 2", "tries: 3"), [], null])
+  expect(step?.valid === true ? [step.remote, step.onFail?.remote] : null).toEqual([true, true])
 })

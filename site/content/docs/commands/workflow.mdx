@@ -21,7 +21,7 @@ A step on `agents` runs through the Workflow tool, where a script goes through t
 
 | Argument | Meaning |
 |---|---|
-| `--workflow <name>`, `--workflow=<name>` | The workflow to run: a workflow of the project or the home, or a workflow of another repository by ref, `<owner>/<repo>/<path>.yaml@<ref>`, once its repository is locked. Accepted anywhere in the arguments. The command stops when the name is missing or the option is given twice. |
+| `--workflow <name>`, `--workflow=<name>` | The workflow to run, by name or by the ref of a workflow of [another repository](../concepts/repositories.mdx), `<owner>/<repo>/<path>.yaml@<ref>`, once its repository is locked. Accepted anywhere in the arguments. The command stops when the name is missing or the option is given twice. |
 | Other arguments | The workflow's [inputs](../concepts/workflows.mdx#inputs). |
 
 | The workflow declares | The arguments are |
@@ -45,7 +45,7 @@ Running the command authorizes what the workflow's prompts say, and nothing else
 | Writes to change folders and `mktemp -d` directories | A merge that bypasses required reviews or checks |
 | The Workflow tool | A new or edited workflow or prompt file to get around a failed step |
 
-The command never runs [`theway lock`](../cli.mdx#lock) or [`theway unlock`](../cli.mdx#unlock). A repository that is not locked, or whose commit is missing from the cache, stops the run with the check's line: run `theway lock` yourself, then the command again.
+The command never runs [`theway lock`](../cli.mdx#lock) or [`theway unlock`](../cli.mdx#unlock). When a repository is not locked, or its commit is missing from the cache, the run stops with the check's error line. Run `theway lock`, then the command again.
 
 ## The `develop` and `agents` workflows
 

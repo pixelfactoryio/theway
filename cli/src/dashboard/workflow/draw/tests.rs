@@ -1,7 +1,7 @@
 //! `draw_workflow` and `is_default_text`: a workflow's text drawn as cards, and whether it sets the default.
 
 use crate::dashboard::draw::{draw_workflow, is_default_text};
-use crate::dashboard::find_prompt::PromptHead;
+use crate::dashboard::find_prompt::{PromptHead, RemoteHead, RemoteHeads};
 use crate::ids::{ProjectKey, PromptName};
 use crate::yaml::text::Doc;
 use serde_json::{Value as Json, json};
@@ -61,7 +61,13 @@ steps:
 fn drawing(text: &str, lines: &[&str], project: Option<&str>) -> Json {
     let lines: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
     let project = project.map(ProjectKey::of);
-    match draw_workflow(&Doc::parse(text), &lines, &prompts(), project.as_ref()) {
+    match draw_workflow(
+        &Doc::parse(text),
+        &lines,
+        &prompts(),
+        &RemoteHeads::new(),
+        project.as_ref(),
+    ) {
         Ok(d) => d,
         Err(reason) => panic!("{reason}"),
     }
@@ -313,7 +319,13 @@ fn an_invalid_step_runs_on_gives_no_badge_on_the_step_nor_its_on_fail_a_rejected
     let complex =
         format!("{text}  - uses: prompts/implement.md\n    matrix:\n      ? [a]\n      : [x]\n");
     assert_eq!(
-        draw_workflow(&Doc::parse(&complex), &[], &prompts(), None),
+        draw_workflow(
+            &Doc::parse(&complex),
+            &[],
+            &prompts(),
+            &RemoteHeads::new(),
+            None
+        ),
         Err("invalid YAML: a key must be a plain value at line 16, column 9".to_string())
     );
 }
@@ -371,7 +383,14 @@ fn a_file_is_the_default_from_its_text_whatever_its_steps() {
 fn a_file_that_cannot_be_drawn_gives_its_first_line_as_the_reason() {
     let reason = |text: &str, lines: &[&str]| {
         let lines: Vec<String> = lines.iter().map(|l| l.to_string()).collect();
-        draw_workflow(&Doc::parse(text), &lines, &prompts(), None).err()
+        draw_workflow(
+            &Doc::parse(text),
+            &lines,
+            &prompts(),
+            &RemoteHeads::new(),
+            None,
+        )
+        .err()
     };
     assert_eq!(
         reason("steps: [\n  - a\n", &["invalid YAML: bad"]).as_deref(),
@@ -388,5 +407,71 @@ fn a_file_that_cannot_be_drawn_gives_its_first_line_as_the_reason() {
     assert_eq!(
         reason("version: theway.workflow/v1beta1\nsteps: {a: 1}\n", &[]).as_deref(),
         Some("steps: must be a non-empty list")
+    );
+}
+
+#[test]
+fn a_remote_prompt_the_lock_resolves_gives_its_card_its_description_and_model_and_one_it_does_not_gives_none()
+ {
+    let text = "version: theway.workflow/v1beta1
+runs-on: agents
+steps:
+  - uses: acme/tools/prompts/review.md@v1
+    on-fail: acme/tools/prompts/fix.md@v1
+    tries: 2
+  - uses: acme/tools/prompts/gone.md@v1
+    on-fail:
+      uses: acme/tools/prompts/review.md@v1
+      model: haiku
+    tries: 2
+";
+    let remote = RemoteHeads::from([
+        (
+            "acme/tools/prompts/review.md@v1".to_string(),
+            RemoteHead {
+                description: Some("Review it".to_string()),
+                model: Some("sonnet".to_string()),
+            },
+        ),
+        (
+            "acme/tools/prompts/fix.md@v1".to_string(),
+            RemoteHead {
+                description: Some("Fix it".to_string()),
+                model: None,
+            },
+        ),
+    ]);
+    let d = draw_workflow(&Doc::parse(text), &[], &prompts(), &remote, None).expect("drawn");
+    let steps = d["steps"].as_array().unwrap();
+    let card = |s: &Json| {
+        json!([
+            s["name"],
+            s["code"],
+            s["description"],
+            s["badge"],
+            s["fields"]["uses"]
+        ])
+    };
+    let fail = |s: &Json| {
+        json!([
+            s["onFail"]["name"],
+            s["onFail"]["description"],
+            s["onFail"]["badge"],
+            s["fields"]["onFail"]
+        ])
+    };
+    assert_eq!(
+        json!([
+            card(&steps[0]),
+            fail(&steps[0]),
+            card(&steps[1]),
+            fail(&steps[1])
+        ]),
+        json!([
+            ["acme/tools/prompts/review.md@v1", true, "Review it", "agents · sonnet", { "source": "acme/tools/prompts/review.md@v1" }],
+            ["acme/tools/prompts/fix.md@v1", "Fix it", "agents", { "source": "acme/tools/prompts/fix.md@v1" }],
+            ["acme/tools/prompts/gone.md@v1", true, null, "agents", { "source": "acme/tools/prompts/gone.md@v1" }],
+            ["acme/tools/prompts/review.md@v1", "Review it", "agents · haiku", { "source": "acme/tools/prompts/review.md@v1" }],
+        ])
     );
 }

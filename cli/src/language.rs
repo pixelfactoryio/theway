@@ -13,6 +13,7 @@ pub use files::{
 };
 pub use prompt::parse_prompt_file;
 pub use resolve::{resolve_workflow_file, resolve_workflow_ref};
+pub use step::RemoteFiles;
 
 mod rule {
     pub const NON_EMPTY: &str = "must be a non-empty string";

@@ -99,6 +99,7 @@
         "name": "implement",
         "project": null
       },
+      "remote": false,
       "runsOn": null,
       "model": null,
       "with": {
@@ -123,6 +124,7 @@
         "name": "review",
         "project": null
       },
+      "remote": false,
       "runsOn": "session",
       "model": null,
       "with": {
@@ -135,5 +137,6 @@
       "onFail": null,
       "tries": null
     }
-  ]
+  ],
+  "uses": null
 }

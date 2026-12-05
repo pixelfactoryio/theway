@@ -11,7 +11,7 @@ export function PropertyCards({ children, className }: { children: ReactNode; cl
 
 /**
  * One card of facts: a hairline outline, 8px corners, a soft shadow; a 40px header on the band's tint (its `title` in the ink at 600, `meta` after it
- * in the secondary ink, `action` at the right), then its rows (`PropertyList` of `PropertyRow`s, a `PropertyText`, or
+ * in the secondary ink, cut with an ellipsis before the title is, `action` at the right), then its rows (`PropertyList` of `PropertyRow`s, a `PropertyText`, or
  * a list), each above a light rule.
  */
 export function PropertyCard({
@@ -28,8 +28,8 @@ export function PropertyCard({
   return (
     <section className="shrink-0 overflow-hidden rounded-lg border bg-card shadow-xs">
       <h2 className="flex h-10 items-center gap-2 bg-band/50 px-3 font-semibold">
-        <span className="min-w-0 truncate">{title}</span>
-        {meta !== undefined ? <span className="shrink-0 font-normal text-muted-foreground">{meta}</span> : null}
+        <span className="max-w-full shrink-0 truncate">{title}</span>
+        {meta !== undefined ? <span className="min-w-0 truncate font-normal text-muted-foreground">{meta}</span> : null}
         {action !== undefined ? <span className="ml-auto flex shrink-0 items-center gap-1">{action}</span> : null}
       </h2>
       {children}
