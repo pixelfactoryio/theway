@@ -1,6 +1,6 @@
 ---
 title: CLI
-description: Reference for the theway command line, its subcommands, flags and output.
+description: "Every theway subcommand: options, output, exit codes and error messages."
 ---
 
 ```text
@@ -22,8 +22,6 @@ theway authority
 theway validate-id <id> [--series]
 theway next-id <series-id> [--count <n>] [--project <key>]
 ```
-
-The slash commands run the first `theway` on `PATH`. [After install](./installation.mdx#after-install) names the binary's folder for each install method.
 
 ## Errors and warnings
 
@@ -54,10 +52,7 @@ Every command takes the data home from the first source below that is set.
 2. The path in `${XDG_CONFIG_HOME:-~/.config}/theway/home`, when the file is not empty. `theway install` writes this pointer file for a home other than `~/.theway`, and removes it otherwise.
 3. `~/.theway`.
 
-| Variable | Replaces |
-|---|---|
-| `CLAUDE_CONFIG_DIR` | `~/.claude` |
-| `THEWAY_INSTALL_DIR` | `~/.local/bin`, for `install` and `uninstall` |
+Other variables are under [Other locations](./installation.mdx#other-locations).
 
 A project's files are in `<home>/projects/<key>/`. [`theway project`](#project) prints the key.
 
@@ -67,14 +62,14 @@ A project's files are in `<home>/projects/<key>/`. [`theway project`](#project) 
 theway install [--home <path>] [--standards <keys>]
 ```
 
-Writes the plugin, the data home, the pointer file and the permission rules. From the install script or npx, it writes the binary to the install folder. [What install writes](./installation.mdx#what-install-writes) lists each path, and [Installation](./installation.mdx) lists the questions.
+See [What install writes](./installation.mdx#what-install-writes) for the paths and [Questions](./installation.mdx#questions) for the prompts of a first install.
 
 | Option | Value |
 |---|---|
 | `--home <path>` | The data home. An absolute path, or one that starts with `~/`, or `~\` on Windows |
 | `--standards <keys>` | The opt-in standards that a new `config.yaml` turns on. Comma-separated `core_principles`, `sre`, `web_development`, `quality`, or `none` alone |
 
-Every check runs before the first write. Install exits 1 under these conditions.
+Install exits 1 without writing anything under these conditions.
 
 | Condition | Message |
 |---|---|
@@ -102,7 +97,7 @@ A failure during the writes stops install without a rollback.
 theway: install stopped: <reason>; already written: the theway binary at <path>, the plugin in <path>
 ```
 
-The line ends with `; nothing was written` when nothing was written. It ends with `; the previous plugin is in <path>` when the old plugin folder was moved aside. When the data home cannot be written, the data home's error line comes first and `<reason>` is `the data home could not be written`.
+The line ends with `; nothing was written` when nothing was written. It ends with `; the previous plugin is in <path>` when the old plugin folder was moved aside. When the data home cannot be written, its own error line comes first.
 
 Warnings:
 
@@ -117,9 +112,9 @@ theway: warning: <path> is another copy of theway, not updated by <Homebrew|npm>
 theway uninstall
 ```
 
-Removes the plugin, theway's binaries in the install folder, the pointer file and the permission rules. The rules removed are those for `THEWAY_HOME`, for the home the pointer names and for `~/.theway`. The data home and a Homebrew or npm binary stay.
+Removes what [install](./installation.mdx#what-install-writes) wrote, except the data home. A Homebrew or npm binary stays.
 
-Uninstall checks `settings.json` and the folders before it removes anything. It exits 1 with the `cannot read`, `is not valid settings JSON` and `cannot write` messages of [install](#install).
+Uninstall exits 1 without removing anything, with the `cannot read`, `is not valid settings JSON` and `cannot write` messages of [install](#install).
 
 A failure while removing stops uninstall without a restore.
 
@@ -134,8 +129,6 @@ The line ends with `; nothing was removed` when nothing was removed.
 ```text
 theway list [--project <key>]
 ```
-
-Lists the active and archived changes of the project.
 
 ```text
 theway changes — -home-you-code-my-api
@@ -265,7 +258,7 @@ theway path [<change-id>] [--verbose] [--project <key>]
 
 | Form | Prints |
 |---|---|
-| `theway path` | The data home. A given `--project` is checked, and no key is derived |
+| `theway path` | The data home |
 | `theway path <change-id>` | `<home>/projects/<key>/changes/<change-id>`, whether it exists or not |
 | `--verbose` | Adds `theway: home <path> (from env\|pointer\|default)` on stderr |
 
@@ -275,7 +268,7 @@ theway path [<change-id>] [--verbose] [--project <key>]
 theway: warning: THEWAY_HOME is <path> (from env) but <pointer file> holds <path> (from pointer); using <path>
 ```
 
-A change ID is lowercase letters and digits in words joined by single hyphens, at most 200 characters. Otherwise path exits 1.
+`theway path` exits 1 on an invalid change ID.
 
 ```text
 theway: invalid change id '..': must be lowercase letters and digits in words separated by single hyphens
@@ -288,8 +281,6 @@ theway: invalid change id '<id>': must be at most 200 characters
 theway project [--project <key>]
 ```
 
-Prints the project key and the project folder.
-
 ```text
 key: -home-you-code-my-api
 dir: /home/you/.theway/projects/-home-you-code-my-api
@@ -299,9 +290,9 @@ The key is the project root's physical path with every character outside `[A-Za-
 
 | Option | Effect |
 |---|---|
-| `--project <key>` | Replaces the derived key. No git command runs, and the `root` file is neither read nor written |
+| `--project <key>` | Replaces the derived key, without the check against the recorded root |
 
-A command that derives a key whose folder exists without a `root` file writes the root path to `<home>/projects/<key>/root`. A failed write prints a warning.
+theway records each project's root in `<home>/projects/<key>/root` to detect two roots that share a key. A failed write warns.
 
 ```text
 theway: warning: cannot record <path>: <reason>
@@ -367,7 +358,7 @@ theway: invalid phase '<value>': must be engineering, develop or document
 theway context <engineering|develop|document> [<change-id>] [--project <key>]
 ```
 
-Prints what a slash command loads for the phase, as one YAML document.
+Prints what the shipped prompts and `/theway:document` load for the phase, as one YAML document.
 
 | Key | Value |
 |---|---|
@@ -446,7 +437,7 @@ Checks a [workflow](./concepts/workflows.mdx) and the prompts of its steps, and 
 }
 ```
 
-Errors print one line each, in file order, nothing on stdout, exit 1. The rules are under [Validation](./concepts/workflows.mdx#validation).
+Errors print one line each, in file order, nothing on stdout, exit 1. The rules are under [The check before a run](./concepts/workflows.mdx#the-check-before-a-run).
 
 ```text
 theway: invalid workflow name '<name>'
@@ -474,7 +465,7 @@ theway: warning: workflows/<file>.yaml: not a valid workflow name; ignored
 theway dashboard [--port <n>]
 ```
 
-Serves the [dashboard](./dashboard.mdx) on `127.0.0.1` until SIGINT or SIGTERM, then exits 0.
+Runs the [dashboard](./dashboard.mdx) until SIGINT or SIGTERM, then exits 0.
 
 ```text
 theway dashboard: http://127.0.0.1:4870/
@@ -484,9 +475,7 @@ theway dashboard: http://127.0.0.1:4870/
 |---|---|
 | `--port <n>` | 0 to 65535, default 4870. `0` takes a free port, which the line above shows |
 
-- The page loads no resource from another host.
 - A request whose `Host` is not `127.0.0.1:<port>` or `localhost:<port>` gets `403 {"error":"forbidden host"}`. On port 80 the bare names pass.
-- Each response with status 400 or more logs `theway: <METHOD> <path> <status> <ms>ms` on stderr.
 - The start project is the current directory's project.
 
 Warnings:
@@ -503,16 +492,6 @@ Exit 1:
 theway: port <n> is in use; pass --port <n>
 theway: <message>
 ```
-
-### Files
-
-| Path | Content |
-|---|---|
-| `<home>/dashboard.json` | Pins, groups, recents, dismissed suggestions |
-| `<home>/history/global/<kind>/<name>/`, `<home>/history/projects/<key>/<kind>/<name>/` | The text each save or restore replaced. The 20 newest are kept |
-| `<home>/workflows/`, `<home>/prompts/`, and the same in `projects/<key>/` | Saved workflows and prompts |
-| `projects/<key>/changes/<id>/` | An active change's `change.yaml` and Markdown files |
-| `projects/<key>/root` | The current project's root, written at start when missing |
 
 ## authority
 

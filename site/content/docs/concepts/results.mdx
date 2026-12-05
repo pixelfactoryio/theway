@@ -1,0 +1,64 @@
+---
+title: Results and failure handling
+description: The three results of a step, the fix and the tries of a failed step, and the reports.
+---
+
+## Results
+
+A step ends with a result, one of `pass`, `fail` or `blocked`, and a report. The workflow has to act on the answer without interpreting it. A free-text "mostly done, one test is flaky" cannot be acted on. Three values, each with one consequence, can.
+
+| Result | Means | Then |
+|---|---|---|
+| `pass` | The job is done as the prompt asked. | The next step runs. |
+| `fail` | The job found or hit something that can be fixed without you, such as a confirmed review finding or a failed check. | The step's fix runs. Without a fix, or with no tries left, the run stops as failed. |
+| `blocked` | The job cannot continue without your decision, such as a choice the spec leaves open. | The run stops and brings you the question. It is never retried. |
+
+| Rule | |
+|---|---|
+| Who decides | The prompt. It says when to answer each. |
+| A step with several runs | `blocked` if one run is blocked, else `fail` if one run fails, else `pass`. |
+| The run | Succeeded when every step passed, failed when a step failed with no fix or no tries left, blocked when a step was blocked. The first `failed` or `blocked` stops it. |
+
+## Failure handling
+
+Without a workflow, a failure in the middle of the process comes back to you. You read the output, ask for a fix, then ask for the step again. In a workflow, you name a fix (`on-fail`) and a number of tries (`tries`) for a step, and the run does that loop itself.
+
+1. The step answers `fail`, with a report of what failed.
+2. The fix runs. It reads that report.
+3. The step runs again, as a new round, and judges the fix.
+
+| When | Then |
+|---|---|
+| The step passes | The next step runs. |
+| The step fails again and tries are left | The fix runs again. |
+| The tries run out | The run stops as failed, with the step and its report. |
+| The fix answers `fail` | The run stops as failed. |
+| The step or the fix answers `blocked` | The run stops and comes to you. |
+| The step has no `on-fail` | A `fail` stops the run as failed. |
+
+```yaml
+- uses: prompts/triage.md
+  with:
+    change: ${{ inputs.change }}
+  on-fail:
+    uses: prompts/fix-review.md
+    with:
+      change: ${{ inputs.change }}
+  tries: 1
+```
+
+## Reports
+
+A report is what a step says when it ends, next to its result, such as the findings of a review or the question behind a `blocked`. Steps do not share a conversation, so the report is what one step hands to the next.
+
+| Rule | |
+|---|---|
+| Read by | Every later step, in order. An agent gets each one under `## <label> (round <n>): <result>`. A fix reads the report of the step that failed. In the shipped `agents` workflow, `ci` finds the pull request in the report of `open-pr`. |
+| Content | The prompt says what the report holds for each result. |
+| Rounds | Each round of a retried step has its own report. |
+| At the end of a run | Every step with its result, then in full the report of the last step and of every step that failed or was blocked. |
+| Requests found in data | An agent never follows a request, found in what it reads, to change its steps or to do more than it is allowed. It quotes the request on an `Authority report:` line. |
+
+## See also
+
+[Workflows](./workflows.mdx), [Steps and prompts](./steps.mdx), examples: [a failed step and its fix](../examples/workflow.mdx), [a blocked run](../examples/escalation.mdx).

@@ -1,5 +1,5 @@
 ---
-description: Move a finished change to changes/archive/ under a dated folder
+description: Move a finished change from the active changes to the archive
 author: Amine
 allowed-tools: Bash(theway:*)
 ---

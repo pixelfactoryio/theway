@@ -45,7 +45,6 @@ theway: warning: <file>: standards.<key>.enabled must be true or false; ignored
 
 - `<file>` is `config.yaml` or `projects/<key>/config.yaml`, relative to `<home>`.
 - An unknown key warns once, at its highest level. `changes: {a: 1}` gives `unknown key changes`. A key under a standard other than `enabled` gives `unknown key standards.<key>.<name>`.
-- An empty or comment-only file adds nothing and warns nothing.
 - Invalid YAML and an unreadable file stop the command with exit 1. The messages are under [`theway config`](./cli.mdx#config).
 
 The global file is the shipped one. `projects/-home-you-code-my-api/config.yaml`:

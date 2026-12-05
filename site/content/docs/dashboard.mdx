@@ -1,11 +1,13 @@
 ---
 title: Dashboard
-description: A local web page to view and edit every project's changes, workflows and prompts.
+description: The workflow editor, and the changes of the shipped workflows.
 ---
 
 import { DashboardShot } from '@/components/dashboard-shot';
 
-Changes, workflows and prompts are kept in the theway home, outside your repositories, so the project open in your editor shows none of them. The dashboard shows the open changes of every project, and you edit a change, a workflow or a prompt there.
+Use the workflow editor to read and change a workflow as a picture of its steps. You add, remove or reorder steps, choose who does each one and attach a fix to a step. The editor checks the workflow while you edit, so a mistake is caught before any run. Run `theway dashboard` and open the URL it prints.
+
+<DashboardShot shot="workflow" alt="The agents workflow in the editor, with its steps as cards, the fix prompt of the triage step beside it and the workflow's settings in the panel." className="my-6 rounded-xl border border-fd-border" />
 
 ## Synopsis
 
@@ -13,19 +15,25 @@ Changes, workflows and prompts are kept in the theway home, outside your reposit
 theway dashboard [--port <n>]
 ```
 
-`theway dashboard` serves the dashboard at `http://127.0.0.1:4870/` until you stop it. It listens on `127.0.0.1` only.
-
-<DashboardShot shot="now" alt="The Now view with the open changes of two projects, grouped In progress, Not started and Ready to archive." className="my-6 rounded-xl border border-fd-border" />
+| | |
+|---|---|
+| Address | `http://127.0.0.1:4870/`, or the port of `--port`. It listens on `127.0.0.1` only. |
 
 ## Notes
 
-- Do not add, move or remove tasks while a workflow runs on the change, because agents address tasks by number.
-- A workflow or a prompt keeps its 20 previous versions.
+- The workflow file stays the source. The editor and the file are two views of the same workflow. Edit either one.
+- The editor keeps the last 20 versions of a workflow or a prompt. Restore one after a change that made runs worse.
+
+## Changes of the shipped workflows
+
+Use the Now view to follow the open changes of every project, and open a change to read and edit its spec and its tasks.
+
+<DashboardShot shot="now" alt="The Now view with the open changes of two projects, grouped In progress, Not started and Ready to archive." className="my-6 rounded-xl border border-fd-border" />
 
 <DashboardShot shot="change" alt="A change with its rendered spec, five tasks with two done and its details." className="my-6 rounded-xl border border-fd-border" />
 
-<DashboardShot shot="workflow" alt="The agents workflow in the editor, with its steps as cards, the on-fail prompt of triage beside it and the workflow's settings in the panel." className="my-6 rounded-xl border border-fd-border" />
+- Do not add, move or remove tasks while a workflow runs on the change, because agents address tasks by number.
 
 ## See also
 
-[CLI](./cli.mdx#dashboard), [Workflows](./concepts/workflows.mdx), [Changes](./concepts/changes.mdx).
+[CLI](./cli.mdx#dashboard), [Workflows](./concepts/workflows.mdx), [Shipped workflows](./workflow.mdx), [Changes](./concepts/changes.mdx).

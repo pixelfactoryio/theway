@@ -1,7 +1,9 @@
 ---
 title: /theway:archive
-description: Move a finished change to changes/archive/ under a dated folder
+description: Move a finished change from the active changes to the archive
 ---
+
+`/theway:archive` belongs to the [shipped workflows](../workflow.mdx), as a helper for their changes.
 
 ## Synopsis
 
@@ -12,10 +14,6 @@ description: Move a finished change to changes/archive/ under a dated folder
 ## Description
 
 Moves the change folder to the archive. It runs only when you name the change and ask for the archive. "It's merged" or "ship it" is not such a request.
-
-## Options
-
-`<change-id>` is the change to archive. It is required.
 
 ## Stops
 
@@ -36,4 +34,4 @@ Moves `<home>/projects/<key>/changes/<change-id>/` to:
 
 ## See also
 
-[Archive format](../concepts/changes.mdx#archive-format), [`/theway:list`](./list.mdx), [`theway archive`](../cli.mdx#archive).
+[Folder layout](../concepts/changes.mdx#folder-layout), [`/theway:list`](./list.mdx), [`theway archive`](../cli.mdx#archive).

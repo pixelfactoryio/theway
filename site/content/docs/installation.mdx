@@ -88,7 +88,7 @@ Homebrew and a global npm install put `theway` on `PATH` themselves. On Windows,
 
 ## Questions
 
-On a first install, `theway install` asks two questions before it writes anything. With an option given, install does not ask its question.
+On a first install, `theway install` asks two questions. Each option answers one.
 
 | Question | Asked when | Option |
 |---|---|---|
@@ -112,11 +112,7 @@ Option rules and error messages are under [`theway install`](./cli.mdx#install).
 | Global npm install | `npm install -g @pixelfactoryio/theway@latest`, then `theway install`. |
 | npx | Run `npx --yes @pixelfactoryio/theway@latest install` again. |
 
-Until `theway install` runs, every command except install and uninstall warns.
-
-```text
-theway: warning: the plugin in /home/you/.claude/skills/theway is 0.28.0 and theway is 0.29.0; run theway install, then /reload-plugins
-```
+Until `theway install` runs, every command except `install` and `uninstall` prints the plugin version [warning](./cli.mdx#errors-and-warnings).
 
 ## Pin to a release
 
@@ -157,8 +153,6 @@ A package manager's binary stays until you remove it.
 |---|---|
 | Homebrew | `brew uninstall theway` |
 | Global npm install | `npm uninstall -g @pixelfactoryio/theway`, or `npm uninstall @pixelfactoryio/theway` in the project that installed it |
-
-On Windows, a running `theway.exe` cannot be deleted. Uninstall renames it to `theway.exe.old-<pid>`. The next install or uninstall deletes that file once it no longer runs.
 
 ## Unsigned binaries
 
@@ -220,13 +214,6 @@ Under Homebrew or npm, install warns about a theway binary left in `~/.local/bin
 theway: warning: /home/you/.local/bin/theway is another copy of theway, not updated by Homebrew; delete it
 ```
 
-### Never changed
-
-- A `config.yaml` that exists.
-- Your own standards, workflows and prompts.
-- The changes under `<home>/projects/`.
-- A program named `theway` that theway did not install.
-
 ## Other locations
 
 | Variable or option | Replaces |
@@ -238,7 +225,7 @@ theway: warning: /home/you/.local/bin/theway is another copy of theway, not upda
 
 The order in which every command looks up the data home is under [Locations](./cli.mdx#locations). Install puts `--home` first. A reinstall without `--home` or `THEWAY_HOME` keeps the home the pointer file names.
 
-To change the data home, install again with the new `--home` or `THEWAY_HOME`. Install rewrites the pointer file, adds the new home's rules and drops the old home's `Read` rule. It does not move the data. `--home ~/.theway` returns to the default home.
+To change the data home, install again with the new `--home` or `THEWAY_HOME`. Install does not move the data. `--home ~/.theway` returns to the default home.
 
 ## Upgrading from earlier versions
 

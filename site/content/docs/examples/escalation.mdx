@@ -1,9 +1,9 @@
 ---
-title: An escalation
-description: "A `--light` request that needs a decision, escalated to `/theway:engineering`."
+title: A blocked run
+description: "A step that needs your decision answers `blocked`, and the run stops with its question."
 ---
 
-`my-api` has the in-memory rate limit of the [full change](./full-change.mdx).
+`my-api` has the in-memory rate limit from [The engineering and develop workflows](./full-change.mdx). The request below runs through `engineering-light`, one of the shipped workflows, and holds a choice only you can make.
 
 ## Request
 
@@ -13,7 +13,7 @@ description: "A `--light` request that needs a decision, escalated to `/theway:e
 
 ## Report
 
-A light run escalates on a decision before it writes a file. A decision is a choice the code, the docs and the request do not settle.
+In the first step, Claude answers `blocked` before it writes a file. A decision is a choice the code, the docs and the request do not settle.
 
 ```text
 Workflow: engineering-light (/home/you/.theway/workflows/engineering-light.yaml)
@@ -25,7 +25,7 @@ escalated: the limiter keeps its counters in a Map per process (src/rate-limit.j
 
 ## Full run
 
-Without `--light`, Claude writes `spec.md` with the store as an open question and answers `blocked` with it. The review does not run. The spec opens with:
+Without `--light`, Claude writes `spec.md` with the store as an open question and answers `blocked` before the review. Run the command again with the store you choose. The spec opens with:
 
 ```md
 # Spec Analysis: Share the Rate Limit Across Instances
@@ -43,4 +43,4 @@ The limiter keeps its fixed window, but reads and increments each IP's counter i
 
 ## See also
 
-[A light fix](./light-fix.mdx), [`/theway:engineering`](../commands/engineering.mdx).
+[Results](../concepts/results.mdx#results), [The engineering-light workflow](./light-fix.mdx), [`/theway:engineering`](../commands/engineering.mdx).

@@ -3,6 +3,8 @@ title: /theway:engineering
 description: "Write the spec and ordered tasks for a change, without code; with --light, a short spec and 1 to 3 tasks for a small change with nothing to decide"
 ---
 
+`/theway:engineering` is the entry point of the [shipped workflows](../workflow.mdx).
+
 ## Synopsis
 
 ```text
@@ -12,13 +14,13 @@ description: "Write the spec and ordered tasks for a change, without code; with 
 
 ## Description
 
-Runs the `engineering` [workflow](../concepts/workflows.mdx), or `engineering-light` with `--light`. Claude writes the spec and the ordered tasks of a change. The critic agents `grounding` and `implementability` review them, `grounding` alone with `--light`, and an agent fixes the confirmed findings once. Claude writes no code, creates no branch and makes no commit.
+Runs `/theway:workflow --workflow engineering <request>`, or `--workflow engineering-light` with `--light`. Claude writes a spec and its ordered tasks, called a [change](../concepts/changes.mdx). Two critic agents review them. The `grounding` critic checks each claim of the spec against the code and official docs. The `implementability` critic checks that the tasks can be done without guessing. With `--light`, only the `grounding` critic runs. An agent fixes the confirmed findings once. Claude writes no code, creates no branch and makes no commit.
 
 ## Options
 
 | Argument | Meaning |
 |---|---|
-| `--light` | Writes a [light](#light) spec. Accepted anywhere in the arguments. |
+| `--light` | A [light](#light) spec. Accepted anywhere in the arguments. |
 | `<request>` | What the change should do. Claude plans it and never carries it out, even when it says "rename X" or "try the fix". |
 | `<change-id>: <request>` | Uses that change ID and writes over its existing files. |
 
@@ -44,7 +46,7 @@ When the request asks for a series, for several sequential changes or for a spli
 
 ## Light
 
-`--light` writes a short spec and 1 to 3 tasks for a small change with a known cause, a local scope and no contract that others rely on. One critic, `grounding`, reviews it. A light change has no `design.md` and is never a series.
+With `--light`, Claude writes a short spec and 1 to 3 tasks for a small change with a known cause, a local scope and no contract that others rely on. A light change has no `design.md` and is never a series.
 
 | When | Answer |
 |---|---|
@@ -52,7 +54,7 @@ When the request asks for a series, for several sequential changes or for a spli
 | A request for a series | `blocked`, with `a series is not a light change; run /theway:engineering without --light` |
 | A confirmed review finding that needs a decision | `blocked`, with `escalated: run /theway:engineering without --light for this request` and each question |
 
-A new flag, field, option, config key or file key is a public contract change. The escalation check writes no file. After an escalation by the review the light files stay, and `/theway:engineering <change-id>: <request>` writes over them.
+A new flag, field, option, config key or file key is a public contract change. Claude runs the escalation check before it writes any file. After an escalation by the review the light files stay, and Claude writes over them on `/theway:engineering <change-id>: <request>`.
 
 ## Files
 
@@ -64,10 +66,8 @@ Writes `<home>/projects/<key>/changes/<change-id>/`:
 | `change.yaml` | Description and ordered tasks. See [`theway change`](../cli.mdx#change). | 1 to 3 tasks. |
 | `design.md` | Optional: API contracts, data models, architecture decisions, diagrams. | None. |
 
-Probes write only to `mktemp -d` directories.
-
 `theway install` adds `Read(<home>/**)` to `permissions.allow` and no write rule. Claude Code asks you to approve each write to the home unless you add a `/permissions` rule for it or use auto mode.
 
 ## See also
 
-[`/theway:workflow`](./workflow.mdx), [Changes](../concepts/changes.mdx), [TAMM](../concepts/tamm.mdx), examples: [full change](../examples/full-change.mdx), [light fix](../examples/light-fix.mdx), [escalation](../examples/escalation.mdx), [series](../examples/series.mdx).
+[`/theway:workflow`](./workflow.mdx), [Changes](../concepts/changes.mdx), [TAMM](../concepts/tamm.mdx), examples: [the engineering and develop workflows](../examples/full-change.mdx), [the engineering-light workflow](../examples/light-fix.mdx), [a blocked run](../examples/escalation.mdx), [a series](../examples/series.mdx).

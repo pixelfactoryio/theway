@@ -3,7 +3,7 @@ title: Changes
 description: Change IDs, series, the project key, the change folder and the archive.
 ---
 
-From a one-line request, Claude makes the decisions of a change while it codes, and you discover them in the diff. In a change, Claude writes those decisions down first, as a spec and an ordered list of tasks, and you read them before any code exists. Claude then implements the tasks, and in the `agents` workflow review agents check the diff against the spec.
+Changes belong to the [shipped workflows](../workflow.mdx). With `engineering`, Claude writes a spec and an ordered list of tasks from your request. Together they are called a change, and you read Claude's decisions in it before any code exists. With `develop` or `agents`, Claude or agents do its tasks in order and tick them. In `agents`, two agents review the diff, one of them against the spec. A workflow of your own does not need a change.
 
 ## Change IDs
 
@@ -17,7 +17,7 @@ fix-login-crash
 
 | Rule | |
 |---|---|
-| `fix-` | A bug fix. [`/theway:engineering`](../commands/engineering.mdx) reproduces the bug first. |
+| `fix-` | A bug fix. With [`/theway:engineering`](../commands/engineering.mdx), Claude reproduces the bug first. |
 | Ending in `-N` or `-NN` | Refused for a standalone ID. That ending names a series member. |
 | Check | [`theway validate-id`](../cli.mdx#validate-id) |
 
@@ -41,7 +41,7 @@ add-user-auth-03
 
 ## Project key
 
-The project key names a project. It is the absolute path of the project root with every character outside `[A-Za-z0-9]` replaced by `-`. `/home/you/code/my-api` gives `-home-you-code-my-api`.
+A project's changes, workflows, prompts, standards and config sit in the home under its project key. The key is the absolute path of the project root with every character outside `[A-Za-z0-9]` replaced by `-`. `/home/you/code/my-api` gives `-home-you-code-my-api`.
 
 | Where the command runs | Project root |
 |---|---|
@@ -79,6 +79,8 @@ Pass `--project` with another key, or edit or delete `root` after moving a repos
     └── 2025-10-15-update-auth-middleware/
 ```
 
+An archived folder is named with the local date of the archive.
+
 `change.yaml`:
 
 ```yaml
@@ -98,16 +100,6 @@ tasks:
 | `tasks` | Non-empty list. Each task has `text` (required, non-empty) and `done` (boolean, default `false`). |
 
 A task's number is its position, from 1. An unknown key, a YAML anchor or an alias is an error. [`theway change`](../cli.mdx#change) checks a file edited by hand. [`theway task done`](../cli.mdx#task-done) ticks a task.
-
-## Archive format
-
-An archived change keeps its whole folder, renamed `YYYY-MM-DD-<change-id>` with the local date of the archive.
-
-```text
-~/.theway/projects/<key>/changes/archive/
-├── 2025-10-10-add-logging-framework/
-└── 2025-10-15-update-auth-middleware/
-```
 
 ## See also
 

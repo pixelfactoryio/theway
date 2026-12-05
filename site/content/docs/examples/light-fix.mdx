@@ -1,9 +1,9 @@
 ---
-title: A light fix
-description: "A bug with a known cause on `my-api`: light spec, two tasks, regression test run before the fix."
+title: The engineering-light workflow
+description: "The shipped `engineering-light` workflow on a bug with a known cause, with a short spec, two tasks and a regression test run before the fix."
 ---
 
-`my-api` has the rate limit of the [full change](./full-change.mdx).
+With `engineering-light`, one of the shipped workflows, Claude writes a short spec and 1 to 3 tasks for a small change with nothing to decide, and one critic agent reviews them. `/theway:engineering --light` runs it. `my-api` has the rate limit from [The engineering and develop workflows](./full-change.mdx).
 
 ## Request
 
@@ -13,7 +13,7 @@ description: "A bug with a known cause on `my-api`: light spec, two tasks, regre
 
 ## Spec
 
-Claude reproduces the bug before it writes a file. The cause is known, the change is local and no contract changes, so the run does not escalate.
+Claude reproduces the bug before it writes a file. The cause is known, the change is local and no contract changes, so Claude does not escalate.
 
 `~/.theway/projects/-home-you-code-my-api/changes/fix-health-query-limited/spec.md`:
 
@@ -127,4 +127,4 @@ Success Criteria:
 
 ## See also
 
-[An escalation](./escalation.mdx), [`/theway:engineering`](../commands/engineering.mdx).
+[A blocked run](./escalation.mdx), [`/theway:engineering`](../commands/engineering.mdx).

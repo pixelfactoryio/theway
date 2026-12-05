@@ -1,4 +1,12 @@
 {
   "title": "Concepts",
-  "pages": ["tamm", "changes", "standards", "workflows"]
+  "pages": [
+    "workflows",
+    "steps",
+    "results",
+    "---Shipped workflows---",
+    "changes",
+    "standards",
+    "tamm"
+  ]
 }

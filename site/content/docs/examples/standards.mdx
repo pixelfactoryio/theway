@@ -3,7 +3,7 @@ title: Standards and project config
 description: "A global standard, a project standard and a project override on `my-api`, and what each phase lists."
 ---
 
-The project is `my-api`. `<home>` stands for the folder `theway path` prints.
+Standards belong to the shipped workflows. The project is `my-api`. `<home>` stands for the folder `theway path` prints.
 
 ## Files
 
@@ -59,7 +59,7 @@ $ theway standards develop
 - `test-first.md` applies to the develop phase only. Global files come before the project's.
 - `quality.md` is in neither list, because the project's `config.yaml` overrides the global one.
 - `core-principles.md`, `sre.md` and `web-development.md` are shipped opt-in standards that are off.
-- `develop.md`, `interaction.md`, `authority.md`, `commits.md` and `git-host.md` are never listed. The commands and prompts read them by path.
+- `develop.md`, `interaction.md`, `authority.md`, `commits.md` and `git-host.md` are never listed. They have no switch.
 
 ## Context
 
@@ -87,8 +87,6 @@ config:
     test_first:
       enabled: true
 ```
-
-`change_dir` names the change folder whether or not it exists.
 
 ## See also
 

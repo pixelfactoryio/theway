@@ -8,7 +8,6 @@ import { resolveLinkItems } from 'fumadocs-ui/layouts/shared';
 import { DashboardShot } from '@/components/dashboard-shot';
 import { InstallPill } from '@/components/install-pill';
 import { WorkflowDemo } from '@/components/workflow-demo';
-import { commandDescription } from '@/lib/commands';
 import { githubUrl } from '@/lib/layout.shared';
 import { inlineCode } from '@/lib/inline-code';
 import { column, installCommands, openGraphBase, pageUrl, tagline, title } from '@/lib/site';
@@ -21,9 +20,8 @@ export const metadata: Metadata = {
 /* The GitHub mark the docs' sidebar draws (Fumadocs' link item for `githubUrl`). */
 const githubMark = resolveLinkItems({ githubUrl }).find((item) => item.type === 'icon')?.icon;
 
-/* The example change every crop on the page follows. */
-const change = 'add-rate-limit';
-const changeDir = `~/.theway/projects/-home-you-code-my-api/changes/${change}`;
+/* The example every session crop on the page follows. */
+const change = 'add-rate-limiting';
 
 /* One line of a file crop: plain text, or a YAML key and its value. */
 type Line = { text: string; key?: string; dim?: boolean };
@@ -38,92 +36,27 @@ type Entry =
 
 type Crop = { kind: 'file'; path: string; language: string; lines: Line[] } | { kind: 'session'; entries: Entry[] };
 
-type Stage = { command: string; body: ReactNode; facts: [string, ReactNode][]; crop: Crop };
-
-const stages: Stage[] = [
-  {
-    command: '/theway:engineering',
-    body: (
-      <>
-        Writes the spec and the tasks of a change from your request. Two critic agents review them. It writes no
-        code.
-      </>
-    ),
-    facts: [
-      ['Workflow', <code key="w">engineering</code>],
-      ['Review lenses', 'grounding, implementability'],
-      ['Small change', <code key="l">--light</code>],
-    ],
-    crop: {
-      kind: 'file',
-      path: `${changeDir}/change.yaml`,
-      language: 'YAML',
-      lines: [
-        { key: 'version', text: 'theway.change/v1beta1' },
-        { key: 'description', text: 'Limit each client IP to 60 requests per minute' },
-        { key: 'tasks', text: '' },
-        { text: '  - text: Add the limiter middleware' },
-        { text: '  - text: Read the limits from the config' },
-        { text: '  - text: Return 429 with Retry-After' },
-      ],
-    },
-  },
-  {
-    command: '/theway:workflow',
-    body: (
-      <>
-        Runs a workflow on a change. With <code>develop</code>, the default, Claude does the tasks in your session and
-        commits nothing. With <code>agents</code>, agents implement the tasks on a feature branch, review the diff,
-        open the pull request and fix failed CI checks.
-      </>
-    ),
-    facts: [
-      ['Merging', 'You merge the pull request. In a series, Claude asks before each merge, then merges on your yes.'],
-    ],
-    crop: {
-      kind: 'session',
-      entries: [
-        { kind: 'prompt', text: `/theway:workflow --workflow agents ${change}` },
-        { kind: 'report', label: '1.branch', result: 'pass' },
-        { kind: 'report', label: '2.implement', result: 'pass', note: '3 commits' },
-        { kind: 'report', label: '3.review[prompts/conformance.md]', result: 'pass' },
-        { kind: 'report', label: '3.review[prompts/correctness.md]', result: 'pass' },
-        { kind: 'report', label: '4.triage', result: 'fail', note: '1 confirmed' },
-        { kind: 'report', label: '4.fix-review', result: 'pass' },
-        { kind: 'report', label: '4.triage (round 2)', result: 'pass' },
-        { kind: 'report', label: '5.open-pr', result: 'pass', note: 'PR #42' },
-        { kind: 'report', label: '6.ci', result: 'pass' },
-        { kind: 'message', text: 'PR #42 is open and CI passes.' },
-      ],
-    },
-  },
-  {
-    command: '/theway:archive',
-    body: (
-      <>
-        Moves a finished change to a dated folder under <code>changes/archive/</code>.
-      </>
-    ),
-    facts: [
-      ['Open tasks', 'Archived only on your explicit yes'],
-    ],
-    crop: {
-      kind: 'session',
-      entries: [
-        { kind: 'prompt', text: `/theway:archive ${change}` },
-        { kind: 'tool', name: 'Bash', args: 'theway list', result: `${change}       3 files   3/3 tasks done` },
-        {
-          kind: 'tool',
-          name: 'Bash',
-          args: `theway archive ${change}`,
-          result: `Archived: /home/you/.theway/projects/-home-you-code-my-api/changes/archive/2026-11-26-${change}`,
-        },
-      ],
-    },
-  },
+/* One run of the shipped agents workflow: the steps of the file crop above it, in the file's order. */
+const run: Entry[] = [
+  { kind: 'prompt', text: `/theway:workflow --workflow agents ${change}` },
+  { kind: 'report', label: '1.branch', result: 'pass' },
+  { kind: 'report', label: '2.implement', result: 'pass', note: '3 commits' },
+  { kind: 'report', label: '3.review[prompts/conformance.md]', result: 'pass' },
+  { kind: 'report', label: '3.review[prompts/correctness.md]', result: 'pass' },
+  { kind: 'report', label: '4.triage', result: 'fail', note: '1 confirmed' },
+  { kind: 'report', label: '4.fix-review', result: 'pass' },
+  { kind: 'report', label: '4.triage (round 2)', result: 'pass' },
+  { kind: 'report', label: '5.open-pr', result: 'pass', note: 'PR #42' },
+  { kind: 'report', label: '6.ci', result: 'pass' },
+  { kind: 'message', text: 'PR #42 is open and CI passes.' },
 ];
 
-const commands = ['engineering', 'workflow', 'list', 'archive', 'document'];
+/* The three results of a step, each with its one consequence. */
+const results: [string, string][] = [
+  ['pass', 'the next step runs'],
+  ['fail', 'the step’s fix runs, then the step again; with no fix, the run fails'],
+  ['blocked', 'the run stops and comes back to you'],
+];
 
 /* The shipped agents workflow, read at build time from the repository, so the crop is the real file. */
 const agentsWorkflow: Line[] = readFileSync(join(process.cwd(), '..', 'plugin', 'home', 'workflows', 'agents.yaml'), 'utf-8')
@@ -141,7 +74,7 @@ const stepKeys: [string, string][] = [
   ['runs-on', 'session or agents'],
   ['model', 'opus, sonnet or haiku'],
   ['matrix', 'one run of the step per value'],
-  ['on-fail', 'the prompt that runs when the step fails'],
+  ['on-fail', 'the fix that runs when the step fails'],
   ['tries', 'how many times on-fail runs, at most'],
 ];
 
@@ -151,7 +84,7 @@ type LoopStep = { who: string; text: string; repeat?: string; crop: Crop };
 const loop: LoopStep[] = [
   {
     who: 'prompts/review.md',
-    text: 'One agent per lens reviews the diff against `spec.md` and the project’s standards.',
+    text: 'Two agents review the diff, one against `spec.md`, one for correctness. A review answers `pass` and puts its findings in its report.',
     crop: {
       kind: 'session',
       entries: [
@@ -189,15 +122,53 @@ const loop: LoopStep[] = [
   },
 ];
 
-const startHere: [string, string, string][] = [
-  ['Installation', 'Install, update, pin a version, uninstall.', '/docs/installation/'],
+/* The other parts of a workflow, each with the docs section or the example that shows it. */
+const more: [string, string, string][] = [
   [
-    'A full change',
-    'Rate limiting added to a small Node API, from the request to the tests.',
-    '/docs/examples/full-change/',
+    'Session or agents',
+    'A step is done by Claude in your session, or by a separate agent on the model you choose.',
+    '/docs/concepts/steps/#session-or-agents',
   ],
-  ['Workflows', 'The keys of a workflow file and of a prompt header.', '/docs/concepts/workflows/'],
-  ['Configuration', 'Every key of `config.yaml`, with its default.', '/docs/configuration/'],
+  [
+    'Matrix',
+    'One step run several times, once per value in a list you give it. Through agents, the runs go in parallel.',
+    '/docs/examples/workflow/#matrix',
+  ],
+  ['Inputs', 'What you give a workflow when you run it, such as the file to test.', '/docs/concepts/workflows/#inputs'],
+  ['Reports', 'What a step says when it ends. Every later step reads it.', '/docs/concepts/results/#reports'],
+  [
+    'One project',
+    'A project’s own version of a workflow or a prompt replaces the general one.',
+    '/docs/examples/own-workflow/#for-one-project',
+  ],
+];
+
+/* The four workflows theway ships, each with the docs page that shows a run of it. */
+const shipped: [string, string, string][] = [
+  [
+    'engineering',
+    'Claude writes a spec and its ordered tasks from your request, and two critic agents review them.',
+    '/docs/commands/engineering/',
+  ],
+  ['engineering-light', 'The same for a small change with nothing to decide, with a short spec and one critic.', '/docs/examples/light-fix/'],
+  ['develop', 'Claude does the tasks in your session and commits nothing.', '/docs/examples/full-change/'],
+  [
+    'agents',
+    'Agents do the tasks on a branch, review the diff, open the pull request and fix failed checks.',
+    '/docs/examples/workflow/',
+  ],
+];
+
+const examples: [string, string, string][] = [
+  ['A workflow of your own', 'Three prompts, the workflow, its check and a run.', '/docs/examples/own-workflow/'],
+  ['A failed step and its fix', '`matrix`, `on-fail` and `tries` in a run of `agents`.', '/docs/examples/workflow/'],
+  ['A blocked run', 'A step that needs your decision stops the run.', '/docs/examples/escalation/'],
+];
+
+const docs: [string, string, string][] = [
+  ['Installation', 'Install, update, pin a version, uninstall.', '/docs/installation/'],
+  ['Workflows', 'How to write a workflow.', '/docs/concepts/workflows/'],
+  ['CLI', 'Every `theway` command, with its output and errors.', '/docs/cli/'],
 ];
 
 const h2 = 'text-balance text-title font-semibold tracking-display';
@@ -207,8 +178,6 @@ const window = 'overflow-hidden rounded-xl border border-line bg-panel shadow-pa
 const codeInk = '[&_code]:font-mono [&_code]:text-code [&_code]:text-ink';
 /* Inline code in running text: the docs' surface, the ink at 7% with 4px corners and 2px across. */
 const prose = `${codeInk} [&_code]:rounded-[4px] [&_code]:bg-[color-mix(in_oklab,var(--foreground)_7%,transparent)] [&_code]:px-0.5 [&_code]:box-decoration-clone`;
-/* A name set as code in a section heading: mono a step under the heading's size, on the inline code's surface. */
-const headingCode = '[&_code]:rounded-md [&_code]:bg-[color-mix(in_oklab,var(--foreground)_7%,transparent)] [&_code]:px-1.5 [&_code]:font-mono [&_code]:text-[0.875em]';
 /* Running text keeps one measure per size: about 74 characters of the 17px lead, 75 of the 15px text. */
 const leadMeasure = 'max-w-[36rem]';
 const textMeasure = 'max-w-[33rem]';
@@ -319,7 +288,7 @@ function SessionCrop({ entries }: { entries: Entry[] }) {
 }
 
 /*
- * Key/value rows under a stage's or a section's text: the key on one line at the left, the value at the right, wrapping.
+ * Key/value rows under a section's text: the key on one line at the left, the value at the right, wrapping.
  * The keys are in the secondary ink with the values' code in the ink, or (`monoKeys`) mono in the ink over values in the
  * secondary ink.
  */
@@ -336,23 +305,8 @@ function FactRows({ rows, monoKeys = false }: { rows: [string, ReactNode][]; mon
   );
 }
 
-function StageRow({ stage }: { stage: Stage }) {
-  return (
-    <div className="grid gap-8 lg:grid-cols-12 lg:gap-12">
-      <div className={`flex flex-col ${textMeasure} lg:col-span-5 lg:pt-2`}>
-        <h3 className="font-mono text-[1.375rem] font-semibold leading-7 tracking-[-0.015em]">{stage.command}</h3>
-        <p className={`mt-3 text-pretty text-ui text-dim ${prose}`}>{stage.body}</p>
-        <FactRows rows={stage.facts} />
-      </div>
-      <div className="min-w-0 lg:col-span-7">
-        {stage.crop.kind === 'file' ? <FileCrop crop={stage.crop} /> : <SessionCrop entries={stage.crop.entries} />}
-      </div>
-    </div>
-  );
-}
-
 /* A list of links as the dashboard's rows: one line each on the panel, the name, its description, an arrow. */
-function LinkRows({ rows, mono = false }: { rows: [string, string, string][]; mono?: boolean }) {
+function LinkRows({ rows, mono = false, wide = false }: { rows: [string, string, string][]; mono?: boolean; wide?: boolean }) {
   return (
     <ul className="overflow-hidden rounded-xl border border-line bg-panel shadow-panel">
       {rows.map(([name, description, href]) => (
@@ -362,7 +316,7 @@ function LinkRows({ rows, mono = false }: { rows: [string, string, string][]; mo
             className="group flex items-center gap-4 px-4 py-3 transition-colors hover:bg-hover focus-visible:-outline-offset-2 md:px-5"
           >
             <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
-              <span className={`shrink-0 sm:w-44 ${mono ? 'font-mono text-code' : 'text-ui font-medium'}`}>{name}</span>
+              <span className={`shrink-0 ${wide ? 'sm:w-52' : 'sm:w-44'} ${mono ? 'font-mono text-code' : 'text-ui font-medium'}`}>{name}</span>
               <span className={`text-pretty text-[14px] text-dim ${prose}`}>{inlineCode(description)}</span>
             </span>
             <ArrowRight
@@ -377,25 +331,19 @@ function LinkRows({ rows, mono = false }: { rows: [string, string, string][]; mo
 }
 
 export default function HomePage() {
-  const commandRows: [string, string, string][] = commands.map((name) => [
-    `/theway:${name}`,
-    commandDescription(name),
-    `/docs/commands/${name}/`,
-  ]);
-
   return (
     <div className="flex flex-1 flex-col">
       {/* Everything on the centre line from 768px, the demo across the column below */}
       <section aria-labelledby="hero" className={`${column} pt-12 md:pt-20`}>
         <div className="mx-auto flex max-w-[54rem] flex-col md:items-center md:text-center">
           <h1 id="hero" className="text-pretty text-display-sm font-semibold tracking-display md:text-balance md:text-display">
-            A Claude Code plugin that runs every change through the same&nbsp;steps
+            A Claude Code plugin for predictable runs and failure&nbsp;handling
           </h1>
           <p className={`mt-5 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
             Claude Code writes code fast, but it follows a process only when you drive it. In every session you ask
             for the spec, then the review, then the CI fix, and a step you forget does not happen. With theway, you
-            write that process once, as a workflow. Claude Code runs every step of it on each change, and stops when a
-            decision is yours.
+            write that process as a workflow and Claude Code follows it. Every run goes through the same steps in the
+            same order, and a failed step is handled the way you decided.
           </p>
           <InstallPill commands={installCommands} className="mt-8 w-full text-left" />
           <div className="mt-6 grid w-full gap-2.5 sm:flex sm:w-auto sm:gap-3">
@@ -403,7 +351,7 @@ export default function HomePage() {
               Read the docs
             </Link>
             <Link href="/docs/concepts/workflows/" className={`${button} border border-line bg-panel hover:bg-hover`}>
-              How a workflow runs
+              Write a workflow
             </Link>
           </div>
         </div>
@@ -417,16 +365,14 @@ export default function HomePage() {
           Workflows
         </h2>
         <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
-          A workflow lists the steps of a process, in the order they run. This one is <code>agents</code>, shipped
-          with theway. With it, a change goes from a new branch to a reviewed pull request, and agents fix the checks that fail.
+          A workflow is your development process, for Claude Code to follow. It decides which steps there are and in
+          what order, who does each step, what happens when a step fails, and when the run stops and comes back to
+          you.
         </p>
         <div className="mt-12 grid gap-8 md:mt-16 lg:grid-cols-12 lg:gap-12">
           <div className={`flex flex-col ${textMeasure} lg:col-span-5 lg:pt-2`}>
-            <p className={`text-pretty text-ui text-dim ${prose} [&_code]:whitespace-nowrap`}>
-              A step answers <code>pass</code>, <code>fail</code> or <code>blocked</code>. On <code>fail</code>, its{' '}
-              <code>on-fail</code> prompt runs, up to <code>tries</code> times. When <code>on-fail</code> answers{' '}
-              <code>pass</code>, the step runs again. A <code>fail</code> with no <code>on-fail</code> or no tries left
-              stops the run. So does <code>blocked</code>.
+            <p className={`text-pretty text-ui text-dim ${prose}`}>
+              This is <code>agents</code>, one of the workflows that ship with theway.
             </p>
             <FactRows rows={stepKeys} monoKeys />
           </div>
@@ -436,38 +382,52 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section aria-labelledby="dashboard" className={`${column} pt-24 md:pt-36`}>
-        <h2 id="dashboard" className={h2}>
-          Dashboard
+      <section aria-labelledby="predictable" className={`${column} pt-24 md:pt-36`}>
+        <h2 id="predictable" className={h2}>
+          Predictable runs
         </h2>
         <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
-          The changes, workflows and prompts of all your projects are kept outside your repositories, so the project
-          open in your editor shows none of them. <code>theway dashboard</code> serves a local page with the open
-          changes of every project, and you edit a change, a workflow or a prompt there. A workflow or a prompt keeps
-          its 20 previous versions.
+          Without a workflow, the process lives in the conversation. Claude decides at each moment what comes next, so
+          it can skip a step, change the order or call the work done early. In a workflow, the order of the steps and
+          what follows each result are fixed. They are not left to Claude’s judgment during the run.
         </p>
-        <DashboardShot
-          shot="change"
-          alt="The dashboard on a change, with its rendered spec, five tasks with two done and the details panel."
-          className={`mt-12 md:mt-16 ${window}`}
-        />
-        <Link
-          href="/docs/dashboard/"
-          className="mt-6 inline-flex min-h-6 items-center gap-1.5 text-ui font-medium text-[color-mix(in_oklab,var(--link)_85%,var(--foreground))] hover:underline"
-        >
-          The dashboard in the docs
-          <ArrowRight aria-hidden="true" className="size-4" />
-        </Link>
+        <div className="mt-12 grid gap-8 md:mt-16 lg:grid-cols-12 lg:gap-12">
+          <div className={`flex flex-col ${textMeasure} lg:col-span-5 lg:pt-2`}>
+            <p className={`text-pretty text-ui text-dim ${prose}`}>
+              This is a run of <code>agents</code>, started with <code>/theway:workflow</code>. It goes through the six
+              steps of the workflow above, in their order.
+            </p>
+            <p className={`mt-4 text-pretty text-ui text-dim ${prose}`}>
+              Each step is one narrow job that ends with one of three results, and each result has one consequence. For
+              the steps done by agents, a script goes through them and decides what comes next, and the model does the
+              work inside a step. A step in your session is done by Claude, which follows the same rules without the
+              script.
+            </p>
+            <FactRows rows={results} monoKeys />
+            <p className={`mt-6 text-pretty text-ui text-dim ${prose}`}>
+              Before the first step, theway checks the workflow and every prompt it uses. A workflow with a mistake
+              does not start.
+            </p>
+          </div>
+          <div className="min-w-0 lg:col-span-7">
+            <SessionCrop entries={run} />
+          </div>
+        </div>
       </section>
 
       <section aria-labelledby="loop" className={`${column} pt-24 md:pt-36`}>
-        <h2 id="loop" className={`${h2} ${headingCode}`}>
-          An example review in the <code>agents</code> workflow
+        <h2 id="loop" className={h2}>
+          Failure handling
         </h2>
         <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
-          An agent that reviews a diff reports some findings that are not real. In the shipped <code>agents</code>{' '}
-          workflow, a second agent checks each finding against the code before anything is fixed. These three steps
-          ran on the change <code className="whitespace-nowrap">add-rate-limit</code>.
+          Without a workflow, a failure in the middle of the process comes back to you. You read the output, ask for a
+          fix, then ask for the step again. In a workflow, you name a fix and a number of tries for a step, and the run
+          does that loop itself.
+        </p>
+        <p className={`mt-4 ${leadMeasure} text-pretty text-ui text-dim ${prose}`}>
+          In <code>agents</code>, <code>triage</code> names <code>fix-review</code> as its fix, with one try. When the
+          tries run out, the run ends as failed and tells you which step and why. Below are the review, the triage
+          and its fix from the run above.
         </p>
         <ol className="mt-12 md:mt-16">
           {loop.map((step, i) => (
@@ -499,35 +459,63 @@ export default function HomePage() {
         </ol>
       </section>
 
-      <section aria-labelledby="how" className={`${column} pt-24 md:pt-36`}>
-        <h2 id="how" className={h2}>
-          Commands
+      <section aria-labelledby="more" className={`${column} pt-24 md:pt-36`}>
+        <h2 id="more" className={h2}>
+          Also in a workflow
         </h2>
-        <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
-          From a one-line request, Claude makes its decisions while it codes, and you discover them in the diff. With
-          these commands, Claude writes them down first, in a change. A change is a spec and an ordered list of tasks,
-          kept outside the repository.
-        </p>
-        <ol className="mt-12 flex flex-col gap-20 md:mt-16 md:gap-28">
-          {stages.map((stage) => (
-            <li key={stage.command}>
-              <StageRow stage={stage} />
-            </li>
-          ))}
-        </ol>
+        <div className="mt-8">
+          <LinkRows rows={more} />
+        </div>
       </section>
 
-      <section aria-label="Commands and docs" className={`${column} grid gap-12 pt-24 md:pt-36 lg:grid-cols-2 lg:gap-8`}>
+      <section aria-labelledby="dashboard" className={`${column} pt-24 md:pt-36`}>
+        <h2 id="dashboard" className={h2}>
+          Workflow editor
+        </h2>
+        <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
+          Use the workflow editor to read and change a workflow as a picture of its steps. You add, remove or reorder
+          steps, choose who does each one and attach a fix to a step. The editor checks the workflow while you edit, so
+          a mistake is caught before any run. Run <code>theway dashboard</code> and open the URL it prints.
+        </p>
+        <DashboardShot
+          shot="workflow"
+          alt="The agents workflow in the workflow editor, with its steps as cards and the fix of the triage step beside it."
+          className={`mt-12 md:mt-16 ${window}`}
+        />
+        <Link
+          href="/docs/dashboard/"
+          className="mt-6 inline-flex min-h-6 items-center gap-1.5 text-ui font-medium text-[color-mix(in_oklab,var(--link)_85%,var(--foreground))] hover:underline"
+        >
+          The workflow editor in the docs
+          <ArrowRight aria-hidden="true" className="size-4" />
+        </Link>
+      </section>
+
+      <section aria-labelledby="how" className={`${column} pt-24 md:pt-36`}>
+        <h2 id="how" className={h2}>
+          Shipped workflows
+        </h2>
+        <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
+          theway ships four opinionated workflows. They follow one way of working, which is a spec before the code,
+          reviewed, then implemented and reviewed against that spec. They are ordinary workflows, so you can use them
+          as they are, edit them, or not use them at all.
+        </p>
+        <div className="mt-8">
+          <LinkRows rows={shipped} mono />
+        </div>
+      </section>
+
+      <section aria-label="Examples and docs" className={`${column} grid gap-12 pt-24 md:pt-36 lg:grid-cols-2 lg:gap-8`}>
         <div>
-          <h2 className={h2}>All commands</h2>
+          <h2 className={h2}>Examples</h2>
           <div className="mt-8">
-            <LinkRows rows={commandRows} mono />
+            <LinkRows rows={examples} wide />
           </div>
         </div>
         <div>
           <h2 className={h2}>Docs</h2>
           <div className="mt-8">
-            <LinkRows rows={startHere} />
+            <LinkRows rows={docs} />
           </div>
         </div>
       </section>

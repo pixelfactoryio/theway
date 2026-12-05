@@ -1,9 +1,9 @@
 ---
 title: Standards
-description: Markdown rule files the commands follow, their folders, `applies_to` and the `standards.<key>.enabled` switch.
+description: Rules Claude follows in the shipped workflows and `/theway:document`, so that you do not repeat them in each request.
 ---
 
-A rule such as "write the failing test first" has to be repeated in every request unless it is written where Claude reads it. A standard is a set of such rules. Claude follows the standards that apply to the command it runs, `/theway:engineering`, `/theway:workflow` or `/theway:document`.
+Standards belong to the [shipped workflows](../workflow.mdx). A rule such as "write the failing test first" has to be repeated in every request unless it is written where Claude reads it. A standard is a set of such rules. The prompts of the shipped workflows and the `/theway:document` command tell Claude and the agents to read the standards of their phase. The prompts of a workflow of your own read none unless they say so.
 
 ## Files
 
@@ -45,23 +45,23 @@ When a project file has the name of a global file, these rules apply.
 | Files | Behavior |
 |---|---|
 | `core-principles.md`, `sre.md`, `web-development.md`, `quality.md` | Opt-in, off by default. Your own file at one of these names counts as that opt-in standard. |
-| `interaction.md`, `develop.md`, `authority.md` | Claude reads `interaction.md` and the `theway authority` text in every command, and `develop.md` in every step of a change. Never listed, never switched. |
+| `interaction.md`, `develop.md`, `authority.md` | Claude reads `interaction.md` and the `theway authority` text in `/theway:workflow`, `/theway:document` and `/theway:archive`, and `develop.md` in every shipped step that reads `prompts/change.md`. Never listed, never switched. |
 | `commits.md`, `git-host.md` | [Convention standards](#convention-standards). |
 
 | Rule | |
 |---|---|
 | A global `authority.md` that `.shipped.json` does not list | Your own standard. `theway authority` then prints `authority.default.md`. |
 | Other shipped names, `*.default.md` copies | Never user standards. |
-| TAMM, the critics' lenses, the spec templates | [Prompts](./workflows.mdx#files-and-layering), not standards. |
+| TAMM, the critics' lenses, the spec templates | [Prompts](./workflows.mdx#for-one-project), not standards. |
 
 ## applies_to
 
 `applies_to` is optional frontmatter. It limits a user standard or an opt-in standard to some phases.
 
-| Phase | Command |
+| Phase | Read by |
 |---|---|
-| `engineering` | `/theway:engineering`, with or without `--light` |
-| `develop` | `/theway:workflow` |
+| `engineering` | The prompts of `engineering` and `engineering-light`, run by `/theway:engineering` |
+| `develop` | The prompts of `develop` and `agents` |
 | `document` | `/theway:document` |
 
 ```markdown
@@ -107,7 +107,7 @@ standards:
 
 ## Convention standards
 
-Claude follows two convention standards in the shipped `/theway:workflow` prompts.
+The prompts of the shipped workflows refer to two convention standards.
 
 | File | Holds |
 |---|---|
@@ -137,7 +137,7 @@ A project `git-host.md` for GitLab keeps the nine headings:
 
 ## Standards per phase
 
-[`theway standards <phase>`](../cli.mdx#standards) prints the paths that a command of that phase reads. [`theway context <phase>`](../cli.mdx#context) gives the same paths in its `standards` list.
+[`theway standards <phase>`](../cli.mdx#standards) prints the paths of the enabled standards of that phase. [`theway context <phase>`](../cli.mdx#context) gives the same paths in its `standards` list.
 
 ## See also
 
