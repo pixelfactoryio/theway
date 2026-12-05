@@ -279,6 +279,8 @@ const OnFailFormSchema = z.object({
   value: z.string(),
   /** The prompt it names, found in the workflow's context; `null` when none is. */
   prompt: PromptKeySchema.nullable(),
+  /** Its `uses` names a prompt of another repository (`<owner>/<repo>/<path>.md@<ref>`), locked or not. */
+  remote: z.boolean(),
   with: WithFormSchema,
   model: z.string().nullable(),
 })
@@ -292,6 +294,8 @@ export const StepFormSchema = z.union([
     uses: z.string().nullable(),
     /** The prompt its `uses` names, found in the workflow's context; `null` when none is. */
     prompt: PromptKeySchema.nullable(),
+    /** Its `uses` names a prompt of another repository (`<owner>/<repo>/<path>.md@<ref>`), locked or not. */
+    remote: z.boolean(),
     runsOn: z.string().nullable(),
     model: z.string().nullable(),
     with: WithFormSchema,
@@ -333,8 +337,8 @@ export type WorkflowForm = z.infer<typeof WorkflowFormSchema>
 /**
  * A workflow's text as its page shows it: the drawing, or the reason it cannot be drawn; whether it sets the default
  * (read from the text, so a default file that cannot be drawn still carries its badge); whether it holds an anchor or an
- * alias (the canvas then edits nothing); the Workflow panel's form (`null` when the root is not a map) and each step's
- * form, in the order of `steps`.
+ * alias (the canvas then edits nothing); the Workflow panel's form (`null` when the root is not a map), each step's
+ * form, in the order of `steps`, and the root `uses` of a workflow that points to a workflow of another repository.
  */
 export const WorkflowViewSchema = z.object({
   drawing: DrawingSchema.nullable(),
@@ -343,6 +347,8 @@ export const WorkflowViewSchema = z.object({
   anchors: z.boolean(),
   form: WorkflowFormSchema.nullable(),
   steps: z.array(StepFormSchema),
+  /** The root `uses` as written when it names a workflow of another repository (`<owner>/<repo>/<path>.yaml@<ref>`), else `null`. */
+  uses: z.string().nullable(),
 })
 export type WorkflowView = z.infer<typeof WorkflowViewSchema>
 

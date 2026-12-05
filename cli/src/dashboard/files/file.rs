@@ -6,11 +6,14 @@ use std::fs;
 
 use crate::ids::{ProjectKey, PromptName, StepFileName, WorkflowName};
 use crate::io::{Overlay, is_file, read_bytes};
+use crate::language::RemoteFiles;
+use crate::language::schema::remote_ref;
 use crate::store::files::sha256;
+use crate::yaml::text::{Doc, Node};
 
 use crate::dashboard::context::{Answer, Ctx};
 use crate::dashboard::edit::apply_workflow_edit;
-use crate::dashboard::find_prompt::PromptHead;
+use crate::dashboard::find_prompt::{PromptHead, RemoteHead, RemoteHeads};
 use crate::dashboard::requests::WorkflowEdit;
 use crate::dashboard::view::workflow_view;
 
@@ -65,6 +68,44 @@ fn prompt_heads(ctx: &Ctx) -> Vec<PromptHead> {
         .collect()
 }
 
+/// The header fields of each remote prompt a workflow's steps and on-fails name that the lock resolves, by its `uses`
+/// as written; nothing is fetched.
+fn remote_heads(ctx: &Ctx, text: &str) -> RemoteHeads {
+    let doc = Doc::parse(text);
+    let Some(steps) = doc.root.as_ref().and_then(|r| r.get("steps")) else {
+        return RemoteHeads::new();
+    };
+    let mut files = RemoteFiles::new(&ctx.home);
+    let mut heads = RemoteHeads::new();
+    for step in steps.items() {
+        let on_fail = step.get("on-fail");
+        let named = [
+            step.get("uses"),
+            on_fail.and_then(|o| if o.is_map() { o.get("uses") } else { Some(o) }),
+        ];
+        for uses in named.into_iter().flatten().filter_map(Node::str) {
+            if heads.contains_key(uses) {
+                continue;
+            }
+            let Some(r) = remote_ref(uses, ".md") else {
+                continue;
+            };
+            let Some(bytes) = files.file(&r).and_then(|f| read_bytes(&f)) else {
+                continue;
+            };
+            let h = prompt_header(&String::from_utf8_lossy(&bytes));
+            heads.insert(
+                uses.to_string(),
+                RemoteHead {
+                    description: h.description,
+                    model: h.model,
+                },
+            );
+        }
+    }
+    heads
+}
+
 /// The view of the workflow of `project` holding `text`, with its check lines `errors`.
 fn view_of(
     ctx: &Ctx,
@@ -73,7 +114,13 @@ fn view_of(
     errors: &[(String, Option<usize>)],
 ) -> Json {
     let lines: Vec<String> = errors.iter().map(|(t, _)| t.clone()).collect();
-    workflow_view(text, &lines, &prompt_heads(ctx), project)
+    workflow_view(
+        text,
+        &lines,
+        &prompt_heads(ctx),
+        &remote_heads(ctx, text),
+        project,
+    )
 }
 
 fn errors_json(errors: &[(String, Option<usize>)]) -> Json {

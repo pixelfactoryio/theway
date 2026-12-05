@@ -6,10 +6,10 @@ use serde_json::{Value as Json, json};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 
-use crate::dashboard::find_prompt::{PromptHead, find_prompt};
+use crate::dashboard::find_prompt::{PromptHead, RemoteHeads, find_prompt};
 use crate::ids::ProjectKey;
 use crate::language::schema::{
-    RunsOn, VERSION, is_default_workflow, matrix_of, prompt_ref, step_runs_on,
+    RunsOn, VERSION, is_default_workflow, matrix_of, prompt_ref, remote_prompt_ref, step_runs_on,
 };
 use crate::yaml::text::{Doc, Node, Value, key_text};
 
@@ -114,11 +114,13 @@ fn with_of(doc: &Doc<'_>, node: Option<&Node>) -> Json {
     )
 }
 
-/// The name, code flag, prompt and shown value of a `uses`-like node: the prompt's name, or the YAML source text.
+/// The name, code flag, prompt and shown value of a `uses`-like node: the prompt's name, or the YAML source text; and
+/// the value as written when it names a remote prompt.
 struct Named {
     name: String,
     code: bool,
     prompt: Option<String>,
+    remote: Option<String>,
     shown: Json,
 }
 
@@ -128,6 +130,7 @@ fn named(doc: &Doc<'_>, node: Option<&Node>, missing: &str) -> Named {
             name: missing.to_string(),
             code: false,
             prompt: None,
+            remote: None,
             shown: Json::Null,
         };
     };
@@ -137,6 +140,7 @@ fn named(doc: &Doc<'_>, node: Option<&Node>, missing: &str) -> Named {
             name: r.to_string(),
             code: false,
             prompt: Some(r.to_string()),
+            remote: None,
         };
     }
     let source = doc.source(Some(node));
@@ -145,7 +149,17 @@ fn named(doc: &Doc<'_>, node: Option<&Node>, missing: &str) -> Named {
         name: source,
         code: true,
         prompt: None,
+        remote: remote_prompt_ref(node.scalar())
+            .and(node.str())
+            .map(str::to_string),
     }
+}
+
+/// What a card shows of the prompt it names: its description and model.
+#[derive(Clone, Copy, Default)]
+struct Head<'a> {
+    description: Option<&'a str>,
+    model: Option<&'a str>,
 }
 
 /// The step and on-fail lines of each step, and the workflow's own lines.
@@ -189,12 +203,13 @@ pub fn is_default_text(doc: &Doc<'_>) -> bool {
 
 /// The drawing of a workflow's parsed text as JSON, or the reason it cannot be drawn: its YAML does not parse, its root is
 /// not a map, its `version` is not `theway.workflow/v1beta1`, or its `steps` is present and neither null nor a list.
-/// `lines` are the file's check lines (each without its own file's prefix); `prompts` the prompts list, `project` the
-/// workflow's project (`None` for a global one).
+/// `lines` are the file's check lines (each without its own file's prefix); `prompts` the prompts list, `remote` the
+/// remote prompts the lock resolves, `project` the workflow's project (`None` for a global one).
 pub fn draw_workflow(
     doc: &Doc<'_>,
     lines: &[String],
     prompts: &[PromptHead],
+    remote: &RemoteHeads,
     project: Option<&ProjectKey>,
 ) -> Result<Json, String> {
     let first = lines.first().cloned();
@@ -223,7 +238,26 @@ pub fn draw_workflow(
     let split = split_lines(lines);
     let workflow_runs_on = step_runs_on(runs_on_input(doc, root).as_ref(), None);
     let project = project.map(ProjectKey::as_str);
-    let prompt = |name: Option<&str>| name.and_then(|n| find_prompt(prompts, project, n));
+    // A card's prompt: a local one of the prompts list, else a remote one the lock resolves.
+    let head = |n: &Named| -> Head<'_> {
+        if let Some(p) = n
+            .prompt
+            .as_deref()
+            .and_then(|x| find_prompt(prompts, project, x))
+        {
+            return Head {
+                description: p.description.as_deref(),
+                model: p.model.as_deref(),
+            };
+        }
+        n.remote
+            .as_ref()
+            .and_then(|u| remote.get(u))
+            .map_or_else(Head::default, |r| Head {
+                description: r.description.as_deref(),
+                model: r.model.as_deref(),
+            })
+    };
     let src = |n: Option<&Node>| doc.source(n);
 
     let input_fields: Vec<Json> = match root.get("inputs") {
@@ -278,7 +312,7 @@ pub fn draw_workflow(
                 });
             }
             let uses = named(doc, raw.get("uses"), "No prompt");
-            let p = prompt(uses.prompt.as_deref());
+            let p = head(&uses);
             let step_runs_on_raw = raw.get("runs-on").and_then(Node::str);
             let runs_on = step_runs_on(runs_on_input(doc, raw).as_ref(), workflow_runs_on)
                 .map(RunsOn::as_str);
@@ -304,9 +338,11 @@ pub fn draw_workflow(
             if let Some(of) = raw.get("on-fail") {
                 let mut of_with = Json::Null;
                 let mut of_model: Option<&str> = None;
-                let card = if let Some(r) = prompt_ref(of.scalar()) {
+                let card = if prompt_ref(of.scalar()).is_some()
+                    || remote_prompt_ref(of.scalar()).is_some()
+                {
                     let card = named(doc, Some(of), "No prompt");
-                    on_fail_shown = shown_prompt(r.as_str());
+                    on_fail_shown = card.shown.clone();
                     card
                 } else if of.is_map() && of.has("uses") {
                     let card = named(doc, of.get("uses"), "No prompt");
@@ -326,14 +362,15 @@ pub fn draw_workflow(
                         name: source,
                         code: true,
                         prompt: None,
+                        remote: None,
                     }
                 };
-                let op = prompt(card.prompt.as_deref());
-                let model = of_model.or_else(|| op.and_then(|o| o.model.as_deref()));
+                let op = head(&card);
+                let model = of_model.or(op.model);
                 on_fail = json!({
                     "name": card.name,
                     "code": card.code,
-                    "description": op.and_then(|o| o.description.clone()),
+                    "description": op.description,
                     "badge": badge_of(runs_on, model),
                     "errors": lines_of(&split.on_fail, index),
                     "uses": card.shown,
@@ -342,7 +379,7 @@ pub fn draw_workflow(
                 });
             }
             let tries = raw.get("tries").map(|t| src(Some(t)));
-            let model = step_model.or_else(|| p.and_then(|x| x.model.as_deref()));
+            let model = step_model.or(p.model);
             let mut errs = errors;
             if on_fail.is_null() {
                 errs.extend(lines_of(&split.on_fail, index));
@@ -358,7 +395,7 @@ pub fn draw_workflow(
                 "valid": true,
                 "name": uses.name,
                 "code": uses.code,
-                "description": p.and_then(|x| x.description.clone()),
+                "description": p.description,
                 "badge": badge_of(runs_on, model),
                 "target": runs_on,
                 "matrix": matrix,

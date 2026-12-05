@@ -153,6 +153,27 @@ pub(super) fn locate(
     Some((file, root))
 }
 
+/// The files of remote refs as a check finds them: through `<home>/lock.yaml`, read once, and the cache or the folder
+/// an entry holds. Nothing is fetched, and a ref a check would refuse has no file.
+pub struct RemoteFiles<'a> {
+    home: &'a Path,
+    slot: LockSlot,
+}
+
+impl<'a> RemoteFiles<'a> {
+    pub fn new(home: &'a Path) -> Self {
+        Self {
+            home,
+            slot: LockSlot::default(),
+        }
+    }
+
+    /// The file `r` names, `None` when the lock, the cache or the folder does not hold it.
+    pub fn file(&mut self, r: &RemoteRef) -> Option<PathBuf> {
+        locate(self.home, &mut self.slot, r, "", &mut Vec::new()).map(|(file, _)| file)
+    }
+}
+
 /// The prompt a `uses` value names, read and checked once per file: an error line (`<rel>: <where>: <message>`) for
 /// a bad value, a missing file, or a remote ref the lock or the cache does not hold goes to `out`, and so does each
 /// error of the prompt file itself, under its `uses`. `None` when the prompt cannot be used.
