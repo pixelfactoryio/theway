@@ -68,7 +68,7 @@ theway workflow tests --input file=src/rate-limit.js   # print resolved
 | `steps` | yes, unless `uses` is set | Non-empty list of [steps](./steps.mdx#steps) |
 | `inputs` | no | Map of input name to declaration. See [Inputs](#inputs). |
 | `default` | no | `true` makes this the workflow that runs without `--workflow`. Only one workflow, across the project and the home, sets it. The shipped `develop` does. |
-| `uses` | no | A workflow of another repository, `<owner>/<repo>/<path>.yaml@<ref>`, that this workflow runs: its inputs, `runs-on` and steps. Refused with `runs-on`, `steps` and `inputs`, and in a workflow of a repository. |
+| `uses` | no | A workflow of another repository, `<owner>/<repo>/<path>.yaml@<ref>`, that this workflow runs: its inputs, `runs-on` and steps. Refused with `runs-on`, `steps` and `inputs`, and in a workflow of a repository. See [Repositories](./repositories.mdx#workflows-by-ref). |
 | `with` | no | Only with `uses`. Map of an input of that workflow to a value, a non-empty string, a number or a boolean, with no reference. The value becomes the input's default, and the input is no longer required. |
 
 Any other key is an error.
@@ -165,4 +165,4 @@ theway: workflows/<name>.yaml: theway.workflow/v1 is no longer read: rewrite it 
 
 ## See also
 
-[Steps and prompts](./steps.mdx), [Results and failure handling](./results.mdx), [`/theway:workflow`](../commands/workflow.mdx), [A workflow of your own](../examples/own-workflow.mdx).
+[Steps and prompts](./steps.mdx), [Results and failure handling](./results.mdx), [Repositories](./repositories.mdx), [`/theway:workflow`](../commands/workflow.mdx), [A workflow of your own](../examples/own-workflow.mdx).

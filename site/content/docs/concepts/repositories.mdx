@@ -1,0 +1,141 @@
+---
+title: Repositories
+description: Prompts and workflows of another repository, used by ref and locked to a commit, and a repository of your own.
+---
+
+A prompt or a workflow that someone else maintains is usually copied by hand, and the copy does not follow its source: a fix made upstream never reaches it. A workflow can name the file in its repository by ref instead. You lock the ref to a commit, and every run reads that commit until you update the lock.
+
+## Refs
+
+```text
+<owner>/<repo>/<path>@<ref>
+```
+
+| Part | Value |
+|---|---|
+| `<owner>/<repo>` | `https://github.com/<owner>/<repo>`. GitHub only. |
+| `<path>` | The file's path in the repository: a prompt (`.md`) or a workflow (`.yaml`). |
+| `<ref>` | A tag, a branch or a full commit SHA. A tag wins over a branch of the same name. |
+
+| Place | Names | Example |
+|---|---|---|
+| A step's `uses` | A prompt | `uses: acme/release-tools/prompts/tag.md@v2` |
+| A fix's `uses` | A prompt | `on-fail: acme/release-tools/prompts/fix-tag.md@v2` |
+| `--workflow` | A workflow | `/theway:workflow --workflow acme/release-tools/workflows/release.yaml@v2` |
+| A pointer's `uses` | A workflow | `uses: acme/release-tools/workflows/release.yaml@v2` |
+
+A step and its fix, each using a prompt of `acme/release-tools`:
+
+```yaml
+version: theway.workflow/v1beta1
+description: Tag a release
+runs-on: session
+steps:
+  - uses: acme/release-tools/prompts/tag.md@v2
+    on-fail: acme/release-tools/prompts/fix-tag.md@v2
+    tries: 2
+```
+
+## The lock
+
+`<home>/lock.yaml` records the commit of each ref:
+
+```yaml
+version: theway.lock/v1beta1
+repositories:
+  acme/release-tools@v2:
+    sha: 41d0a7c9e25b8f1364a0d7e9b2c5f8a1d3e6b790
+```
+
+| Command | Does |
+|---|---|
+| `theway lock <owner>/<repo>@<ref>` | Resolves the ref, adds its entry and writes the commit to the cache. An entry already there never moves. |
+| `theway lock --update <owner>/<repo>@<ref>` | Moves the entry to the commit the ref names now, and prints the files added, changed and removed. With no ref, every entry. |
+| `theway unlock <owner>/<repo>@<ref>` | Removes the entry. |
+
+| Rule | |
+|---|---|
+| A run | Never fetches. The check before a run refuses a ref that is not locked, with its line. |
+| `git` | Needed on the PATH. The fetch uses your `git`, with its configuration and credentials: a repository your `git` can read can be locked, private ones included. |
+
+```text
+theway: workflows/release.yaml: steps[0].uses: acme/release-tools@v2 is not locked; run theway lock acme/release-tools@v2
+```
+
+See [`lock`](../cli.mdx#lock) and [`unlock`](../cli.mdx#unlock) for every option and line.
+
+## The cache
+
+| Rule | |
+|---|---|
+| Where | `<home>/cache/<owner>/<repo>/<sha>/`, one folder per commit. |
+| Written | Once, by `theway lock`. A run only reads it. |
+| Disposable | Delete it at will: `theway lock <owner>/<repo>@<ref>` writes it again from the lock, at the same commit. |
+| Files | A symlink becomes a regular file holding its target. Submodule and LFS content is not fetched. |
+
+## Paths in a remote prompt
+
+| Rule | |
+|---|---|
+| A relative path | Read from the prompt's repository only. Nothing in your project folder or your home replaces a file of the repository. |
+| Given to the step | The repository's folder, your repository, the project folder and the home. A prompt can name a file of yours through one of them. |
+| A change of your own | Copy the prompt to your `prompts/` and use the copy, `prompts/<name>.md`. |
+
+## Workflows by ref
+
+A workflow of another repository runs by its ref, once its repository is locked:
+
+```text
+/theway:workflow --workflow acme/release-tools/workflows/release.yaml@v2
+theway workflow acme/release-tools/workflows/release.yaml@v2
+```
+
+A pointer is a workflow of yours that runs a workflow of another repository, under its own name:
+
+```yaml
+version: theway.workflow/v1beta1
+description: Release with the shared process
+uses: acme/release-tools/workflows/release.yaml@v2
+with:
+  channel: stable
+```
+
+| Key of a pointer | Value |
+|---|---|
+| `version`, `description` | Required, as in any workflow. |
+| `uses` | The workflow it runs, `<owner>/<repo>/<path>.yaml@<ref>`: its inputs, `runs-on` and steps. |
+| `with` | Values for its inputs. Each becomes the input's default, and the input is no longer required. A value given to the run wins. |
+| `default` | `true` makes the pointer the workflow that runs without `--workflow`. |
+| `runs-on`, `steps`, `inputs` | Refused. |
+
+| Rule | |
+|---|---|
+| Inside a workflow of a repository | `prompts/<name>.md` is `<root>/prompts/<name>.md`, a file of that repository. A pointer is refused there. |
+| A step | Uses a prompt, never a workflow. |
+
+## A repository of your own
+
+| | |
+|---|---|
+| What it holds | Prompts and workflows, in any GitHub repository. |
+| Layout | The `prompts/<name>.md` of its workflows live in `prompts/` at the repository's root. A ref names any other file by its path. |
+| Versions | Release tags with semantic versioning, such as `v2.1.0`, and a major tag, `v2`, moved to the current release, as [GitHub advises](https://docs.github.com/en/actions/how-tos/create-and-publish-actions/manage-custom-actions). Users on `@v2` get the new commit when they run `theway lock --update`. |
+| Before publishing | `theway lock <owner>/<repo>@<ref> --path <dir>` reads your folder in place of a commit, with the refs your workflows will use. Each `theway workflow` that reads it prints a warning. |
+| Its README | What its prompts need on the machine, such as a runtime or a Claude Code permission rule: theway installs nothing for a repository. |
+
+```text
+theway: warning: acme/release-tools@v2 is read from /Users/you/code/release-tools
+```
+
+## Trust
+
+| | |
+|---|---|
+| Locking | Makes the repository's prompts instructions for your runs, at that commit. |
+| A run | May do what its prompts say, inside your Claude Code permissions. theway does not review a repository. |
+| The other files | Data to the agents, never instructions. |
+| An update | Read the file list `theway lock --update` prints before you run the new commit. |
+
+## See also
+
+[Workflows](./workflows.mdx), [Steps and prompts](./steps.mdx), CLI: [`lock`](../cli.mdx#lock), [`unlock`](../cli.mdx#unlock), [`workflow`](../cli.mdx#workflow), [`/theway:workflow`](../commands/workflow.mdx).

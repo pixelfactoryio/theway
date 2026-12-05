@@ -986,6 +986,11 @@ Built on React Flow (`@xyflow/react`), its base styles in their own CSS layer.
 - **Add a step:** a round 20px "+" on `--card`, shadow xs, shown at rest on every line and under the last card.
 - **Minimap:** 160 × 100px, `--card`, a hairline, 8px corners, shadow md; nodes in `--border` (the selected one in `--ring`) with 3px corners, the area outside the view masked by `--canvas` at 70%.
 - **Fade and attribution:** cards and lines fade out over the canvas's last 40px (clear under 24px); React Flow's attribution sits there on the 16px gutter in `text-xs` secondary ink, on no background.
+- **Read on the YAML tab:** what the Editor tab cannot edit is read there under an `info` notice strip (`StateNotice`), the body `Edit it on the YAML tab.`, and edited on the YAML tab.
+  - A file with YAML anchors: `This file uses YAML anchors`; the canvas has no "+" and no step menu, the panel is the read-only Workflow or Step card.
+  - A workflow that points to a workflow of another repository: `This workflow runs a workflow of another repository`; the canvas draws its file, which has no step, with no "+"; the read-only Workflow card adds a `Uses` row with its ref in mono `text-xs`.
+  - A selected step that uses a prompt of another repository: `This step uses a prompt of another repository`; its panel is the read-only Step card, its name the ref in mono; its card keeps its menu, which moves and removes it.
+- **A fix of another repository** on a step the panel edits: the On fail select is disabled and shows the ref, with no `(invalid)` suffix, and `Edit this value on the YAML tab.` under it in `text-xs` secondary ink (`ON_YAML`, the note of every control that cannot show its value); the fix's `with` fields and model are not shown, and Tries stays editable.
 
 ### Documents
 
