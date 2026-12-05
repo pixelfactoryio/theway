@@ -778,3 +778,36 @@ steps:
     assert_eq!(with["z"], json!("line ${{ inputs.b }}\n"));
     assert_eq!(with["y"], json!("${{ inputs.b }}"));
 }
+
+#[test]
+fn an_input_field_set_and_an_input_renamed_keep_its_pattern_and_each() {
+    let text = "version: theway.workflow/v1beta1
+inputs:
+  tag:
+    description: The tag
+    pattern: '^v[0-9]+$'
+    each: true
+steps:
+  - uses: prompts/implement.md
+";
+    let kept = json!({ "pattern": "^v[0-9]+$", "each": true });
+    let both = |t: &str, name: &str| {
+        let v = value(t)["inputs"][name].clone();
+        json!({ "pattern": v["pattern"], "each": v["each"] })
+    };
+    let text_value = |s: &str| FieldValue::Text(s.to_string());
+    for (key, v) in [
+        (InputKey::Description, text_value("Another")),
+        (InputKey::Default, text_value("v1")),
+        (InputKey::Required, FieldValue::Bool(true)),
+        (InputKey::Type, text_value("change")),
+    ] {
+        let t = set_input_field(text, "tag", key, &v);
+        assert_ne!(t, text);
+        assert_eq!(both(&t, "tag"), kept);
+    }
+    let renamed = rename_input(text, "tag", "version");
+    assert!(value(&renamed)["inputs"].get("tag").is_none());
+    assert_eq!(both(&renamed, "version"), kept);
+    assert!(renamed.contains("    pattern: '^v[0-9]+$'\n    each: true\n"));
+}

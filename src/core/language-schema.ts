@@ -94,12 +94,17 @@ export type PromptInput = { description: string; required: boolean; default: str
 /** The header of a prompt file a workflow uses. */
 export type PromptHeader = { description: string; model: string | null; inputs: Record<string, PromptInput> }
 
-/** A workflow input as declared, with its value: set when the document is resolved, else `null`. */
+/**
+ * A workflow input as declared, with its value: set when the document is resolved, else `null`. `pattern` is the
+ * pattern as written, `null` when the input sets none.
+ */
 export type ResolvedInput = {
   description: string
   required: boolean
   default: string | null
   type: WorkflowInputType
+  pattern: string | null
+  each: boolean
   value: string | null
 }
 

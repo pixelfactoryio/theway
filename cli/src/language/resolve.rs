@@ -202,11 +202,17 @@ pub fn resolve_workflow_file(
                 escaped(n)
             )),
             Some(decl) => {
+                // The change-ID check first; the pattern only on a given value that passed it.
                 if decl.kind == InputKind::Change
                     && !missing(n, decl)
                     && let Err(reason) = ChangeId::parse(v)
                 {
                     errors.push(format!("--input {n}: {reason}"));
+                } else if !v.is_empty()
+                    && let Some(re) = &decl.pattern
+                    && !re.is_match(v)
+                {
+                    errors.push(format!("--input {n}: must match {}", escaped(re.as_str())));
                 }
             }
         }
@@ -241,6 +247,8 @@ pub fn resolve_workflow_file(
                 required: d.input.required,
                 default: d.input.default.clone(),
                 kind: d.kind,
+                pattern: d.pattern.as_ref().map(|re| re.as_str().to_string()),
+                each: d.each,
                 value: resolved.then_some(value),
             },
         );

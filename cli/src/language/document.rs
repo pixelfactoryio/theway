@@ -7,7 +7,8 @@ use crate::ids::WorkflowName;
 use crate::language::schema::{InputKind, Matrix, RunsOn};
 use crate::yaml::text::Value;
 
-/// A workflow input as declared, with its value: set when the document is resolved, else `None`.
+/// A workflow input as declared, with its value: set when the document is resolved, else `None`. `pattern` is the
+/// pattern as written, `None` when the input sets none.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ResolvedInput {
     pub description: String,
@@ -15,6 +16,8 @@ pub struct ResolvedInput {
     pub default: Option<String>,
     #[serde(rename = "type")]
     pub kind: InputKind,
+    pub pattern: Option<String>,
+    pub each: bool,
     pub value: Option<String>,
 }
 
