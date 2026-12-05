@@ -133,7 +133,7 @@ The single-file command modules: `archive`, `context`, `list`, `lock`, `next_id`
 
 #### `commands::lock`
 
-`theway lock`: each ref locked to a commit and its commit written into the cache, a locked commit the cache lost restored, an entry moved only with `--update` (with the file list of the move), or the entries listed.
+`theway lock`: each ref locked to a commit and its commit written into the cache, or with `--path` to a local folder, a locked commit the cache lost restored, an entry moved only with `--update` (with the file list of the move), or the entries listed.
 
 **Architecture Invariant:** writes only `<home>/lock.yaml` and under `<home>/cache/`, through `lock`; the lock file is written after each ref that changed it, never before the ref's cache folder is in place.
 
