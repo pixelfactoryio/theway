@@ -1301,3 +1301,145 @@ fn a_pointer_gives_each_of_its_lines_and_only_those_then_its_target_lines() {
         )])
     );
 }
+
+// ---- A lock entry that holds a local folder ----
+
+/// A fixture home with `acme/tools@v1` locked to a folder outside it, holding the files of `release_home`'s commit;
+/// returns the folder too. The lock is written by theway, so a Windows path is quoted as it needs.
+fn folder_home() -> (tempfile::TempDir, tempfile::TempDir, PathBuf, PathBuf) {
+    let (t, dir) = fixture_home();
+    let src = tempfile::Builder::new()
+        .prefix("theway-src-")
+        .tempdir()
+        .expect("temp dir");
+    let root = src.path().to_path_buf();
+    put(&root.join("prompts").join("tag.md"), TAG);
+    put(&root.join("prompts").join("fix-tag.md"), FIX_TAG);
+    put(&root.join("workflows").join("release.yaml"), RELEASE_YAML);
+    let mut lock = crate::lock::file::Lock::default();
+    lock.insert(
+        crate::lock::refs::RepoRef::parse("acme/tools@v1").expect("ref"),
+        crate::lock::file::Pin::Path(root.clone()),
+    );
+    crate::lock::file::write_lock(&dir, &lock).expect("lock");
+    (t, src, dir, root)
+}
+
+fn folders_of(doc: &crate::language::document::ResolvedWorkflow) -> Vec<(String, String)> {
+    doc.folders
+        .iter()
+        .map(|(k, d)| (k.clone(), shown(d)))
+        .collect()
+}
+
+#[test]
+fn a_folder_entry_is_the_root_of_a_step_and_a_fix_read_in_place_and_recorded_once() {
+    let (_t, _src, dir, root) = folder_home();
+    let steps = format!(
+        "{REMOTE_STEP}    on-fail: acme/tools/prompts/fix-tag.md@v1\n    tries: 1\n{REMOTE_STEP}"
+    );
+    let doc = steps_of(&dir, &steps).expect("resolves");
+    let s = &doc.steps[0];
+    let fix = s.on_fail.as_ref().expect("on_fail");
+    assert_eq!(
+        (
+            s.file.clone(),
+            s.root.clone(),
+            fix.file.clone(),
+            fix.root.clone()
+        ),
+        (
+            shown(&root.join("prompts").join("tag.md")),
+            Some(shown(&root)),
+            shown(&root.join("prompts").join("fix-tag.md")),
+            Some(shown(&root)),
+        )
+    );
+    assert_eq!(
+        folders_of(&doc),
+        vec![("acme/tools@v1".to_string(), shown(&root))]
+    );
+    // The next resolution reads the folder as it is then.
+    put(
+        &root.join("prompts").join("tag.md"),
+        &TAG.replace("Tag ${{ inputs.version }}", "Edited ${{ inputs.version }}"),
+    );
+    let doc = steps_of(&dir, &steps).expect("resolves");
+    assert_eq!(
+        doc.steps[0].runs[0].prompt,
+        "Edited v2, see notes/tag.md.\n"
+    );
+    // A workflow that reads no folder records none.
+    let doc = steps_of(&dir, "  - uses: prompts/ci.md\n").expect("resolves");
+    assert!(doc.folders.is_empty());
+}
+
+#[test]
+fn a_folder_entry_is_the_root_of_a_workflow_by_ref_and_of_a_pointer() {
+    let (_t, _src, dir, root) = folder_home();
+    let doc = by_ref(&dir, RELEASE, &[("version", "v2"), ("channel", "beta")]).expect("resolves");
+    assert_eq!(
+        (doc.file.clone(), doc.steps[0].root.clone()),
+        (
+            shown(&root.join("workflows").join("release.yaml")),
+            Some(shown(&root))
+        )
+    );
+    assert_eq!(
+        folders_of(&doc),
+        vec![("acme/tools@v1".to_string(), shown(&root))]
+    );
+    let doc = pointer(
+        &dir,
+        &format!("{POINTER}with:\n  channel: stable\n"),
+        &[("version", "v2")],
+    )
+    .expect("resolves");
+    assert_eq!(
+        (doc.uses.as_deref(), doc.steps[1].root.clone()),
+        (Some(RELEASE), Some(shown(&root)))
+    );
+    assert_eq!(
+        folders_of(&doc),
+        vec![("acme/tools@v1".to_string(), shown(&root))]
+    );
+}
+
+#[test]
+fn a_folder_entry_gives_the_gone_folder_line_and_the_not_found_line_with_the_folder_as_root() {
+    let (_t, _src, dir, root) = folder_home();
+    let no_input: &[(&str, &str)] = &[];
+    assert_eq!(
+        steps_of(&dir, "  - uses: acme/tools/prompts/nope.md@v1\n"),
+        Err(vec![format!(
+            "workflows/t.yaml: steps[0].uses: prompts/nope.md not found in acme/tools@v1 ({})",
+            shown(&root)
+        )])
+    );
+    assert_eq!(
+        by_ref(&dir, "acme/tools/workflows/nope.yaml@v1", no_input),
+        Err(vec![format!(
+            "acme/tools/workflows/nope.yaml@v1: workflows/nope.yaml not found in acme/tools@v1 ({})",
+            shown(&root)
+        )])
+    );
+    fs::remove_dir_all(&root).expect("rm");
+    let gone = format!("acme/tools@v1 uses {}, which is not a folder", shown(&root));
+    assert_eq!(
+        steps_of(
+            &dir,
+            "  - uses: prompts/ci.md\n    on-fail:\n      uses: acme/tools/prompts/fix-tag.md@v1\n    tries: 1\n"
+        ),
+        Err(vec![format!(
+            "workflows/t.yaml: steps[0].on-fail.uses: {gone}"
+        )])
+    );
+    assert_eq!(
+        by_ref(&dir, RELEASE, no_input),
+        Err(vec![format!("{RELEASE}: {gone}")])
+    );
+    assert_eq!(
+        pointer(&dir, POINTER, no_input),
+        Err(vec![format!("workflows/rel.yaml: uses: {gone}")])
+    );
+}

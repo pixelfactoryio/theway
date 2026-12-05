@@ -284,7 +284,7 @@ pub fn resolve_workflow_file(
         rel: rel.clone(),
         inputs: IndexMap::new(),
         prompts: HashMap::new(),
-        lock: None,
+        lock: LockSlot::default(),
         repo: None,
     };
     if root.has("uses") {
@@ -302,6 +302,7 @@ pub fn resolve_workflow_file(
             file: &file,
             uses: None,
             root: &root,
+            folders: ctx.lock.folders.into_iter().collect(),
         },
         &ctx.inputs,
         checked.runs_on,
@@ -329,7 +330,7 @@ fn locate_remote<'a>(
         rel: written.to_string(),
         inputs: IndexMap::new(),
         prompts: HashMap::new(),
-        lock: lock.take(),
+        lock: std::mem::take(lock),
         repo: Some(repo),
     };
     Some((file, ctx))
@@ -350,7 +351,7 @@ pub fn resolve_workflow_ref(
         )]));
     };
     let mut out = Vec::new();
-    let mut lock = None;
+    let mut lock = LockSlot::default();
     let Some((file, mut ctx)) = locate_remote(home, written, &r, written, &mut lock, &mut out)
     else {
         return Err(WorkflowError::Lines(out));
@@ -370,6 +371,7 @@ pub fn resolve_workflow_ref(
             file: &file,
             uses: None,
             root: &root,
+            folders: ctx.lock.folders.into_iter().collect(),
         },
         &ctx.inputs,
         checked.runs_on,
@@ -536,6 +538,7 @@ fn resolve_pointer(
             file,
             uses: Some(uses),
             root,
+            folders: tctx.lock.folders.into_iter().collect(),
         },
         &tctx.inputs,
         checked.runs_on,
@@ -544,13 +547,14 @@ fn resolve_pointer(
     ))
 }
 
-/// The root fields of a resolved document that are not its target's: its name, its file, the ref it points to, and
-/// the root map its `description` and `default` come from.
+/// The root fields of a resolved document that are not its target's: its name, its file, the ref it points to, the
+/// root map its `description` and `default` come from, and the lock entries that hold a folder its resolution read.
 struct Head<'r> {
     name: String,
     file: &'r Path,
     uses: Option<String>,
     root: &'r Value,
+    folders: Vec<(String, PathBuf)>,
 }
 
 /// The resolved document of a checked workflow: `decls` its inputs, `runs_on` and `steps` as checked (with no error
@@ -676,5 +680,6 @@ fn document(
         runs_on: runs_on.unwrap_or(RunsOn::Agents),
         resolved,
         steps: doc_steps,
+        folders: head.folders,
     }
 }

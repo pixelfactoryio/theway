@@ -2,6 +2,7 @@
 
 use indexmap::IndexMap;
 use serde::Serialize;
+use std::path::PathBuf;
 
 use crate::language::schema::{InputKind, Matrix, RunsOn};
 use crate::yaml::text::Value;
@@ -62,7 +63,8 @@ pub struct ResolvedStep {
 
 /// The document `theway workflow <name>` prints for a `theway.workflow/v1beta1` file. `name` is the workflow's name,
 /// or the ref as written for a workflow of a repository; `uses` is the ref a workflow that points to another one
-/// names, `None` for any other workflow.
+/// names, `None` for any other workflow. `folders` is not printed: the key and the folder of each lock entry that
+/// holds a folder its resolution read, in the order first read.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ResolvedWorkflow {
     pub name: String,
@@ -76,6 +78,8 @@ pub struct ResolvedWorkflow {
     pub runs_on: RunsOn,
     pub resolved: bool,
     pub steps: Vec<ResolvedStep>,
+    #[serde(skip)]
+    pub folders: Vec<(String, PathBuf)>,
 }
 
 /// The document without its bulky text, for a session to pass on: no prompt text, no description, no `with` as

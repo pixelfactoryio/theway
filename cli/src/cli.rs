@@ -143,11 +143,13 @@ enum Command {
         #[arg(long)]
         compact: bool,
     },
-    /// Lock a repository's ref to a commit and fetch it into the cache
+    /// Lock a repository's ref to a commit and fetch it into the cache, or to a local folder
     #[command(args_override_self = true)]
     Lock {
         #[arg(long)]
         update: bool,
+        #[arg(long, value_name = "dir", allow_hyphen_values = true, value_parser = non_empty)]
+        path: Option<String>,
         #[arg(value_name = "owner/repo@ref")]
         refs: Vec<String>,
     },
@@ -267,7 +269,9 @@ impl Command {
             } => {
                 workflow::cmd_workflow(&env?, name.as_deref(), project.as_deref(), &input, compact)
             }
-            Command::Lock { update, refs } => lock::cmd_lock(&env?, update, &refs),
+            Command::Lock { update, path, refs } => {
+                lock::cmd_lock(&env?, update, path.as_deref(), &refs)
+            }
             Command::Unlock { refs } => unlock::cmd_unlock(&env?, &refs),
             Command::Authority => authority::cmd_authority(&env?),
             Command::Install { home, standards } => {
