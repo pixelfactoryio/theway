@@ -68,6 +68,10 @@ const linesOf = (text: string, errors: FileError[] = [], view: WorkflowView | nu
   view,
 })
 
+/** Whether two answers give the same lines and view. */
+const sameResult = (a: CheckResult, b: CheckResult): boolean =>
+  JSON.stringify([a.errors, a.view]) === JSON.stringify([b.errors, b.view])
+
 /** How many answers each draft keeps by text, so Undo and Redo show a text's answer without a new check. */
 const KEPT = 100
 
@@ -144,8 +148,9 @@ export class DraftSet {
   /**
    * Takes the route's files: a new draft for a file not held, and a refetched text, version and lines for a draft that
    * equals its file, its text followed as one undoable edit (`follow`). A draft that differs from its file ignores the
-   * refetch, which is held (`disk`) until the draft has no edits. A draft flagged deleted whose file is listed again is
-   * no longer deleted, and no longer shows why its save failed.
+   * refetch, which is held (`disk`) until the draft has no edits. A refetch of the loaded text and version with other
+   * lines is taken as `refresh` says. A draft flagged deleted whose file is listed again is no longer deleted, and no
+   * longer shows why its save failed.
    */
   sync(files: readonly SyncedFile[]): void {
     let changed = false
@@ -179,8 +184,10 @@ export class DraftSet {
           d.saveFailure = null
           changed = true
         }
-        if (d.loaded.text === f.text && d.loaded.version === f.version) d.disk = null
-        else if (this.isDirty(f.name)) d.disk = f
+        if (d.loaded.text === f.text && d.loaded.version === f.version) {
+          d.disk = null
+          if (this.refresh(d, f)) changed = true
+        } else if (this.isDirty(f.name)) d.disk = f
         else {
           this.take(d, f)
           changed = true
@@ -188,6 +195,24 @@ export class DraftSet {
       }
     }
     if (changed) this.emit()
+  }
+
+  /**
+   * Takes a refetch of the loaded text and version whose lines or view differ from the loaded ones, as when the lock
+   * file changed: the answers kept by text are dropped, a draft with no edits takes the route's lines and view, and a
+   * draft with edits is checked again, its text untouched. True when the refetch was taken.
+   */
+  private refresh(d: Draft, f: SyncedFile): boolean {
+    if (f.errors === undefined) return false
+    const lines = linesOf(f.text, f.errors, f.view)
+    if (sameResult(d.loadedResult, lines)) return false
+    d.loadedResult = lines
+    this.answers.delete(d.name)
+    if (!this.isDirty(d.name)) {
+      d.result = lines
+      d.checkFailure = null
+    } else if (this.options.check !== undefined) void this.runCheck(d.name, d.store.state.sliceDoc())
+    return true
   }
 
   /**

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { history, undo, undoDepth } from "@codemirror/commands"
+import { history, isolateHistory, undo, undoDepth } from "@codemirror/commands"
 import { EditorState } from "@codemirror/state"
 import type { Sent } from "../src/dashboard/client/data/api"
 import { DraftSet, followSpec, type Outcome } from "../src/dashboard/client/drafts/draft-set"
@@ -524,4 +524,67 @@ test("a save of several files writes a file deleted on disk only from its own ta
   expect([set.due("notes.md", "spec.md"), set.held("notes.md", "spec.md")]).toEqual([false, true])
   expect([set.due("notes.md", "notes.md"), set.held("notes.md", "notes.md")]).toEqual([true, false])
   expect(set.held("spec.md", "notes.md")).toBe(false)
+})
+
+test("a refetch of the loaded text and version with other lines gives a clean draft the route's lines and view, its text and history untouched", () => {
+  const { set } = setOf(undefined, async () => ({ ok: true, errors: [], header: null, view: null }))
+  const view = { uses: "acme/tools/workflows/ship.yaml@v1" } as never
+  set.sync([{ name: "w.yaml", text: "a\n", version: "1", errors: [line("not locked")], view: null as never }])
+  const store = set.get("w.yaml")!.store
+  let calls = 0
+  set.subscribe(() => calls++)
+  set.sync([{ name: "w.yaml", text: "a\n", version: "1", errors: [], view }])
+  const d = set.get("w.yaml")!
+  expect([d.result.errors, d.result.view, d.loadedResult.errors, d.loadedResult.view]).toEqual([[], view, [], view])
+  expect([set.text("w.yaml"), set.isDirty("w.yaml"), d.store, undoDepth(store.state)]).toEqual(["a\n", false, store, 0])
+  expect(calls).toBe(1)
+})
+
+test("a refetch of the loaded text and version with other lines checks a draft with edits again, its text untouched", async () => {
+  const checked: string[] = []
+  let errors = [line("not locked")]
+  const { set } = setOf(undefined, async (_, text) => {
+    checked.push(text)
+    return { ok: true, errors, header: null, view: null }
+  })
+  set.sync([{ name: "w.yaml", text: "a\n", version: "1", errors: [line("not locked")] }])
+  const store = set.get("w.yaml")!.store
+  const typed = async (insert: string) => {
+    store.dispatch({ changes: { from: store.state.doc.length, insert }, annotations: isolateHistory.of("full") })
+    set.edited("w.yaml")
+    await tick()
+    await tick()
+  }
+  await typed("b\n")
+  await typed("c\n")
+  expect([checked, set.get("w.yaml")!.result.errors]).toEqual([["a\nb\n", "a\nb\nc\n"], [line("not locked")]])
+  errors = []
+  set.sync([{ name: "w.yaml", text: "a\n", version: "1", errors: [] }])
+  await tick()
+  const d = set.get("w.yaml")!
+  expect(checked).toEqual(["a\nb\n", "a\nb\nc\n", "a\nb\nc\n"])
+  expect([set.text("w.yaml"), d.result.errors, d.loadedResult.errors, d.disk]).toEqual(["a\nb\nc\n", [], [], null])
+  // The answers kept by text were given before the lock changed: Undo checks the text it goes back to again.
+  undo({ state: store.state, dispatch: (tr) => store.dispatch(tr) })
+  set.edited("w.yaml")
+  await tick()
+  await tick()
+  expect([set.text("w.yaml"), checked.at(-1), d.result.errors]).toEqual(["a\nb\n", "a\nb\n", []])
+})
+
+test("a refetch of the loaded text, version, lines and view changes nothing and checks nothing", async () => {
+  const checked: string[] = []
+  const { set } = setOf(undefined, async (_, text) => {
+    checked.push(text)
+    return { ok: true, errors: [], header: null, view: null }
+  })
+  const file = { name: "w.yaml", text: "a\n", version: "1", errors: [line("x")], view: null as never }
+  set.sync([file])
+  type(set, "w.yaml", "b\n")
+  const before = set.get("w.yaml")!.result
+  let calls = 0
+  set.subscribe(() => calls++)
+  set.sync([{ ...file, errors: [line("x")] }])
+  await tick()
+  expect([calls, checked, set.get("w.yaml")!.result, set.text("w.yaml")]).toEqual([0, [], before, "a\nb\n"])
 })
