@@ -7,7 +7,7 @@ use std::rc::Rc;
 
 use crate::error::CliError;
 use crate::ids::{Kind, ProjectKey, StepFileName};
-use crate::io::{Overlay, is_file, read_text_in, shown};
+use crate::io::{Overlay, is_dir, is_file, read_text_in, shown};
 use crate::language::prompt::{Decl, PromptHeader, model_of, parse_prompt_file};
 use crate::language::rule;
 use crate::language::schema::{
@@ -15,7 +15,7 @@ use crate::language::schema::{
     prompt_uses, remote_prompt_ref, step_runs_on,
 };
 use crate::lock::cache::{commit_dir, is_cached};
-use crate::lock::file::{Lock, read_lock};
+use crate::lock::file::{Lock, Pin, read_lock};
 use crate::step_files::{file_of, searched};
 use crate::text::escaped;
 use crate::yaml::text::{Value, key_text, scalar_text};
@@ -51,19 +51,27 @@ pub(super) struct Ctx<'a> {
     pub(super) rel: String,
     pub(super) inputs: IndexMap<String, Decl>,
     pub(super) prompts: HashMap<PathBuf, Option<Rc<Prompt>>>,
-    /// `<home>/lock.yaml`, read at the first remote `uses`: `Some(None)` once its lines were given.
+    /// `<home>/lock.yaml`, read at the first remote `uses`, and the entries that hold a folder read so far.
     pub(super) lock: LockSlot,
     /// The folder of the repository the workflow was read from, `None` for a workflow of the project or the home: a
     /// `prompts/<name>.md` is then read from it only.
     pub(super) repo: Option<PathBuf>,
 }
 
-/// `<home>/lock.yaml` once read: `None` before, `Some(None)` once its error lines were given.
-pub(super) type LockSlot = Option<Option<Lock>>;
+/// `<home>/lock.yaml` once read, and the entries that hold a folder a resolution read: it travels from the workflow
+/// that points to another one to its target, so the target's document carries every folder read.
+#[derive(Default)]
+pub(super) struct LockSlot {
+    /// `None` before the lock is read, `Some(None)` once its error lines were given.
+    lock: Option<Option<Lock>>,
+    /// The key and the folder of each entry that holds a folder, in the order first read.
+    pub(super) folders: IndexMap<String, PathBuf>,
+}
 
 /// The lock of `home`, read from disk once into `slot`; its error lines go to `out` the first time, `None` then and
 /// after.
 fn lock_in<'s>(home: &Path, slot: &'s mut LockSlot, out: &mut Vec<String>) -> Option<&'s Lock> {
+    let slot = &mut slot.lock;
     if slot.is_none() {
         *slot = Some(match read_lock(home) {
             Ok(lock) => Some(lock),
@@ -88,10 +96,11 @@ pub(super) fn lines_of<'a>(by_key: &'a ByKey, k: &str) -> &'a [String] {
     by_key.get(k).map_or(&[], Vec::as_slice)
 }
 
-/// The file and the root of a remote file, through the lock (read once into `slot`) and the cache: an error line
-/// `<prefix>: <message>` for a ref not locked, a commit missing from the cache or a file missing from the commit goes
-/// to `out`, and so do the lock file's own lines. Nothing is fetched, and nothing of the project folder, the home or
-/// the overlay is read.
+/// The file and the root of a remote file, through the lock (read once into `slot`) and the cache, or the folder an
+/// entry holds, read in place and recorded in `slot`: an error line `<prefix>: <message>` for a ref not locked, a
+/// commit missing from the cache, a folder that is gone or a file missing from the commit or the folder goes to
+/// `out`, and so do the lock file's own lines. Nothing is fetched, and nothing of the project folder, the home or the
+/// overlay is read.
 pub(super) fn locate(
     home: &Path,
     slot: &mut LockSlot,
@@ -100,21 +109,38 @@ pub(super) fn locate(
     out: &mut Vec<String>,
 ) -> Option<(PathBuf, PathBuf)> {
     let key = r.repo.key();
-    let Some(entry) = lock_in(home, slot, out)?.get(&key) else {
+    let Some(pin) = lock_in(home, slot, out)?.get(&key).map(|e| e.pin.clone()) else {
         out.push(format!(
             "{prefix}: {key} is not locked; run theway lock {key}"
         ));
         return None;
     };
-    let sha = entry.sha.clone();
-    let root = commit_dir(home, &r.repo, &sha);
-    if !is_cached(home, &r.repo, &sha) {
-        out.push(format!(
-            "{prefix}: {key} is locked to {sha} and {} is missing; run theway lock {key}",
-            shown(&root)
-        ));
-        return None;
-    }
+    let root = match pin {
+        Pin::Sha(sha) => {
+            let root = commit_dir(home, &r.repo, &sha);
+            if !is_cached(home, &r.repo, &sha) {
+                out.push(format!(
+                    "{prefix}: {key} is locked to {sha} and {} is missing; run theway lock {key}",
+                    shown(&root)
+                ));
+                return None;
+            }
+            root
+        }
+        Pin::Path(dir) => {
+            if !is_dir(&dir) {
+                out.push(format!(
+                    "{prefix}: {key} uses {}, which is not a folder",
+                    shown(&dir)
+                ));
+                return None;
+            }
+            slot.folders
+                .entry(key.clone())
+                .or_insert_with(|| dir.clone());
+            dir
+        }
+    };
     let file = r.segments().fold(root.clone(), |p, s| p.join(s));
     if !is_file(&file) {
         out.push(format!(

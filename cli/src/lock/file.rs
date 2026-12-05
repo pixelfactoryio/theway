@@ -1,5 +1,5 @@
-//! `<home>/lock.yaml`: each `<owner>/<repo>@<ref>` locked to one commit SHA. Read and checked whole, every error line
-//! collected; written whole, entries sorted by key.
+//! `<home>/lock.yaml`: each `<owner>/<repo>@<ref>` locked to one commit SHA, or to a local folder read in place. Read
+//! and checked whole, every error line collected; written whole, entries sorted by key.
 
 use std::collections::BTreeMap;
 use std::io;
@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::refs::{RepoRef, is_sha};
 use crate::error::CliError;
-use crate::io::{PathError, read_text, write_atomic};
+use crate::io::{PathError, read_text, shown, write_atomic};
 use crate::yaml::text::{Value, key_text, parse_yaml, stringify};
 
 /// The lock file's name in the home.
@@ -16,11 +16,20 @@ pub const LOCK_FILE: &str = "lock.yaml";
 /// The `version` of the lock file.
 pub const LOCK_VERSION: &str = "theway.lock/v1beta1";
 
-/// One entry: a repository at a ref and the commit it is locked to.
+/// What an entry holds: a commit, its files in the cache, or a folder, read in place.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Pin {
+    /// `sha`: the full commit SHA.
+    Sha(String),
+    /// `path`: an absolute path.
+    Path(PathBuf),
+}
+
+/// One entry: a repository at a ref and the commit or the folder it is locked to.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Entry {
     pub repo: RepoRef,
-    pub sha: String,
+    pub pin: Pin,
 }
 
 /// The entries of the lock, by key.
@@ -45,8 +54,8 @@ impl Lock {
     }
 
     /// Adds or replaces the entry of `repo`.
-    pub fn insert(&mut self, repo: RepoRef, sha: String) {
-        self.entries.insert(repo.key(), Entry { repo, sha });
+    pub fn insert(&mut self, repo: RepoRef, pin: Pin) {
+        self.entries.insert(repo.key(), Entry { repo, pin });
     }
 
     /// Removes the entry of the key, and returns it.
@@ -59,7 +68,7 @@ impl Lock {
     pub fn names_commit(&self, repo: &RepoRef, sha: &str) -> bool {
         self.entries
             .values()
-            .any(|e| e.sha == sha && e.repo.same_repo_any_case(repo))
+            .any(|e| matches!(&e.pin, Pin::Sha(s) if s == sha) && e.repo.same_repo_any_case(repo))
     }
 }
 
@@ -68,23 +77,49 @@ pub fn lock_path(home: &Path) -> PathBuf {
     home.join(LOCK_FILE)
 }
 
-/// The error lines of one entry `repositories.<k>`, none when it is a map of one valid `sha`.
+/// The error lines of one entry `repositories.<k>`, none when it is a map of one valid `sha` or one valid `path`.
 fn entry_lines(k: &str, v: &Value) -> Vec<String> {
-    let Some(fields) = v.entries().filter(|_| v.has("sha")) else {
-        return vec![format!("repositories.{k}: needs sha")];
+    let (has_sha, has_path) = (v.has("sha"), v.has("path"));
+    let Some(fields) = v.entries().filter(|_| has_sha || has_path) else {
+        return vec![format!("repositories.{k}: needs sha or path")];
     };
     let mut lines: Vec<String> = fields
         .iter()
         .map(|(x, _)| key_text(x))
-        .filter(|x| x != "sha")
+        .filter(|x| x != "sha" && x != "path")
         .map(|x| format!("repositories.{k}: unknown key {x}"))
         .collect();
-    if !v.get("sha").and_then(Value::as_str).is_some_and(is_sha) {
+    if has_sha && has_path {
+        lines.push(format!(
+            "repositories.{k}: sha and path are refused together"
+        ));
+    }
+    if has_sha && !v.get("sha").and_then(Value::as_str).is_some_and(is_sha) {
         lines.push(format!(
             "repositories.{k}.sha: must be a full commit SHA (40 lowercase hexadecimal digits)"
         ));
     }
+    if has_path
+        && !v
+            .get("path")
+            .and_then(Value::as_str)
+            .is_some_and(|p| Path::new(p).is_absolute())
+    {
+        lines.push(format!("repositories.{k}.path: must be an absolute path"));
+    }
     lines
+}
+
+/// The pin of a valid entry: its `sha` or its `path`.
+fn pin_of(v: &Value) -> Option<Pin> {
+    match (
+        v.get("sha").and_then(Value::as_str),
+        v.get("path").and_then(Value::as_str),
+    ) {
+        (Some(sha), None) => Some(Pin::Sha(sha.to_string())),
+        (None, Some(path)) => Some(Pin::Path(PathBuf::from(path))),
+        _ => None,
+    }
 }
 
 /// The lock of a lock file's text, or its error lines, each prefixed `lock.yaml: `.
@@ -112,10 +147,8 @@ pub fn check_lock(text: &str) -> Result<Lock, Vec<String>> {
                     lines.push(format!("repositories.{k}: must be <owner>/<repo>@<ref>"));
                 }
                 let entry = entry_lines(&k, v);
-                match (repo, v.get("sha").and_then(Value::as_str)) {
-                    (Some(repo), Some(sha)) if entry.is_empty() => {
-                        lock.insert(repo, sha.to_string())
-                    }
+                match (repo, pin_of(v)) {
+                    (Some(repo), Some(pin)) if entry.is_empty() => lock.insert(repo, pin),
                     _ => lines.extend(entry),
                 }
             }
@@ -149,13 +182,19 @@ pub fn read_lock(home: &Path) -> Result<Lock, CliError> {
     })
 }
 
-/// The text of the lock file: `version`, then `repositories` sorted by key, each with its `sha`.
+/// The text of the lock file: `version`, then `repositories` sorted by key, each with its `sha` or its `path`.
 pub fn lock_text(lock: &Lock) -> String {
     let s = |t: &str| Value::Str(t.to_string());
     let repositories = lock
         .entries
         .iter()
-        .map(|(k, e)| (s(k), Value::Map(vec![(s("sha"), s(&e.sha))])))
+        .map(|(k, e)| {
+            let field = match &e.pin {
+                Pin::Sha(sha) => (s("sha"), s(sha)),
+                Pin::Path(path) => (s("path"), s(&shown(path))),
+            };
+            (s(k), Value::Map(vec![field]))
+        })
         .collect();
     stringify(&Value::Map(vec![
         (s("version"), s(LOCK_VERSION)),

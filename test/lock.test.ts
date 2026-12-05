@@ -12,7 +12,8 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { type Fixtures, fixtures, put, THEWAY_BIN } from "./helpers"
+import { parse } from "yaml"
+import { type Fixtures, fixtures, physical, put, THEWAY_BIN } from "./helpers"
 
 /** Each test's git work can be slow on Windows. */
 const SLOW = 60_000
@@ -387,12 +388,14 @@ test(
         ],
       ],
       [
-        `version: theway.lock/v1beta1\nrepositories:\n  acme: {sha: ${sha}}\n  a/b@x: 1\n  a/c@x: {sha: ${sha}, path: p}\n  a/d@x: {sha: ABC}\n`,
+        `version: theway.lock/v1beta1\nrepositories:\n  acme: {sha: ${sha}}\n  a/b@x: 1\n  a/c@x: {sha: ${sha}, path: p}\n  a/d@x: {sha: ABC}\n  a/e@x: {path: relative}\n`,
         [
           "lock.yaml: repositories.acme: must be <owner>/<repo>@<ref>",
-          "lock.yaml: repositories.a/b@x: needs sha",
-          "lock.yaml: repositories.a/c@x: unknown key path",
+          "lock.yaml: repositories.a/b@x: needs sha or path",
+          "lock.yaml: repositories.a/c@x: sha and path are refused together",
+          "lock.yaml: repositories.a/c@x.path: must be an absolute path",
           "lock.yaml: repositories.a/d@x.sha: must be a full commit SHA (40 lowercase hexadecimal digits)",
+          "lock.yaml: repositories.a/e@x.path: must be an absolute path",
         ],
       ],
     ]
@@ -449,6 +452,152 @@ test(
     const dir = cacheOf(home, "acme", "tools", sha)
     for (const name of ["link.md", "inner.md"]) expect(lstatSync(join(dir, name)).isFile()).toBe(true)
     expect(tree(dir)).toEqual({ "a.md": "a\n", "inner.md": "a.md", "link.md": "../../../outside" })
+  },
+  SLOW,
+)
+
+// ---- A local folder in place of a commit ----
+
+/** A fresh folder of prompts standing in for a repository not published anywhere, at its physical path. */
+function sourceFolder(): string {
+  const dir = physical(mkdtempSync(join(tmpdir(), "theway-src-")))
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+  put(join(dir, "prompts", "tag.md"), "tag\n")
+  return dir
+}
+
+/** The entries of the lock file as read back, by key. */
+const entriesOf = (home: string): Record<string, Record<string, string>> =>
+  (parse(readLock(home)) as { repositories: Record<string, Record<string, string>> }).repositories
+
+/** The fixture environment with no git on the PATH: any `git` process theway starts fails. */
+function noGitEnv(fx: Fixtures, home: string): Record<string, string> {
+  const emptyPath = mkdtempSync(join(tmpdir(), "theway-nopath-"))
+  cleanups.push(() => rmSync(emptyPath, { recursive: true, force: true }))
+  const env = fx.env(home)
+  for (const k of Object.keys(env)) if (k.toUpperCase() === "PATH") delete env[k]
+  env.PATH = emptyPath
+  return env
+}
+
+test(
+  "lock --path writes the folder made absolute for a repository that exists nowhere, with no git, and prints its line",
+  () => {
+    const { home, fx } = setup()
+    const src = sourceFolder()
+    const parent = join(src, "..")
+    const rel = src.slice(parent.length + 1)
+    const res = spawnSync(THEWAY_BIN, ["lock", "acme/tools@v1", "--path", join(rel, "prompts", "..")], {
+      cwd: parent,
+      encoding: "utf-8",
+      env: noGitEnv(fx, home),
+    })
+    expect([res.status, res.stdout, res.stderr]).toEqual([0, `acme/tools@v1: uses ${src}\n`, ""])
+    expect(entriesOf(home)).toEqual({ "acme/tools@v1": { path: src } })
+    expect(existsSync(join(home, "cache"))).toBe(false)
+    // The folder is read in place: its files stay where they are.
+    expect(tree(src)).toEqual({ "prompts/tag.md": "tag\n" })
+  },
+  SLOW,
+)
+
+test(
+  "each case of lock on a folder entry: lock, the list, --update with no ref, --update of its ref, unlock",
+  () => {
+    const { home, fx } = setup()
+    const { first } = acmeTools(fx)
+    const src = sourceFolder()
+    run(fx, home, ["lock", "acme/tools@main"])
+    expect(run(fx, home, ["lock", "acme/tools@v1", "--path", src])).toEqual({
+      status: 0,
+      stdout: `acme/tools@v1: uses ${src}\n`,
+      stderr: "",
+    })
+    const text = readLock(home)
+    expect(run(fx, home, ["lock", "acme/tools@v1"])).toEqual({
+      status: 0,
+      stdout: `acme/tools@v1: uses ${src}\n`,
+      stderr: "",
+    })
+    expect(readLock(home)).toBe(text)
+    expect(run(fx, home, ["lock"])).toEqual({
+      status: 0,
+      stdout: `acme/tools@main  ${first}  cached\nacme/tools@v1  ${src}  folder\n`,
+      stderr: "",
+    })
+    expect(run(fx, home, ["lock", "--update"])).toEqual({
+      status: 0,
+      stdout: `acme/tools@main: already at ${first}\nacme/tools@v1: uses ${src}\n`,
+      stderr: "",
+    })
+    expect(readLock(home)).toBe(text)
+    rmSync(src, { recursive: true })
+    expect(run(fx, home, ["lock"]).stdout).toBe(`acme/tools@main  ${first}  cached\nacme/tools@v1  ${src}  missing\n`)
+    mkdirSync(src)
+    expect(run(fx, home, ["lock", "--update", "acme/tools@v1"])).toEqual({
+      status: 0,
+      stdout: `acme/tools@v1: ${src} -> ${first}\n`,
+      stderr: "",
+    })
+    expect(readLock(home)).toBe(lockText({ "acme/tools@main": first, "acme/tools@v1": first }))
+    expect(existsSync(cacheOf(home, "acme", "tools", first))).toBe(true)
+    expect(tmpLeft(home)).toEqual([])
+
+    put(join(src, "prompts", "tag.md"), "tag\n")
+    run(fx, home, ["lock", "acme/tools@v1", "--path", src])
+    expect(run(fx, home, ["unlock", "acme/tools@v1"])).toEqual({
+      status: 0,
+      stdout: "acme/tools@v1: unlocked\n",
+      stderr: "",
+    })
+    expect(readLock(home)).toBe(lockText({ "acme/tools@main": first }))
+    expect(tree(src)).toEqual({ "prompts/tag.md": "tag\n" })
+    expect(existsSync(cacheOf(home, "acme", "tools", first))).toBe(true)
+  },
+  SLOW,
+)
+
+test(
+  "lock --path in place of a commit removes the commit's folder unless another entry names it",
+  () => {
+    const { home, fx } = setup()
+    const { first } = acmeTools(fx)
+    const src = sourceFolder()
+    run(fx, home, ["lock", "acme/tools@v1"])
+    writeFileSync(lockFile(home), lockText({ "acme/tools@v1": first, "ACME/Tools@pin": first }))
+    // Each key's cache folder is spelt as the key: two folders on a case-sensitive file system, one otherwise.
+    mkdirSync(cacheOf(home, "ACME", "Tools", first), { recursive: true })
+    expect(run(fx, home, ["lock", "acme/tools@v1", "--path", src]).status).toBe(0)
+    expect(existsSync(cacheOf(home, "acme", "tools", first))).toBe(true)
+    expect(existsSync(cacheOf(home, "ACME", "Tools", first))).toBe(true)
+    expect(entriesOf(home)).toEqual({ "ACME/Tools@pin": { sha: first }, "acme/tools@v1": { path: src } })
+    expect(run(fx, home, ["lock", "ACME/Tools@pin", "--path", src]).status).toBe(0)
+    expect(existsSync(cacheOf(home, "ACME", "Tools", first))).toBe(false)
+    expect(existsSync(join(home, "cache", "ACME"))).toBe(false)
+    expect(entriesOf(home)).toEqual({ "ACME/Tools@pin": { path: src }, "acme/tools@v1": { path: src } })
+  },
+  SLOW,
+)
+
+test(
+  "each error line of lock --path, with exit 1, and nothing written",
+  () => {
+    const { home, fx } = setup()
+    const src = sourceFolder()
+    const file = join(src, "prompts", "tag.md")
+    const absent = join(src, "absent")
+    const cases: [string[], string][] = [
+      [["lock", "--path", src], "--path takes exactly one <owner>/<repo>@<ref>"],
+      [["lock", "acme/a@v1", "acme/b@v1", "--path", src], "--path takes exactly one <owner>/<repo>@<ref>"],
+      [["lock", "--update", "acme/a@v1", "--path", src], "--path and --update are refused together"],
+      [["lock", "acme", "--path", src], "invalid repository 'acme': must be <owner>/<repo>@<ref>"],
+      [["lock", "acme/a@v1", "--path", file], `${file} is not a folder`],
+      [["lock", "acme/a@v1", "--path", absent], `${absent} is not a folder`],
+    ]
+    for (const [args, line] of cases) {
+      expect(run(fx, home, args)).toEqual({ status: 1, stdout: "", stderr: `theway: ${line}\n` })
+    }
+    expect(existsSync(lockFile(home))).toBe(false)
   },
   SLOW,
 )

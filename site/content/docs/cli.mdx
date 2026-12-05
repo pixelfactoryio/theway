@@ -505,6 +505,7 @@ theway: warning: workflows/<file>.yaml: not a valid workflow name; ignored
 
 ```text
 theway lock [--update] [<owner>/<repo>@<ref>...]
+theway lock <owner>/<repo>@<ref> --path <dir>
 ```
 
 Locks a ref of a GitHub repository to one commit and fetches that commit's files into the cache. `<owner>/<repo>@<ref>` names `https://github.com/<owner>/<repo>` at a tag, a branch or a full commit SHA.
@@ -559,6 +560,54 @@ theway: {key}: cannot fetch {sha} from {url}
 theway: {key}: cannot write <home>/cache/<owner>/<repo>/<sha>
 ```
 
+### A local folder in place of a commit
+
+`--path <dir>` locks one ref to a folder of your machine instead of a commit, to try prompts and workflows before they are pushed, or before the repository exists on GitHub. Workflows keep their real refs: every `uses` of that `<owner>/<repo>@<ref>` reads the folder in place, as it is at that moment. Nothing is fetched, nothing is copied into the cache, and `git` is not run.
+
+```yaml
+version: theway.lock/v1beta1
+repositories:
+  acme/release-tools@v2:
+    path: /Users/you/code/release-tools
+```
+
+- `<dir>` is made absolute against the current directory and must be an existing folder. The repository need not exist on GitHub, and the ref need not exist in it.
+- An entry holds `sha` or `path`, never both. `path` is an absolute path.
+- When the entry held a commit, that commit's folder in the cache is removed unless another entry names it.
+- The folder is the repository's root: `root` in the resolved workflow is the folder. A symlink inside it is followed.
+
+| Command | Does | Prints |
+|---|---|---|
+| `theway lock {key} --path {dir}` | Writes the entry, replacing what it held | `{key}: uses {dir}` |
+| `theway lock {key}` | Nothing | `{key}: uses {dir}` |
+| `theway lock --update {key}` | Resolves the ref, writes the cache, replaces `path` with `sha` | `{key}: {dir} -> {sha}` |
+| `theway lock --update` | Leaves the entry | `{key}: uses {dir}` |
+| `theway lock` | Lists the entry | `{key}  {dir}  folder`, or `{key}  {dir}  missing` when the folder is gone |
+| `theway unlock {key}` | Removes the entry, never the folder | `{key}: unlocked` |
+
+`theway workflow` prints a warning for each such repository the printed workflow reads, so a run on unpublished files is never silent. The exit code does not change. The lookup of the default workflow and the dashboard print none.
+
+```text
+theway: warning: acme/release-tools@v2 is read from /Users/you/code/release-tools
+```
+
+Exit 1:
+
+```text
+theway: --path takes exactly one <owner>/<repo>@<ref>
+theway: --path and --update are refused together
+theway: {dir} is not a folder
+```
+
+`theway workflow` gives these lines with exit 1. A file missing from the folder gives the `not found in {key} ({root})` line of a commit, with the folder as `{root}`.
+
+```text
+theway: workflows/w.yaml: steps[0].uses: acme/release-tools@v2 uses {dir}, which is not a folder
+theway: workflows/w.yaml: steps[0].uses: prompts/tag.md not found in acme/release-tools@v2 ({dir})
+```
+
+### The lock file's lines
+
 A `lock.yaml` with any of these lines stops `lock` and `unlock` with all of them, and nothing changes:
 
 ```text
@@ -568,9 +617,11 @@ theway: lock.yaml: version: must be theway.lock/v1beta1
 theway: lock.yaml: <key>: unknown key
 theway: lock.yaml: repositories: must be a map of <owner>/<repo>@<ref> to its commit
 theway: lock.yaml: repositories.<key>: must be <owner>/<repo>@<ref>
-theway: lock.yaml: repositories.<key>: needs sha
+theway: lock.yaml: repositories.<key>: needs sha or path
+theway: lock.yaml: repositories.<key>: sha and path are refused together
 theway: lock.yaml: repositories.<key>: unknown key <name>
 theway: lock.yaml: repositories.<key>.sha: must be a full commit SHA (40 lowercase hexadecimal digits)
+theway: lock.yaml: repositories.<key>.path: must be an absolute path
 ```
 
 ## unlock

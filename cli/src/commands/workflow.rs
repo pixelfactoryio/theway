@@ -5,7 +5,7 @@ use std::path::Path;
 
 use crate::error::CliError;
 use crate::ids::{ProjectKey, WorkflowName, parse_workflow_name};
-use crate::io::Env;
+use crate::io::{Env, shown};
 use crate::language::{
     list_workflow_files, marked_path, resolve_workflow_file, resolve_workflow_ref,
 };
@@ -66,7 +66,8 @@ fn default_name(home: &Path, key: &ProjectKey) -> Result<WorkflowName, Vec<Strin
 /// `theway workflow [<name>] [--project <key>] [--input <name>=<value>]… [--compact]`: one
 /// `theway.workflow/v1beta1` workflow, checked and resolved, as JSON; the one that sets `default: true` when no name
 /// is given. A name holding a `/` is a workflow of a repository by ref, `<owner>/<repo>/<path>.yaml@<ref>`.
-/// `--compact` prints it without its prompt text.
+/// `--compact` prints it without its prompt text. A warning names each lock entry that holds a folder the printed
+/// workflow reads.
 pub fn cmd_workflow(
     env: &Env,
     wanted: Option<&str>,
@@ -95,6 +96,9 @@ pub fn cmd_workflow(
         }
     };
     let doc = resolved.map_err(|e| lines(e.lines()))?;
+    for (key, dir) in &doc.folders {
+        warning(&format!("{key} is read from {}", shown(dir)));
+    }
     let json = if compact {
         serde_json::to_string_pretty(&doc.compact())
     } else {
