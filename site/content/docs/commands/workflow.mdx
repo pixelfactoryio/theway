@@ -45,6 +45,8 @@ Running the command authorizes what the workflow's prompts say, and nothing else
 | Writes to change folders and `mktemp -d` directories | A merge that bypasses required reviews or checks |
 | The Workflow tool | A new or edited workflow or prompt file to get around a failed step |
 
+The command never runs [`theway lock`](../cli.mdx#lock) or [`theway unlock`](../cli.mdx#unlock). A repository that is not locked, or whose commit is missing from the cache, stops the run with the check's line: run `theway lock` yourself, then the command again.
+
 ## The `develop` and `agents` workflows
 
 With these two [shipped workflows](../workflow.mdx), Claude or agents do the tasks of a [change](../concepts/changes.mdx). Their input is a change ID.

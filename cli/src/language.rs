@@ -19,7 +19,7 @@ mod rule {
     pub const BOOL: &str = "must be true or false";
     pub const RUNS_ON: &str = "must be agents or session";
     pub const MODEL: &str = "must be one of opus, sonnet, haiku";
-    pub const USES: &str = "must be prompts/<name>.md, <name> lowercase letters and digits in words separated by single hyphens";
+    pub const USES: &str = "must be prompts/<name>.md, <name> lowercase letters and digits in words separated by single hyphens, or <owner>/<repo>/<path>.md@<ref>";
     pub const PARAM: &str =
         "must be a param name (lowercase letters, digits and _, starting with a letter)";
     pub const TRIES: &str = "must be an integer from 1 to 10";

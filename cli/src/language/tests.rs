@@ -3,6 +3,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use crate::ids::{Kind, ProjectKey, StepFileName, WorkflowName};
+use crate::io::shown;
 use crate::language::resolve::WorkflowError;
 use crate::language::{
     Scope, list_prompt_files, list_workflow_files, marked_path, resolve_workflow_file,
@@ -657,4 +658,227 @@ fn the_shipped_workflows_resolve_with_no_pattern_and_each_false_on_every_input()
             );
         }
     }
+}
+
+// ---- A prompt of another repository by ref ----
+
+const SHA: &str = "0123456789abcdef0123456789abcdef01234567";
+const TAG: &str = "---\ndescription: Tag the release\nmodel: sonnet\ninputs:\n  version:\n    description: v\n    required: true\n---\n\nTag ${{ inputs.version }}, see notes/tag.md.\n";
+const FIX_TAG: &str = "---\ndescription: Fix the tag\nmodel: opus\n---\n\nFix the tag.\n";
+
+/// A fixture home with `acme/tools@v1` locked to `SHA` and its commit in the cache, holding `prompts/tag.md` and
+/// `prompts/fix-tag.md`; returns the commit's folder too.
+fn remote_home() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let (t, dir) = fixture_home();
+    put(
+        &dir.join("lock.yaml"),
+        &format!("version: theway.lock/v1beta1\nrepositories:\n  acme/tools@v1:\n    sha: {SHA}\n"),
+    );
+    let root = dir.join("cache").join("acme").join("tools").join(SHA);
+    put(&root.join("prompts").join("tag.md"), TAG);
+    put(&root.join("prompts").join("fix-tag.md"), FIX_TAG);
+    (t, dir, root)
+}
+
+/// Writes `workflows/t.yaml` with `steps` under its `steps:` key and resolves it for the project `p`.
+fn steps_of(
+    dir: &Path,
+    steps: &str,
+) -> Result<crate::language::document::ResolvedWorkflow, Vec<String>> {
+    put(
+        &dir.join("workflows").join("t.yaml"),
+        &format!(
+            "version: theway.workflow/v1beta1\ndescription: t\nruns-on: agents\nsteps:\n{steps}"
+        ),
+    );
+    resolve_workflow_file(
+        dir,
+        Some(&ProjectKey::of("p")),
+        &WorkflowName::of("t"),
+        &IndexMap::new(),
+        None,
+    )
+    .map_err(WorkflowError::lines)
+}
+
+const REMOTE_STEP: &str = "  - uses: acme/tools/prompts/tag.md@v1\n    with:\n      version: v2\n";
+
+#[test]
+fn a_locked_remote_step_resolves_from_the_cache_with_its_root_and_its_file_name_as_label() {
+    let (_t, dir, root) = remote_home();
+    let doc = steps_of(&dir, &format!("  - uses: prompts/ci.md\n{REMOTE_STEP}")).expect("resolves");
+    let s = &doc.steps[1];
+    assert_eq!(
+        (
+            s.uses.as_str(),
+            s.file.clone(),
+            s.root.clone(),
+            s.model.as_deref()
+        ),
+        (
+            "acme/tools/prompts/tag.md@v1",
+            shown(&root.join("prompts").join("tag.md")),
+            Some(shown(&root)),
+            Some("sonnet")
+        )
+    );
+    assert_eq!(s.description, "Tag the release");
+    assert_eq!(s.runs[0].label, "2.tag");
+    assert_eq!(s.runs[0].prompt, "Tag v2, see notes/tag.md.\n");
+    assert_eq!(doc.steps[0].root, None);
+}
+
+#[test]
+fn a_remote_fix_resolves_in_both_on_fail_forms_with_its_own_root() {
+    let (_t, dir, root) = remote_home();
+    for on_fail in [
+        "    on-fail: acme/tools/prompts/fix-tag.md@v1\n",
+        "    on-fail:\n      uses: acme/tools/prompts/fix-tag.md@v1\n",
+    ] {
+        let doc = steps_of(
+            &dir,
+            &format!("  - uses: prompts/ci.md\n{on_fail}    tries: 1\n"),
+        )
+        .expect("resolves");
+        let s = &doc.steps[0];
+        let fix = s.on_fail.as_ref().expect("on_fail");
+        assert_eq!(
+            (
+                fix.uses.as_str(),
+                fix.file.clone(),
+                fix.root.clone(),
+                fix.label.as_str()
+            ),
+            (
+                "acme/tools/prompts/fix-tag.md@v1",
+                shown(&root.join("prompts").join("fix-tag.md")),
+                Some(shown(&root)),
+                "1.fix-tag"
+            )
+        );
+        assert_eq!((fix.model.as_deref(), s.root.clone()), (Some("opus"), None));
+    }
+}
+
+#[test]
+fn each_remote_check_line_is_given_for_its_case() {
+    let (_t, dir, root) = remote_home();
+    // Not locked.
+    assert_eq!(
+        steps_of(&dir, "  - uses: acme/other/prompts/tag.md@v1\n"),
+        Err(lines(&[
+            "steps[0].uses: acme/other@v1 is not locked; run theway lock acme/other@v1"
+        ]))
+    );
+    // The file is not in the commit: never looked up in the project folder or the home.
+    put(&dir.join("prompts").join("nope.md"), FIX_TAG);
+    put(
+        &dir.join("projects")
+            .join("p")
+            .join("prompts")
+            .join("nope.md"),
+        FIX_TAG,
+    );
+    assert_eq!(
+        steps_of(
+            &dir,
+            "  - uses: prompts/ci.md\n    on-fail: acme/tools/prompts/nope.md@v1\n    tries: 1\n"
+        ),
+        Err(lines(&[&format!(
+            "steps[0].on-fail: prompts/nope.md not found in acme/tools@v1 ({})",
+            shown(&root)
+        )]))
+    );
+    // A line of the prompt file, under the uses as written.
+    put(&root.join("prompts").join("bad.md"), "no header\n");
+    assert_eq!(
+        steps_of(&dir, "  - uses: acme/tools/prompts/bad.md@v1\n"),
+        Err(vec![
+            "acme/tools/prompts/bad.md@v1: header: missing; a prompt a workflow uses starts with a --- line, YAML holding a description, and a --- line".to_string()
+        ])
+    );
+    // A `with` key the remote prompt does not declare.
+    assert_eq!(
+        steps_of(&dir, &format!("{REMOTE_STEP}      nope: x\n")),
+        Err(lines(&[
+            "steps[0].with: acme/tools/prompts/tag.md@v1 declares no input nope"
+        ]))
+    );
+    // Neither form.
+    assert_eq!(
+        steps_of(&dir, "  - uses: acme/tools/prompts/tag.yaml@v1\n"),
+        Err(lines(&[&format!("steps[0].uses: {}", super::rule::USES)]))
+    );
+    // Locked, the commit's folder missing.
+    fs::remove_dir_all(&root).expect("rm");
+    assert_eq!(
+        steps_of(
+            &dir,
+            "  - uses: prompts/ci.md\n    on-fail:\n      uses: acme/tools/prompts/fix-tag.md@v1\n    tries: 1\n"
+        ),
+        Err(lines(&[&format!(
+            "steps[0].on-fail.uses: acme/tools@v1 is locked to {SHA} and {} is missing; run theway lock acme/tools@v1",
+            shown(&root)
+        )]))
+    );
+}
+
+#[test]
+fn the_lines_of_a_broken_lock_come_once_and_a_workflow_without_remote_uses_never_reads_it() {
+    let (_t, dir, _root) = remote_home();
+    put(&dir.join("lock.yaml"), "version: nope\nrepositories: {}\n");
+    assert_eq!(
+        steps_of(&dir, &format!("{REMOTE_STEP}{REMOTE_STEP}")),
+        Err(vec![
+            "lock.yaml: version: must be theway.lock/v1beta1".to_string()
+        ])
+    );
+    let local = "  - uses: prompts/ci.md\n    on-fail: prompts/fix-ci.md\n    tries: 1\n";
+    let broken = steps_of(&dir, local).expect("resolves");
+    fs::remove_file(dir.join("lock.yaml")).expect("rm");
+    assert_eq!(steps_of(&dir, local), Ok(broken.clone()));
+    let s = &broken.steps[0];
+    assert_eq!(
+        (
+            s.root.clone(),
+            s.on_fail.as_ref().and_then(|o| o.root.clone())
+        ),
+        (None, None)
+    );
+    // A missing lock file locks nothing.
+    assert_eq!(
+        steps_of(&dir, REMOTE_STEP),
+        Err(lines(&[
+            "steps[0].uses: acme/tools@v1 is not locked; run theway lock acme/tools@v1"
+        ]))
+    );
+}
+
+#[test]
+fn two_refs_locked_to_one_commit_share_its_file_and_each_step_keeps_its_uses_as_written() {
+    let (_t, dir, root) = remote_home();
+    put(
+        &dir.join("lock.yaml"),
+        &format!(
+            "version: theway.lock/v1beta1\nrepositories:\n  acme/tools@v1:\n    sha: {SHA}\n  acme/tools@main:\n    sha: {SHA}\n"
+        ),
+    );
+    let doc = steps_of(
+        &dir,
+        &format!("{REMOTE_STEP}{}", REMOTE_STEP.replace("@v1", "@main")),
+    )
+    .expect("resolves");
+    let rows: Vec<_> = doc
+        .steps
+        .iter()
+        .map(|s| (s.uses.as_str(), s.file.clone(), s.runs[0].label.as_str()))
+        .collect();
+    let file = shown(&root.join("prompts").join("tag.md"));
+    assert_eq!(
+        rows,
+        vec![
+            ("acme/tools/prompts/tag.md@v1", file.clone(), "1.tag"),
+            ("acme/tools/prompts/tag.md@main", file, "2.tag"),
+        ]
+    );
 }

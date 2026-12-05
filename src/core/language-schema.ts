@@ -114,10 +114,14 @@ export type WithValue = string | number | boolean | null
 /** One run of a step: its label, every prompt input with its final value, and the prompt's body substituted. */
 export type StepRun = { label: string; with: Record<string, string>; prompt: string }
 
-/** The prompt a failed step runs before it runs again. */
+/**
+ * The prompt a failed step runs before it runs again. `root` is the folder of a remote prompt's repository, `null` for
+ * a prompt of the project or the home.
+ */
 export type ResolvedOnFail = {
   uses: string
   file: string
+  root: string | null
   description: string
   model: string | null
   with: Record<string, string>
@@ -125,11 +129,15 @@ export type ResolvedOnFail = {
   prompt: string
 }
 
-/** One step of a resolved workflow. */
+/**
+ * One step of a resolved workflow. `root` is the folder of a remote prompt's repository, `null` for a prompt of the
+ * project or the home.
+ */
 export type ResolvedStep = {
   index: number
   uses: string
   file: string
+  root: string | null
   description: string
   runs_on: RunsOn
   model: string | null

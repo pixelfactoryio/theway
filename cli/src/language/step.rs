@@ -5,14 +5,17 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 
-use crate::ids::{Kind, ProjectKey, PromptName, StepFileName};
-use crate::io::{Overlay, read_text_in};
+use crate::error::CliError;
+use crate::ids::{Kind, ProjectKey, StepFileName};
+use crate::io::{Overlay, is_file, read_text_in, shown};
 use crate::language::prompt::{Decl, PromptHeader, model_of, parse_prompt_file};
 use crate::language::rule;
 use crate::language::schema::{
-    Matrix, ON_FAIL_KEYS, REF, RunsOn, STEP_KEYS, is_param, matrix_of, prompt_ref, prompt_uses,
-    step_runs_on,
+    Matrix, ON_FAIL_KEYS, REF, RemoteRef, RunsOn, STEP_KEYS, is_param, matrix_of, prompt_ref,
+    prompt_uses, remote_prompt_ref, step_runs_on,
 };
+use crate::lock::cache::{commit_dir, is_cached};
+use crate::lock::file::{Lock, read_lock};
 use crate::step_files::{file_of, searched};
 use crate::text::escaped;
 use crate::yaml::text::{Value, key_text, scalar_text};
@@ -25,16 +28,21 @@ fn refs_of(text: &str) -> Vec<(String, String)> {
 }
 
 /// A prompt a workflow names by `uses` or `on-fail`, read and checked.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub(super) struct Prompt {
+    /// The `uses` as written for a remote prompt, `prompts/<name>.md` for a local one.
     pub(super) uses: String,
-    pub(super) name: PromptName,
+    /// The name its labels use: the prompt's name, or the remote file's name without `.md`.
+    pub(super) name: String,
     pub(super) file: PathBuf,
+    /// The folder of the remote prompt's repository, `None` for a prompt of the project or the home.
+    pub(super) root: Option<PathBuf>,
     pub(super) header: PromptHeader,
     pub(super) body: String,
 }
 
-/// What a workflow's check needs: where to look, the file's relative path, its inputs, and the prompts read so far.
+/// What a workflow's check needs: where to look, the file's relative path, its inputs, the prompts read so far and the
+/// lock once read.
 pub(super) struct Ctx<'a> {
     pub(super) home: &'a Path,
     /// The project, or `None` for the global context (the global folders only).
@@ -43,6 +51,28 @@ pub(super) struct Ctx<'a> {
     pub(super) rel: String,
     pub(super) inputs: IndexMap<String, Decl>,
     pub(super) prompts: HashMap<PathBuf, Option<Rc<Prompt>>>,
+    /// `<home>/lock.yaml`, read at the first remote `uses`: `Some(None)` once its lines were given.
+    pub(super) lock: Option<Option<Lock>>,
+}
+
+impl Ctx<'_> {
+    /// The lock, read from disk once; its error lines go to `out` the first time, `None` then and after.
+    fn lock(&mut self, out: &mut Vec<String>) -> Option<&Lock> {
+        if self.lock.is_none() {
+            self.lock = Some(match read_lock(self.home) {
+                Ok(lock) => Some(lock),
+                Err(CliError::Lines { errors, .. }) => {
+                    out.extend(errors);
+                    None
+                }
+                Err(e) => {
+                    out.push(e.to_string());
+                    None
+                }
+            });
+        }
+        self.lock.as_ref().and_then(Option::as_ref)
+    }
 }
 
 /// Error lines grouped by the key they belong to.
@@ -53,37 +83,92 @@ pub(super) fn lines_of<'a>(by_key: &'a ByKey, k: &str) -> &'a [String] {
     by_key.get(k).map_or(&[], Vec::as_slice)
 }
 
+/// The file and the root of a remote prompt, through the lock and the cache: an error line for a ref not locked, a
+/// commit missing from the cache or a file missing from the commit goes to `out`. Nothing is fetched, and nothing of
+/// the project folder, the home or the overlay is read.
+fn remote_file(
+    ctx: &mut Ctx<'_>,
+    r: &RemoteRef,
+    place: &str,
+    out: &mut Vec<String>,
+) -> Option<(PathBuf, PathBuf)> {
+    let (home, rel, key) = (ctx.home, ctx.rel.clone(), r.repo.key());
+    let Some(entry) = ctx.lock(out)?.get(&key) else {
+        out.push(format!(
+            "{rel}: {place}: {key} is not locked; run theway lock {key}"
+        ));
+        return None;
+    };
+    let sha = entry.sha.clone();
+    let root = commit_dir(home, &r.repo, &sha);
+    if !is_cached(home, &r.repo, &sha) {
+        out.push(format!(
+            "{rel}: {place}: {key} is locked to {sha} and {} is missing; run theway lock {key}",
+            shown(&root)
+        ));
+        return None;
+    }
+    let file = r.segments().fold(root.clone(), |p, s| p.join(s));
+    if !is_file(&file) {
+        out.push(format!(
+            "{rel}: {place}: {} not found in {key} ({})",
+            r.path,
+            shown(&root)
+        ));
+        return None;
+    }
+    Some((file, root))
+}
+
 /// The prompt a `uses` value names, read and checked once per file: an error line (`<rel>: <where>: <message>`) for
-/// a bad value or a missing file goes to `out`, and so does each error of the prompt file itself, under its own
-/// `prompts/<name>.md`. `None` when the prompt cannot be used.
+/// a bad value, a missing file, or a remote ref the lock or the cache does not hold goes to `out`, and so does each
+/// error of the prompt file itself, under its `uses`. `None` when the prompt cannot be used.
 fn prompt_of(
     ctx: &mut Ctx<'_>,
     v: Option<&Value>,
     place: &str,
     out: &mut Vec<String>,
 ) -> Option<Rc<Prompt>> {
-    let Some(name) = prompt_ref(v) else {
+    let (uses, name, file, root) = if let Some(name) = prompt_ref(v) {
+        let uses = prompt_uses(&name);
+        let Some(file) = file_of(
+            ctx.home,
+            ctx.key,
+            &StepFileName::Prompt(name.clone()),
+            ctx.overlay,
+        ) else {
+            out.push(format!(
+                "{}: {place}: {uses} not found in {}",
+                ctx.rel,
+                searched(ctx.home, ctx.key, Kind::Prompts)
+            ));
+            return None;
+        };
+        (uses, name.to_string(), file, None)
+    } else if let Some(r) = remote_prompt_ref(v) {
+        let (file, root) = remote_file(ctx, &r, place, out)?;
+        let uses = v.and_then(Value::as_str).unwrap_or_default().to_string();
+        (uses, r.stem(".md").to_string(), file, Some(root))
+    } else {
         out.push(format!("{}: {place}: {}", ctx.rel, rule::USES));
         return None;
     };
-    let uses = prompt_uses(&name);
-    let Some(file) = file_of(
-        ctx.home,
-        ctx.key,
-        &StepFileName::Prompt(name.clone()),
-        ctx.overlay,
-    ) else {
-        out.push(format!(
-            "{}: {place}: {uses} not found in {}",
-            ctx.rel,
-            searched(ctx.home, ctx.key, Kind::Prompts)
-        ));
-        return None;
-    };
     if let Some(known) = ctx.prompts.get(&file) {
-        return known.clone();
+        // Two refs of one commit share its file: each step keeps its `uses` as written.
+        return known.as_ref().map(|p| {
+            if p.uses == uses {
+                p.clone()
+            } else {
+                Rc::new(Prompt {
+                    uses,
+                    ..Prompt::clone(p)
+                })
+            }
+        });
     }
-    let text = match read_text_in(&file, ctx.overlay) {
+    // The overlay holds drafts of the project's and the home's files only.
+    let overlay = if root.is_some() { None } else { ctx.overlay };
+    let text = match read_text_in(&file, overlay) {
         Ok(t) => t,
         Err(e) => {
             out.push(format!("{uses}: cannot be read: {e}"));
@@ -116,6 +201,7 @@ fn prompt_of(
         uses,
         name,
         file: file.clone(),
+        root,
         header,
         body: parsed.body,
     });
