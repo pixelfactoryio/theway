@@ -604,9 +604,19 @@ test("workflow.md gives the workflow's inputs from the arguments: change IDs, on
     "**Any other workflow with exactly one required input:** the arguments, joined with spaces, are its value; empty: stop and ask for it.",
     "**Any other workflow:** each argument is `<name>=<value>`.",
     "A required input not given: stop and ask for it.",
+    "each with its `description`, `required`, `default`, `type`, `pattern` and `each`.",
+    "- **Any other workflow with an input that sets `each: true`:** every argument is one value of that input. No argument: the input's default is its only value; with no default, stop and ask for a value. The workflow runs once per value, in the order given, with that value as the input's value. Any other input it declares must have a default; otherwise stop and say so.",
+    "**Several values of an `each: true` input** are not a series: ask nothing between two runs. Before the first run, run `theway workflow [<name>] --input <name>=<value>` once per value; on exit 1, quote its error line and stop: no run starts. A run that is `blocked` or `failed` stops the values after it.",
   ]) {
     expect(invocation).toContain(marker)
   }
+  // The `each: true` bullet sits between the `type: change` bullet and the one-required-input bullet.
+  const order = [
+    "**A workflow with an input of `type: change`:**",
+    "**Any other workflow with an input that sets `each: true`:**",
+    "**Any other workflow with exactly one required input:**",
+  ].map((m) => invocation.indexOf(m))
+  expect(order).toEqual([...order].sort((a, b) => a - b))
 })
 
 test("workflow.md authorizes what the prompts say, merges only on the user's yes and never works around a failed step", () => {
@@ -670,9 +680,14 @@ test("workflow.md runs agent segments through theway:run-pipeline with the engin
 
 test("workflow.md gates each run and reports every report, the authority reports and the warnings", () => {
   const text = read(join(COMMANDS, "workflow.md"))
+  expect(section(text, "Workflow Steps")).toContain(
+    "Run Steps 1-3 once per run: once per change ID for a workflow with a `type: change` input, once per value for a workflow with an `each: true` input, else once.",
+  )
   const gate = step(text, "Step 3:")
   for (const marker of ["**`succeeded`:**", "**`blocked`:**", "**`failed`:**", "Never merge."])
     expect(gate).toContain(marker)
+  expect(gate).toContain('(Invocation, "A series"). With an `each: true` input, start the next value.')
+  expect(gate.split("With an `each: true` input, no later value starts.").length).toBe(3)
   const exit = section(text, "Exit")
   for (const marker of [
     "the workflow's name and file",
@@ -681,6 +696,8 @@ test("workflow.md gates each run and reports every report, the authority reports
     "every line of every report starting `Authority report:`",
     "every `theway: warning:` line",
     "for a series, where it stopped",
+    "6. for a series, where it stopped and why, when it did not complete;",
+    "7. for the values of an `each: true` input, where it stopped and why, when it did not complete.",
   ]) {
     expect(exit).toContain(marker)
   }

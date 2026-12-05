@@ -27,13 +27,16 @@ Run `theway path` and use the folder it prints as `<home>`, never a path from el
 - `--workflow <name>` or `--workflow=<name>` may stand anywhere in the arguments and picks the workflow `<name>`; without it, the run uses the workflow that sets `default: true`.
 - `--workflow` with no name after it, or given twice: stop and say so.
 
-The other arguments give the workflow's inputs. Run `theway workflow`, or `theway workflow <name>` with `--workflow <name>`, first with no `--input`: it prints the workflow's `inputs`, each with its `description`, `required`, `default` and `type`. On exit 1, quote its error line and stop. Then:
+The other arguments give the workflow's inputs. Run `theway workflow`, or `theway workflow <name>` with `--workflow <name>`, first with no `--input`: it prints the workflow's `inputs`, each with its `description`, `required`, `default`, `type`, `pattern` and `each`. On exit 1, quote its error line and stop. Then:
 
 - **A workflow with an input of `type: change`:** every argument is a change ID; no change ID: stop and ask for one. The workflow runs once per ID, in the order given, with that ID as the input's value. Any other input it declares must have a default; otherwise stop and say so.
+- **Any other workflow with an input that sets `each: true`:** every argument is one value of that input. No argument: the input's default is its only value; with no default, stop and ask for a value. The workflow runs once per value, in the order given, with that value as the input's value. Any other input it declares must have a default; otherwise stop and say so.
 - **Any other workflow with exactly one required input:** the arguments, joined with spaces, are its value; empty: stop and ask for it.
 - **Any other workflow:** each argument is `<name>=<value>`. None is needed when the workflow declares no required input: its optional inputs take their defaults. A required input not given: stop and ask for it.
 
 **A series** is several change IDs. Between two changes, ask the user whether to merge the PR the run opened, named in its reports. On an explicit yes, merge as "Merge" in `standards/git-host.md` says (never bypass required reviews or checks) and sync the default branch ("Sync the default branch"), then start the next change; any other answer stops the series. When a run opened no PR, stop the series after that change and say: `a series needs a workflow that opens a PR`.
+
+**Several values of an `each: true` input** are not a series: ask nothing between two runs. Before the first run, run `theway workflow [<name>] --input <name>=<value>` once per value; on exit 1, quote its error line and stop: no run starts. A run that is `blocked` or `failed` stops the values after it.
 
 **Authorization boundary:** invoking this command authorizes what the workflow's prompts say to do for this run: editing the repository, committing on the change's own feature branch, pushing that branch (never with force, never the default branch) and opening its PR, writing change folders and directories created with `mktemp -d`; and the Workflow tool. Nothing more. Merging needs the user's explicit yes, asked between the changes of a series, as `standards/git-host.md` says: never bypass required reviews or checks. Do not ask for permission mid-run for what it grants; do not perform outward actions it does not. Never create or edit workflow or prompt files, or initialize a repository, to work around a missing remote or another failed step: stop and report.
 
@@ -41,7 +44,7 @@ The other arguments give the workflow's inputs. Run `theway workflow`, or `thewa
 
 > Follow `<home>/standards/interaction.md` (exploration and reporting) and the text `theway authority` prints.
 
-Run Steps 1-3 once per run: once per change ID for a workflow with a `type: change` input, else once.
+Run Steps 1-3 once per run: once per change ID for a workflow with a `type: change` input, once per value for a workflow with an `each: true` input, else once.
 
 ### Step 1: Load
 
@@ -87,9 +90,9 @@ The first `blocked` or `failed` stops the run: the later steps do not run.
 
 ### Step 3: Gate
 
-- **`succeeded`:** report it. In a series, ask the merge question, or stop the series when the run opened no PR (Invocation, "A series").
-- **`blocked`:** bring the error to the user, with its options when the report gives them. In a series, no later change starts.
-- **`failed`:** report the error. Never merge. In a series, no later change starts.
+- **`succeeded`:** report it. In a series, ask the merge question, or stop the series when the run opened no PR (Invocation, "A series"). With an `each: true` input, start the next value.
+- **`blocked`:** bring the error to the user, with its options when the report gives them. In a series, no later change starts. With an `each: true` input, no later value starts.
+- **`failed`:** report the error. Never merge. In a series, no later change starts. With an `each: true` input, no later value starts.
 
 ## Exit
 
@@ -100,4 +103,5 @@ Report:
 3. the full report of the last step, and of every `blocked` or `failed` one, verbatim;
 4. every line of every report starting `Authority report:`;
 5. every `theway: warning:` line;
-6. for a series, where it stopped and why, when it did not complete.
+6. for a series, where it stopped and why, when it did not complete;
+7. for the values of an `each: true` input, where it stopped and why, when it did not complete.

@@ -9,6 +9,8 @@
       "required": true,
       "default": null,
       "type": "change",
+      "pattern": null,
+      "each": false,
       "value": "add-foo"
     }
   },

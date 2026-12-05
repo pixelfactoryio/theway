@@ -27,6 +27,7 @@ A step on `agents` runs through the Workflow tool, where a script goes through t
 | The workflow declares | The arguments are |
 |---|---|
 | An input of `type: change` (`develop`, `agents`) | Change IDs. One run per ID, in order. Its other inputs need a default. |
+| An input with `each: true` | One value per argument. One run per value, in order. Its other inputs need a default. |
 | One required input (`request` in `engineering`) | All the arguments, joined with spaces, as its value. |
 | Anything else | `<input>=<value>` pairs. |
 

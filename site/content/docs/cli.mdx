@@ -412,7 +412,7 @@ Checks a [workflow](./concepts/workflows.mdx) and the prompts of its steps, and 
   "resolved": true,
   "runs_on": "agents",
   "inputs": {
-    "change": { "description": "The change to implement", "required": true, "default": null, "type": "change", "value": "add-rate-limiting" }
+    "change": { "description": "The change to implement", "required": true, "default": null, "type": "change", "pattern": null, "each": false, "value": "add-rate-limiting" }
   },
   "steps": [
     {
@@ -446,9 +446,16 @@ theway: workflows/agents.yaml and workflows/develop.yaml both set default: true
 theway: workflows/w.yaml: not found in <home>/projects/<key>/workflows or <home>/workflows
 theway: workflows/w.yaml: steps[0].uses: prompts/nope.md not found in <home>/projects/<key>/prompts or <home>/prompts
 theway: prompts/open-pr.md: body: ${{ inputs.nope }} names no input of this prompt
+theway: workflows/w.yaml: inputs.x: pattern must be a non-empty string
+theway: workflows/w.yaml: inputs.x: pattern is not a valid regular expression
+theway: workflows/w.yaml: inputs.x: default must match pattern
+theway: workflows/w.yaml: inputs.x: each must be true or false
+theway: workflows/w.yaml: inputs.y: each is already set by input x
+theway: workflows/w.yaml: inputs.x: each is refused beside the type: change input change
 theway: --input x: must be <name>=<value>
 theway: --input change: given twice
 theway: --input nope: workflows/agents.yaml declares no such input
+theway: --input x: must match ^v[0-9]+$
 theway: --input change: required input is not given
 theway: workflows/w.yaml: theway.workflow/v1 is no longer read: rewrite it as theway.workflow/v1beta1
 ```

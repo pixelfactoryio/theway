@@ -385,3 +385,276 @@ fn tries_written_as_a_whole_float_resolves_as_that_integer_a_fraction_is_refused
         );
     }
 }
+
+/// An input of the resolved document: its `pattern`, `each` and `value`.
+type InputRow = (Option<String>, bool, Option<String>);
+
+/// Writes `workflows/t.yaml` with `inputs` under its `inputs:` key and one `prompts/ci.md` step, and resolves it with
+/// the `--input` values `given`: the document's inputs, or the error lines.
+fn inputs_of(
+    dir: &Path,
+    inputs: &str,
+    given: &[(&str, &str)],
+) -> Result<IndexMap<String, InputRow>, Vec<String>> {
+    put(
+        &dir.join("workflows").join("t.yaml"),
+        &format!(
+            "version: theway.workflow/v1beta1\ndescription: t\ninputs:\n{inputs}runs-on: agents\nsteps:\n  - uses: prompts/ci.md\n"
+        ),
+    );
+    let given: IndexMap<String, String> = given
+        .iter()
+        .map(|(n, v)| (n.to_string(), v.to_string()))
+        .collect();
+    resolve_workflow_file(dir, None, &WorkflowName::of("t"), &given, None)
+        .map(|w| {
+            w.inputs
+                .into_iter()
+                .map(|(n, i)| (n, (i.pattern, i.each, i.value)))
+                .collect()
+        })
+        .map_err(WorkflowError::lines)
+}
+
+fn lines(items: &[&str]) -> Vec<String> {
+    items
+        .iter()
+        .map(|l| format!("workflows/t.yaml: {l}"))
+        .collect()
+}
+
+#[test]
+fn a_workflow_input_pattern_checks_its_default_and_each_given_value() {
+    let (_t, dir) = fixture_home();
+    let x = "  x: {description: x, pattern: '^v[0-9]+$'}\n";
+    let pattern = Some("^v[0-9]+$".to_string());
+    assert_eq!(
+        inputs_of(&dir, x, &[("x", "v12")]),
+        Ok(IndexMap::from([(
+            "x".to_string(),
+            (pattern.clone(), false, Some("v12".to_string()))
+        )]))
+    );
+    assert_eq!(
+        inputs_of(&dir, x, &[("x", "12")]),
+        Err(vec!["--input x: must match ^v[0-9]+$".to_string()])
+    );
+    // Searched in the value: an unanchored pattern matches part of it.
+    assert_eq!(
+        inputs_of(
+            &dir,
+            "  x: {description: x, pattern: 'v[0-9]'}\n",
+            &[("x", "av1b")]
+        )
+        .map(|i| i["x"].2.clone()),
+        Ok(Some("av1b".to_string()))
+    );
+    // A value given as `x=` is not given: not checked.
+    assert_eq!(
+        inputs_of(&dir, x, &[("x", "")]).map(|i| i["x"].2.clone()),
+        Ok(Some(String::new()))
+    );
+    // A default is checked; a matching one resolves.
+    let with_default =
+        |d: &str| format!("  x: {{description: x, default: '{d}', pattern: '^v[0-9]+$'}}\n");
+    assert_eq!(
+        inputs_of(&dir, &with_default("v1"), &[]).map(|i| i["x"].clone()),
+        Ok((pattern.clone(), false, Some("v1".to_string())))
+    );
+    assert_eq!(
+        inputs_of(&dir, &with_default("1"), &[]),
+        Err(lines(&["inputs.x: default must match pattern"]))
+    );
+    // A pattern written with a newline stays on one line.
+    assert_eq!(
+        inputs_of(
+            &dir,
+            "  x: {description: x, pattern: \"^a\\nb$\"}\n",
+            &[("x", "c")]
+        ),
+        Err(vec!["--input x: must match ^a\\nb$".to_string()])
+    );
+    // No pattern: `null`, and `each` is false.
+    assert_eq!(
+        inputs_of(&dir, "  x: {description: x}\n", &[("x", "a")]),
+        Ok(IndexMap::from([(
+            "x".to_string(),
+            (None, false, Some("a".to_string()))
+        )]))
+    );
+}
+
+#[test]
+fn a_pattern_that_is_not_a_non_empty_string_or_does_not_compile_is_refused_and_not_checked() {
+    let (_t, dir) = fixture_home();
+    for bad in ["''", "1", "[a]", "null", "true"] {
+        assert_eq!(
+            inputs_of(
+                &dir,
+                &format!("  x: {{description: x, default: v, pattern: {bad}}}\n"),
+                &[]
+            ),
+            Err(lines(&["inputs.x: pattern must be a non-empty string"])),
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        inputs_of(
+            &dir,
+            "  x: {description: x, default: v, pattern: '('}\n",
+            &[("x", "z")]
+        ),
+        Err(lines(&[
+            "inputs.x: pattern is not a valid regular expression"
+        ]))
+    );
+}
+
+#[test]
+fn a_change_input_checks_the_change_id_first_and_the_pattern_only_on_a_value_that_passed_it() {
+    let (_t, dir) = fixture_home();
+    let c = |default: &str| {
+        format!("  c: {{description: c, type: change, pattern: '^add-'{default}}}\n")
+    };
+    assert_eq!(
+        inputs_of(&dir, &c(""), &[("c", "Bad_ID")]),
+        Err(vec![
+            "--input c: must be lowercase letters and digits in words separated by single hyphens"
+                .to_string()
+        ])
+    );
+    assert_eq!(
+        inputs_of(&dir, &c(""), &[("c", "fix-foo")]),
+        Err(vec!["--input c: must match ^add-".to_string()])
+    );
+    assert_eq!(
+        inputs_of(&dir, &c(""), &[("c", "add-foo")]).map(|i| i["c"].2.clone()),
+        Ok(Some("add-foo".to_string()))
+    );
+    assert_eq!(
+        inputs_of(&dir, &c(", default: Bad_ID"), &[]),
+        Err(lines(&[
+            "inputs.c: default must be lowercase letters and digits in words separated by single hyphens"
+        ]))
+    );
+    assert_eq!(
+        inputs_of(&dir, &c(", default: fix-foo"), &[]),
+        Err(lines(&["inputs.c: default must match pattern"]))
+    );
+}
+
+#[test]
+fn the_input_line_of_a_pattern_comes_after_the_unknown_name_line_and_before_the_required_lines() {
+    let (_t, dir) = fixture_home();
+    let inputs = "  r: {description: r, required: true}\n  x: {description: x, pattern: '^v'}\n";
+    assert_eq!(
+        inputs_of(&dir, inputs, &[("nope", "1"), ("x", "1")]),
+        Err(vec![
+            "--input nope: workflows/t.yaml declares no such input".to_string(),
+            "--input x: must match ^v".to_string(),
+            "--input r: required input is not given".to_string(),
+        ])
+    );
+}
+
+#[test]
+fn each_is_a_boolean_set_by_one_input_at_most_and_never_beside_another_change_input() {
+    let (_t, dir) = fixture_home();
+    assert_eq!(
+        inputs_of(&dir, "  x: {description: x, each: true}\n", &[("x", "a")]),
+        Ok(IndexMap::from([(
+            "x".to_string(),
+            (None, true, Some("a".to_string()))
+        )]))
+    );
+    assert_eq!(
+        inputs_of(&dir, "  x: {description: x, each: false}\n", &[("x", "a")]).map(|i| i["x"].1),
+        Ok(false)
+    );
+    for bad in ["yes", "1", "'true'"] {
+        assert_eq!(
+            inputs_of(
+                &dir,
+                &format!("  x: {{description: x, each: {bad}}}\n"),
+                &[]
+            ),
+            Err(lines(&["inputs.x: each must be true or false"])),
+            "{bad}"
+        );
+    }
+    assert_eq!(
+        inputs_of(
+            &dir,
+            "  a: {description: a, each: true}\n  b: {description: b, each: false}\n  c: {description: c, each: true}\n  d: {description: d, each: true}\n",
+            &[]
+        ),
+        Err(lines(&[
+            "inputs.c: each is already set by input a",
+            "inputs.d: each is already set by input a",
+        ]))
+    );
+    // The first `type: change` input in file order is named, whether it comes before or after.
+    assert_eq!(
+        inputs_of(
+            &dir,
+            "  x: {description: x, each: true, default: v}\n  c: {description: c, type: change}\n  d: {description: d, type: change}\n",
+            &[]
+        ),
+        Err(lines(&[
+            "inputs.x: each is refused beside the type: change input c"
+        ]))
+    );
+    // `each: true` on the change input itself is accepted.
+    assert_eq!(
+        inputs_of(
+            &dir,
+            "  c: {description: c, type: change, each: true}\n  x: {description: x}\n",
+            &[("c", "add-foo")]
+        )
+        .map(|i| i["c"].1),
+        Ok(true)
+    );
+    // An error line stays with its input, in file order.
+    assert_eq!(
+        inputs_of(
+            &dir,
+            "  c: {description: c, type: change}\n  x: {description: x, each: true, pattern: ''}\n  y: {description: y, each: 1}\n",
+            &[]
+        ),
+        Err(lines(&[
+            "inputs.x: pattern must be a non-empty string",
+            "inputs.x: each is refused beside the type: change input c",
+            "inputs.y: each must be true or false",
+        ]))
+    );
+}
+
+#[test]
+fn pattern_and_each_on_a_prompt_header_input_stay_unknown_keys() {
+    let file = crate::language::parse_prompt_file(
+        "---\ndescription: p\ninputs:\n  x:\n    description: x\n    pattern: '^a'\n    each: true\n---\nbody\n",
+    );
+    assert_eq!(
+        file.header_errors,
+        vec![
+            "inputs.x: unknown key pattern".to_string(),
+            "inputs.x: unknown key each".to_string(),
+        ]
+    );
+}
+
+#[test]
+fn the_shipped_workflows_resolve_with_no_pattern_and_each_false_on_every_input() {
+    let (_t, dir) = fixture_home();
+    for name in ["agents", "develop", "engineering", "engineering-light"] {
+        let w = resolve_workflow_file(&dir, None, &WorkflowName::of(name), &IndexMap::new(), None)
+            .unwrap_or_else(|e| panic!("{name}: {:?}", e.lines()));
+        assert!(!w.inputs.is_empty(), "{name}");
+        for (n, i) in &w.inputs {
+            assert_eq!(
+                (name, n.as_str(), &i.pattern, i.each),
+                (name, n.as_str(), &None, false)
+            );
+        }
+    }
+}
