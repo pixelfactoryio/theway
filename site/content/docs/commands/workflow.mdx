@@ -21,7 +21,7 @@ A step on `agents` runs through the Workflow tool, where a script goes through t
 
 | Argument | Meaning |
 |---|---|
-| `--workflow <name>`, `--workflow=<name>` | The workflow to run. Accepted anywhere in the arguments. The command stops when the name is missing or the option is given twice. |
+| `--workflow <name>`, `--workflow=<name>` | The workflow to run: a workflow of the project or the home, or a workflow of another repository by ref, `<owner>/<repo>/<path>.yaml@<ref>`, once its repository is locked. Accepted anywhere in the arguments. The command stops when the name is missing or the option is given twice. |
 | Other arguments | The workflow's [inputs](../concepts/workflows.mdx#inputs). |
 
 | The workflow declares | The arguments are |

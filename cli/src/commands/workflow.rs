@@ -6,7 +6,9 @@ use std::path::Path;
 use crate::error::CliError;
 use crate::ids::{ProjectKey, WorkflowName, parse_workflow_name};
 use crate::io::Env;
-use crate::language::{list_workflow_files, marked_path, resolve_workflow_file};
+use crate::language::{
+    list_workflow_files, marked_path, resolve_workflow_file, resolve_workflow_ref,
+};
 use crate::output::{print, warn_loud, warning};
 use crate::project::project_key;
 use crate::text::{escaped, join_and};
@@ -63,7 +65,8 @@ fn default_name(home: &Path, key: &ProjectKey) -> Result<WorkflowName, Vec<Strin
 
 /// `theway workflow [<name>] [--project <key>] [--input <name>=<value>]… [--compact]`: one
 /// `theway.workflow/v1beta1` workflow, checked and resolved, as JSON; the one that sets `default: true` when no name
-/// is given. `--compact` prints it without its prompt text.
+/// is given. A name holding a `/` is a workflow of a repository by ref, `<owner>/<repo>/<path>.yaml@<ref>`.
+/// `--compact` prints it without its prompt text.
 pub fn cmd_workflow(
     env: &Env,
     wanted: Option<&str>,
@@ -72,19 +75,26 @@ pub fn cmd_workflow(
     compact: bool,
 ) -> Result<(), CliError> {
     let key = project_key(env, over, &mut warning)?;
-    let wanted = wanted.map(parse_workflow_name).transpose()?;
+    let remote = wanted.filter(|w| w.contains('/'));
+    let wanted = match remote {
+        Some(_) => None,
+        None => wanted.map(parse_workflow_name).transpose()?,
+    };
     let home = &env.home;
     let inputs = parse_inputs(given)?;
     let lines = |errors: Vec<String>| CliError::Lines {
         errors,
         details: Vec::new(),
     };
-    let name = match wanted {
-        Some(n) => n,
-        None => default_name(home, &key).map_err(lines)?,
+    let resolved = match (remote, wanted) {
+        (Some(written), _) => resolve_workflow_ref(home, written, &inputs),
+        (None, Some(name)) => resolve_workflow_file(home, Some(&key), &name, &inputs, None),
+        (None, None) => {
+            let name = default_name(home, &key).map_err(lines)?;
+            resolve_workflow_file(home, Some(&key), &name, &inputs, None)
+        }
     };
-    let doc = resolve_workflow_file(home, Some(&key), &name, &inputs, None)
-        .map_err(|e| lines(e.lines()))?;
+    let doc = resolved.map_err(|e| lines(e.lines()))?;
     let json = if compact {
         serde_json::to_string_pretty(&doc.compact())
     } else {

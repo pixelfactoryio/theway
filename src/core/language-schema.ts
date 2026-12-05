@@ -36,7 +36,16 @@ export const WORKFLOW_INPUT_TYPES = ["text", "change"] as const
 export type WorkflowInputType = (typeof WORKFLOW_INPUT_TYPES)[number]
 
 /** The keys of a workflow file's root map. */
-export const WORKFLOW_KEYS = ["version", "description", "default", "inputs", "runs-on", "steps"] as const
+export const WORKFLOW_KEYS = [
+  "version",
+  "description",
+  "default",
+  "uses",
+  "with",
+  "inputs",
+  "runs-on",
+  "steps",
+] as const
 /** The keys of a step map. */
 export const STEP_KEYS = ["uses", "with", "matrix", "on-fail", "tries", "runs-on", "model"] as const
 /** The keys of an on-fail map. */
@@ -148,12 +157,17 @@ export type ResolvedStep = {
   tries: number | null
 }
 
-/** The document `theway workflow <name>` prints for a `theway.workflow/v1beta1` file. */
+/**
+ * The document `theway workflow <name>` prints for a `theway.workflow/v1beta1` file. `name` is the workflow's name, or
+ * the ref as written for a workflow of a repository; `uses` is the ref a workflow that points to another one names,
+ * `null` for any other workflow.
+ */
 export type ResolvedWorkflow = {
   name: string
   version: typeof VERSION
   description: string
   file: string
+  uses: string | null
   default: boolean
   inputs: Record<string, ResolvedInput>
   runs_on: RunsOn
