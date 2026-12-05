@@ -149,7 +149,10 @@ fn check_workflow(ctx: &mut Ctx<'_>, root: &Value) -> Checked {
     let entries = root.entries().unwrap_or_default();
     let mut by_key = ByKey::new();
     head_lines(&rel, root, &mut by_key);
-    if root.has("uses") && ctx.repo.is_some() {
+    // A workflow of a repository that points to another one is refused on its `uses` alone: the `runs-on` and
+    // `steps` it leaves out, as a pointer does, are not reported as missing.
+    let refused_pointer = root.has("uses") && ctx.repo.is_some();
+    if refused_pointer {
         by_key.entry("uses".to_string()).or_default().push(format!(
             "{rel}: uses: a workflow of a repository cannot use another workflow"
         ));
@@ -199,10 +202,10 @@ fn check_workflow(ctx: &mut Ctx<'_>, root: &Value) -> Checked {
     if !root.has("description") {
         lines.push(format!("{rel}: description: {}", rule::NON_EMPTY));
     }
-    if !root.has("runs-on") {
+    if !root.has("runs-on") && !refused_pointer {
         lines.push(format!("{rel}: runs-on: {}", rule::RUNS_ON));
     }
-    if !root.has("steps") {
+    if !root.has("steps") && !refused_pointer {
         lines.push(format!("{rel}: steps: must be a non-empty list"));
     }
     Checked {

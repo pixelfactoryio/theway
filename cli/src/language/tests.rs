@@ -1265,7 +1265,7 @@ fn a_pointer_gives_each_of_its_lines_and_only_those_then_its_target_lines() {
         ])
     );
     // A pointer with no line of its own gives its target's lines, under the target's ref; a pointer to a pointer is
-    // refused there.
+    // refused there, on its `uses` alone.
     put(
         &root.join("workflows").join("ptr.yaml"),
         &format!("{POINTER}with:\n  version: x\n"),
@@ -1273,11 +1273,9 @@ fn a_pointer_gives_each_of_its_lines_and_only_those_then_its_target_lines() {
     let ptr = "acme/tools/workflows/ptr.yaml@v1";
     assert_eq!(
         pointer(&dir, &format!("{head}uses: {ptr}\n"), &[]),
-        Err(vec![
-            format!("{ptr}: uses: a workflow of a repository cannot use another workflow"),
-            format!("{ptr}: runs-on: must be agents or session"),
-            format!("{ptr}: steps: must be a non-empty list"),
-        ])
+        Err(vec![format!(
+            "{ptr}: uses: a workflow of a repository cannot use another workflow"
+        )])
     );
     // A broken lock file gives its own lines in place of the not-locked line.
     put(&dir.join("lock.yaml"), "version: nope\nrepositories: {}\n");
