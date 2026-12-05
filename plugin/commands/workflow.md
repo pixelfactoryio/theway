@@ -1,5 +1,5 @@
 ---
-description: "Run a workflow of prompt steps, inline or through agents, with the inputs it declares"
+description: "Run a workflow, in your session or through agents"
 author: Amine
 allowed-tools: Bash(theway:*)
 ---

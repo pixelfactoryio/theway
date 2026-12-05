@@ -1,34 +1,33 @@
 ---
 title: Introduction
-description: "theway's concepts: workflows, changes, TAMM and standards."
+description: "The problem theway solves, and its features."
 ---
 
 import { ConceptFlow } from '@/components/concept-flow';
-import { FileText, Gauge, ScrollText } from 'lucide-react';
+
+Claude Code writes code fast, but it follows a process only when you drive it. In every session you ask for the spec, then the review, then the CI fix, and a step you forget does not happen. With theway, you write that process as a workflow and Claude Code follows it. Every run goes through the same steps in the same order, and a failed step is handled the way you decided.
 
 <ConceptFlow />
 
-## A workflow's steps
+## Features
 
-```yaml
-- uses: prompts/review.md
-  matrix:
-    lens: [prompts/conformance.md, prompts/correctness.md]
-- uses: prompts/triage.md
-  on-fail: prompts/fix-review.md
-  tries: 1
-```
+| Feature | What it does | Example |
+|---|---|---|
+| [Predictable runs](./concepts/workflows.mdx#predictable-runs) | The order of the steps and what follows each result are fixed in the workflow. For the steps done by agents, a script applies them. | [A workflow of your own](./examples/own-workflow.mdx) |
+| [Failure handling](./concepts/results.mdx#failure-handling) | When a step fails, the fix you named for it runs, then the step runs again, up to its number of tries. With no fix, the run fails. | [A failed step and its fix](./examples/workflow.mdx#fix) |
+| [`blocked`](./concepts/results.mdx#results) | A step that needs your decision stops the run with its question. | [A blocked run](./examples/escalation.mdx) |
+| [Session or agents](./concepts/steps.mdx#session-or-agents) | A step is done by Claude in your session, or by a separate agent on the model you choose. | |
+| [Matrix](./concepts/steps.mdx#matrix) | One step run several times, once per value in a list you give it. Through agents, the runs go in parallel. | [A failed step and its fix](./examples/workflow.mdx#matrix) |
+| [Inputs](./concepts/workflows.mdx#inputs) | What you give a workflow when you run it, such as the file to test. | [A workflow of your own](./examples/own-workflow.mdx#run) |
+| [Reports](./concepts/results.mdx#reports) | What a step says when it ends. Every later step reads it. | [A failed step and its fix](./examples/workflow.mdx#report) |
+| [The check before a run](./concepts/workflows.mdx#the-check-before-a-run) | theway checks the workflow and every prompt it uses. A workflow with a mistake does not start. | [A workflow of your own](./examples/own-workflow.mdx#check) |
+| [For one project](./concepts/workflows.mdx#for-one-project) | A project's own version of a workflow or a prompt replaces the general one. | [A workflow of your own](./examples/own-workflow.mdx#for-one-project) |
+| [Workflow editor](./dashboard.mdx) | Use it to read and change a workflow as a picture of its steps. Run `theway dashboard` and open the URL it prints. | |
 
-## Concepts
+## Shipped workflows
 
-`engineering` writes a change's spec and tasks; `develop` or `agents` implements them.
-
-<Cards className="concept-cards">
-  <Card icon={<FileText />} title="Change" href="/docs/concepts/changes/" description="One unit of work, such as add-rate-limiting: a spec and an ordered task list." />
-  <Card icon={<Gauge />} title="TAMM" href="/docs/concepts/tamm/" description="The spec's risk framework: Time, Autonomy, Mastery, Machine. Medium and High risks get countermeasures." />
-  <Card icon={<ScrollText />} title="Standards" href="/docs/concepts/standards/" description="The rules the shipped prompts follow, such as how to develop, commit and open a PR." />
-</Cards>
+theway ships four opinionated workflows. They follow one way of working, which is a spec before the code, reviewed, then implemented and reviewed against that spec. They are ordinary workflows, so you can use them as they are, edit them, or not use them at all. See [Shipped workflows](./workflow.mdx).
 
 ## See also
 
-[How it works](./workflow.mdx), [Workflows](./concepts/workflows.mdx), [Installation](./installation.mdx), [Examples](./examples/full-change.mdx).
+[Installation](./installation.mdx), [Workflows](./concepts/workflows.mdx), [`/theway:workflow`](./commands/workflow.mdx).

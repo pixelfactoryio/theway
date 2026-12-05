@@ -3,6 +3,8 @@ title: /theway:document
 description: Write architecture docs for the project in docs/architecture/
 ---
 
+`/theway:document` belongs to the [shipped workflows](../workflow.mdx).
+
 ## Synopsis
 
 ```text
@@ -11,12 +13,7 @@ description: Write architecture docs for the project in docs/architecture/
 
 ## Description
 
-Writes short architecture docs for the current project.
-
-1. Reads the standards [`theway context document`](../cli.mdx#context) lists (see [standards](../configuration.mdx#standards)).
-2. Writes each document from its template, following the template's frontmatter. Overwrites an existing file.
-3. Adds other docs as needed: system overviews, backend design and API contracts, frontend patterns, infrastructure and deployment, ADRs.
-4. Summarizes what it documented.
+Claude writes three architecture docs for the current project, one per template, and other docs when the project needs them, such as ADRs. An existing file is overwritten.
 
 ## Options
 
@@ -30,7 +27,7 @@ None.
 | `<home>/templates/source-tree-template.md` | `docs/architecture/source-tree.md` |
 | `<home>/templates/tech-stack-template.md` | `docs/architecture/tech-stack.md` |
 
-`/theway:workflow` reads `docs/architecture/coding-standards.md` when it exists.
+The prompts of the shipped workflows read `docs/architecture/coding-standards.md` when it exists.
 
 ## See also
 

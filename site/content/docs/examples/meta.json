@@ -1,4 +1,13 @@
 {
   "title": "Examples",
-  "pages": ["full-change", "light-fix", "escalation", "workflow", "series", "standards"]
+  "pages": [
+    "own-workflow",
+    "workflow",
+    "escalation",
+    "---Shipped workflows---",
+    "full-change",
+    "light-fix",
+    "series",
+    "standards"
+  ]
 }

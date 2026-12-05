@@ -1,0 +1,123 @@
+---
+title: A workflow of your own
+description: "A workflow for the missing tests of one file, with its three prompts, its check and a run."
+---
+
+With this workflow, agents write the missing tests of one file of `my-api`, run the suite, and fix the tests when the suite fails.
+
+## Prompts
+
+`<home>/prompts/write-tests.md`:
+
+```markdown
+---
+description: Write the missing tests of one file
+model: sonnet
+inputs:
+  file:
+    description: The source file to test
+    required: true
+---
+
+Write tests for the behavior of `${{ inputs.file }}` that no test covers yet. Do not edit `${{ inputs.file }}`. Do not commit.
+
+Answer `pass` with the tests you added, `blocked` when the file does not exist.
+```
+
+`<home>/prompts/run-tests.md`:
+
+```markdown
+---
+description: Run the test suite
+model: haiku
+---
+
+Run `npm test`. Edit nothing.
+
+Answer `pass` with the summary line, `fail` with the output of each failing test.
+```
+
+`<home>/prompts/fix-tests.md`:
+
+```markdown
+---
+description: Fix the tests that fail
+model: sonnet
+inputs:
+  file:
+    description: The source file under test
+    required: true
+---
+
+Read the failing tests in the reports before you. Fix the tests. When a test fails because `${{ inputs.file }}` has a bug, do not edit the file: answer `blocked` with the bug.
+
+Answer `pass` with what you changed.
+```
+
+## Workflow
+
+`<home>/workflows/tests.yaml`:
+
+```yaml
+version: theway.workflow/v1beta1
+description: Write the missing tests of one file and keep the suite passing
+inputs:
+  file:
+    description: The source file to test
+    required: true
+runs-on: agents
+steps:
+  - uses: prompts/write-tests.md
+    with:
+      file: ${{ inputs.file }}
+  - uses: prompts/run-tests.md
+    on-fail:
+      uses: prompts/fix-tests.md
+      with:
+        file: ${{ inputs.file }}
+    tries: 2
+```
+
+| Key | Here |
+|---|---|
+| `runs-on: agents` | An agent does each step, on the model its prompt names. |
+| `on-fail` | When `run-tests` answers `fail`, `fix-tests` runs, then `run-tests` again. |
+| `tries: 2` | `fix-tests` runs twice at most. A third failure stops the run as failed. |
+
+## Check
+
+[`theway workflow tests`](../cli.mdx#workflow) runs [the check before a run](../concepts/workflows.mdx#the-check-before-a-run) on the workflow and its three prompts. Without `tries`, it exits 1:
+
+```text
+theway: workflows/tests.yaml: steps[1].on-fail: needs tries (an integer from 1 to 10)
+```
+
+## Run
+
+```text
+/theway:workflow --workflow tests src/rate-limit.js
+```
+
+```text
+Workflow: tests (/home/you/.theway/workflows/tests.yaml)
+- 1.write-tests: pass
+- 2.run-tests: fail
+- 2.fix-tests: pass
+- 2.run-tests (round 2): pass
+
+2.run-tests: fail
+✖ limiter: retryAfterSec is 0 at the end of the window
+  AssertionError: Expected values to be strictly equal:
+  1 !== 0
+
+2.run-tests (round 2): pass
+npm test: 14 tests, 14 pass, 0 fail.
+```
+
+## For one project
+
+A project's own version of a workflow replaces the general one of the same name. See [For one project](../concepts/workflows.mdx#for-one-project). `<home>/projects/-home-you-code-my-api/workflows/tests.yaml` is a copy of the workflow above with `tries: 3`. In `my-api`, `fix-tests` then runs three times at most.
+
+## See also
+
+[Workflows](../concepts/workflows.mdx), [`/theway:workflow`](../commands/workflow.mdx), [Dashboard](../dashboard.mdx), [A failed step and its fix](./workflow.mdx).

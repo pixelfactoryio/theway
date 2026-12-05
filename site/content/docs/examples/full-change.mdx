@@ -1,9 +1,9 @@
 ---
-title: Full change
-description: "Per-IP rate limiting for a small Node API: request, spec, tasks, code and report."
+title: The engineering and develop workflows
+description: "The spec, the tasks, the code and the report of the shipped `engineering` and `develop` workflows on one request to a small Node API."
 ---
 
-`my-api`: a single Node server with no dependencies.
+`my-api` is a single Node server with no dependencies, in `/home/you/code/my-api`. With the shipped `engineering` workflow, Claude writes a spec and its tasks from the request below. With the shipped `develop` workflow, Claude implements them.
 
 ## Request
 
@@ -13,7 +13,7 @@ description: "Per-IP rate limiting for a small Node API: request, spec, tasks, c
 
 ## Spec
 
-Written to `~/.theway/projects/-home-you-code-my-api/changes/add-rate-limiting/spec.md`, after reading the code and the README:
+`~/.theway/projects/-home-you-code-my-api/changes/add-rate-limiting/spec.md`:
 
 ```md
 # Spec Analysis: Add Rate Limiting
@@ -89,11 +89,9 @@ An in-process fixed-window counter keyed by client IP, applied in `createApp` re
 - [ ] `npm test` passes
 ```
 
-The run then reviews the spec (`spec-review`, `spec-triage`): see [`/theway:engineering`](../commands/engineering.mdx).
-
 ## Tasks
 
-`change.yaml`, in the order the tasks are done; `theway task done` ticks each one:
+`change.yaml` after the run:
 
 ```yaml
 version: theway.change/v1beta1
@@ -128,13 +126,15 @@ tasks:
     done: true
 ```
 
-## Implementation
+## Run
 
 ```text
 /theway:workflow add-rate-limiting
 ```
 
-The default `develop` workflow implements the tasks in your session. `src/rate-limit.js`:
+Claude does the tasks in your session through `develop`, the default workflow, and commits nothing.
+
+`src/rate-limit.js`:
 
 ```js
 export function createRateLimiter({ limit, windowMs, now }) {
@@ -203,17 +203,15 @@ export function createRateLimiter({ limit, windowMs, now }) {
  }
 ```
 
-README line:
+`README.md`:
 
 > Rate limit: 60 requests per minute per client IP (fixed window), except `/health`. Excess requests get `429` with a `Retry-After` header. State is in memory and keyed on the socket address, so it assumes a single instance with no proxy in front.
 
 ## Report
 
-Each Success Criterion with how it was verified. Nothing committed.
-
 ```text
 Workflow: develop (/home/you/.theway/workflows/develop.yaml)
-- 1.implement: pass (inline)
+- 1.implement: pass
 
 1.implement: pass
 npm test: 10 tests, 10 pass, 0 fail.
@@ -229,4 +227,4 @@ Success Criteria:
 
 ## See also
 
-[A light fix](./light-fix.mdx), [Run through a workflow](./workflow.mdx) (the same change through agents).
+[The engineering-light workflow](./light-fix.mdx), [A failed step and its fix](./workflow.mdx), [Shipped workflows](../workflow.mdx).

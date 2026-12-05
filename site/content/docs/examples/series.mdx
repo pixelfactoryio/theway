@@ -1,9 +1,9 @@
 ---
 title: A series
-description: "User authentication on `my-api` as a series of three changes: member IDs, one review, one PR per member."
+description: "Three dependent changes written with the shipped `engineering` workflow and run in order through the shipped `agents` workflow."
 ---
 
-`my-api`: user authentication as a [series](../concepts/changes.mdx#series) of three changes, each built on the one before.
+`my-api` gets user authentication as a [series](../concepts/changes.mdx#series) of three dependent changes. With the shipped `engineering` workflow, Claude writes the three changes. The shipped `agents` workflow then runs once per change, in order. In each run, an agent opens the change's pull request.
 
 ## Request
 
@@ -13,8 +13,6 @@ description: "User authentication on `my-api` as a series of three changes: memb
 
 ## Member IDs
 
-`add-user-auth` is the series ID. No member exists yet:
-
 ```text
 $ theway next-id add-user-auth --count 3
 add-user-auth-01
@@ -22,7 +20,7 @@ add-user-auth-02
 add-user-auth-03
 ```
 
-Assigned in dependency order, one change folder each:
+Claude assigns the IDs in dependency order and writes one change per member.
 
 | Member | Change |
 |---|---|
@@ -32,11 +30,11 @@ Assigned in dependency order, one change folder each:
 
 ## Review
 
-Both critics review the three members together. Report, with the failed triage round and the last step in full:
+The two critic agents read the three members together.
 
 ```text
 Workflow: engineering (/home/you/.theway/workflows/engineering.yaml)
-- 1.scaffold: pass (inline)
+- 1.scaffold: pass
 - 2.spec-review[prompts/grounding.md]: pass
 - 2.spec-review[prompts/implementability.md]: pass
 - 3.spec-triage: fail
@@ -56,22 +54,22 @@ Workflow: engineering (/home/you/.theway/workflows/engineering.yaml)
 
 ## Agents run
 
-A series needs a workflow that opens a PR; `develop` opens none.
+A series needs a workflow with a step that opens a pull request. `develop` has none, so the series runs through `agents`.
 
 ```text
 /theway:workflow --workflow agents add-user-auth-01 add-user-auth-02 add-user-auth-03
 ```
-
-Members run in order. After each run succeeds:
 
 ```text
 add-user-auth-01: PR #13 https://github.com/example/my-api/pull/13
 Merge PR #13? (yes / no)
 ```
 
-`yes`: squash-merges PR #13, syncs `main`, starts `add-user-auth-02` from it. Any other answer stops the series. PR #14 and PR #15 go the same way.
+On `yes`, Claude squash-merges PR #13, syncs `main` and starts `add-user-auth-02` from it. Any other answer stops the series. PR #14 gets the same question.
 
 ## List
+
+The members stay active until [`/theway:archive`](../commands/archive.mdx) moves them.
 
 ```text
 $ theway list
@@ -92,4 +90,4 @@ Summary: 3 active change(s), 0 archived.
 
 ## See also
 
-[Series](../concepts/changes.mdx#series), [Run through a workflow](./workflow.mdx), [`/theway:archive`](../commands/archive.mdx).
+[Series](../concepts/changes.mdx#series), [A failed step and its fix](./workflow.mdx), [`/theway:archive`](../commands/archive.mdx).

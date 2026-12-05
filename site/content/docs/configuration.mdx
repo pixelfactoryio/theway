@@ -3,57 +3,51 @@ title: Configuration
 description: "The keys of `<home>/config.yaml` and `<home>/projects/<key>/config.yaml`, their defaults, layering and warnings."
 ---
 
-| File | Written by | Scope |
+| File | Written by | Applies to |
 |---|---|---|
-| `<home>/config.yaml` | Install, once; kept after | All projects |
-| `<home>/config.default.yaml` | Install, every run | Shipped copy, for comparison |
-| `<home>/projects/<key>/config.yaml` | You | One project; same keys, overrides the global file |
+| `<home>/config.yaml` | `theway install` on the first install, then you | Every project |
+| `<home>/projects/<key>/config.yaml` | You | One project, over the global file |
+| `<home>/config.default.yaml` | `theway install` on every run | Nothing. It is the shipped file, kept for comparison |
 
-`<home>`: `theway path` prints it (see [Locations](./cli.mdx#locations)). `<key>`: `theway project` prints it (see [project key](./concepts/changes.mdx#project-key)). `theway config` prints the effective result.
-
-Missing global `config.yaml`: the commands fail and say to run [install](./installation.mdx), then `/reload-plugins`.
+[`theway path`](./cli.mdx#path) prints `<home>`. [`theway project`](./cli.mdx#project) prints `<key>`.
 
 ## standards
 
-The only section. `standards.<key>.enabled` switches one standard. `<key>` is the file stem with `-` turned into `_`: `web-development.md` is `web_development`, `tdd.md` is `tdd`.
+`standards` is the only top-level key. `standards.<key>.enabled` turns one standard on or off. `<key>` is the file name without `.md`, with every `-` replaced by `_`.
 
-| Key | Default | Meaning |
-|---|---|---|
-| `standards.core_principles.enabled` | `false` | Architecture philosophy (simplicity, security, pragmatic technology). `standards/core-principles.md`. |
-| `standards.sre.enabled` | `false` | SRE operational excellence (reliability, observability, automation). `standards/sre.md`. |
-| `standards.web_development.enabled` | `false` | Frontend, API and backend standards with web performance targets. `standards/web-development.md`. |
-| `standards.quality.enabled` | `false` | Testing, deployment, monitoring and security expectations. `standards/quality.md`. |
-| `standards.<user-key>.enabled` | `true` | One of your [user standards](./concepts/standards.mdx), in `<home>/standards/` or `<home>/projects/<key>/standards/`. Needs no entry to be on. |
+| Key | Default | File | Shipped description |
+|---|---|---|---|
+| `standards.core_principles.enabled` | `false` | `<home>/standards/core-principles.md` | Architecture philosophy (simplicity, security, pragmatic technology) |
+| `standards.sre.enabled` | `false` | `<home>/standards/sre.md` | SRE operational excellence (reliability, observability, automation) |
+| `standards.web_development.enabled` | `false` | `<home>/standards/web-development.md` | Frontend, API and backend standards with web performance targets |
+| `standards.quality.enabled` | `false` | `<home>/standards/quality.md` | Testing, deployment, monitoring and security expectations |
+| `standards.<user-key>.enabled` | `true` | `<home>/standards/*.md`, `<home>/projects/<key>/standards/*.md` | A [user standard](./concepts/standards.mdx). It needs no entry to be on |
 
-- Read by `/theway:engineering`, `/theway:workflow` and `/theway:document`, through [`theway context`](./cli.mdx#context).
-- `theway config` prints the four opt-in keys first, then every user key of the project, sorted.
-- A key shared by a shipped opt-in file and a user file (`web-development.md` and your `web_development.md`) defaults to `false`.
-- No switch: `interaction`, `develop`, `authority` (shipped, always read) and `commits`, `git_host` ([convention standards](./concepts/standards.mdx#convention-standards)). They warn `cannot be switched`. Exceptions: a project file `interaction.md`, `develop.md` or `authority.md`, and a global `authority.md` not listed in `.shipped.json`, are user standards with a switch.
-
-See [Switching a standard](./concepts/standards.mdx#switching-a-standard).
+- A key that a shipped opt-in file and a user file share defaults to `false`. `web-development.md` and a user `web_development.md` share `web_development`.
+- The keys `interaction`, `develop`, `authority`, `commits` and `git_host` have no switch. Setting one warns `cannot be switched`.
+- A project file `interaction.md`, `develop.md` or `authority.md` is a user standard with a switch. So is a global `authority.md` that `.shipped.json` does not list.
 
 ## Layering
 
-Per key: the project file's value if present and valid, else the global file's, else the default. Keys and sections a file leaves out keep the layer below.
+Each key takes the project file's value when it is present and valid, else the global file's value, else the default.
 
-An invalid value is ignored with a warning on stderr; the layer below applies. Global file warnings first, then the project file's, each in file order:
+An invalid value is ignored, and the layer below applies. theway prints one warning on stderr per ignored entry. The command still exits 0.
 
 ```text
-theway: warning: <file>: <key> must be true or false; ignored
 theway: warning: <file>: unknown key <key>; ignored
-theway: warning: <file>: <key> must be a map; ignored
 theway: warning: <file>: not a map; ignored
+theway: warning: <file>: standards must be a map; ignored
+theway: warning: <file>: standards.<key> must be a map; ignored
 theway: warning: <file>: standards.<key> has no standard file; ignored
 theway: warning: <file>: standards.<key> cannot be switched; ignored
+theway: warning: <file>: standards.<key>.enabled must be true or false; ignored
 ```
 
-- `<file>` is relative to the home.
-- An unknown key is reported once, at its highest level (`unknown key changes`, not one per entry).
-- A section or root that is not a map contributes nothing.
-- An empty or comment-only file contributes nothing, without a warning.
-- Invalid YAML is an error: see [`theway config`](./cli.mdx#config).
+- `<file>` is `config.yaml` or `projects/<key>/config.yaml`, relative to `<home>`.
+- An unknown key warns once, at its highest level. `changes: {a: 1}` gives `unknown key changes`. A key under a standard other than `enabled` gives `unknown key standards.<key>.<name>`.
+- Invalid YAML and an unreadable file stop the command with exit 1. The messages are under [`theway config`](./cli.mdx#config).
 
-Example: global file as shipped, project file `projects/-home-you-code-my-api/config.yaml`:
+The global file is the shipped one. `projects/-home-you-code-my-api/config.yaml`:
 
 ```yaml
 standards:
@@ -63,9 +57,10 @@ standards:
     enabled: yes
 ```
 
-`theway config` in `my-api` prints the following, and warns `projects/-home-you-code-my-api/config.yaml: standards.quality.enabled must be true or false; ignored`:
+`theway config` in `my-api`:
 
-```yaml
+```text
+theway: warning: projects/-home-you-code-my-api/config.yaml: standards.quality.enabled must be true or false; ignored
 standards:
   core_principles:
     enabled: false
@@ -79,17 +74,16 @@ standards:
 
 ## Retired keys
 
-A `config.yaml` from an earlier install may still hold these. Delete them.
+A `config.yaml` from an earlier version may still hold these keys. Delete them.
 
 | Key | Warning |
 |---|---|
-| `changes:`, `templates:`, `file`, `description`, `engineering:`, `workflow:` | `unknown key` |
+| `changes`, `templates`, `file`, `description`, `engineering`, `workflow` | `unknown key` |
 | `standards.interaction`, `standards.develop` | `cannot be switched` |
 | `standards.tamm_framework`, `standards.spec_review`, `standards.spec_investigation`, `standards.architecture` | `has no standard file` |
 
-- `workflow.defaults` is no longer read: set the value in the [workflow file](./concepts/workflows.mdx) or the prompt's header.
-- A file with `standards.architecture` lacks the four opt-in entries: copy them from `config.default.yaml`.
+The values once under `workflow.defaults` now go in the [workflow file](./concepts/workflows.mdx) or in the prompt's header.
 
 ## See also
 
-[`theway config`](./cli.mdx#config), [Standards](./concepts/standards.mdx), [Installation](./installation.mdx).
+[`theway config`](./cli.mdx#config), [Standards](./concepts/standards.mdx), [Switching a standard](./concepts/standards.mdx#switching-a-standard), [Installation](./installation.mdx).

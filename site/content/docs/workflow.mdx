@@ -1,40 +1,42 @@
 ---
-title: How it works
-description: "The three commands of a change, and the `develop` and `agents` workflows."
+title: Shipped workflows
+description: "The four opinionated workflows that ship with theway, and their commands."
 ---
+
+theway ships four opinionated workflows. They follow one way of working, which is a spec before the code, reviewed, then implemented and reviewed against that spec. They are ordinary workflows, so you can use them as they are, edit them, or not use them at all.
+
+From a one-line request, Claude makes its decisions while it codes, and you discover them in the diff. With the shipped workflows, Claude writes them in a spec first, and critic agents review it. The spec and its tasks are called a [change](./concepts/changes.mdx).
+
+## The four workflows
+
+| Workflow | What Claude or agents do | Session or agents |
+|---|---|---|
+| `engineering` | Claude writes a spec and its ordered tasks from your request. Two critic agents review them, one against the code and the docs, one for whether the tasks can be done without guessing. An agent triages the findings, and an agent fixes the confirmed ones, once. | The spec in your session, the rest through agents |
+| `engineering-light` | The same for a small change with nothing to decide, with a short spec, 1 to 3 tasks and one critic. When the request holds a decision, the run stops as `blocked` and tells you to run `engineering`. | The spec in your session, the rest through agents |
+| `develop` (default) | Claude does the tasks on the working tree and commits nothing. | Your session |
+| `agents` | Claude creates the feature branch. Agents do the tasks and commit, two agents review the diff, an agent triages the findings and an agent fixes the confirmed ones, once. An agent opens the pull request, and an agent fixes failed checks, up to twice. | The branch in your session, the rest through agents |
+
+| | `develop` | `agents` |
+|---|---|---|
+| CI | The CI's commands that can run locally | On the pull request, up to 2 fix rounds |
+| Series | No | Yes. Between two changes, Claude asks whether to merge the pull request that the run opened. |
+
+## Commands
 
 ```text
 /theway:engineering [--light] <request>
 /theway:workflow [--workflow <name>] <change-id>
 /theway:archive <change-id>
+/theway:list
 ```
 
-## Engineering
-
-[`/theway:engineering`](./commands/engineering.mdx) writes `spec.md`, `change.yaml` and, if needed, `design.md`. No code.
-
-- Two critic agents review the spec. Confirmed gaps are fixed; a gap that needs a decision stops the run.
-- For a `fix-` change it reproduces the bug first; if it can't, it asks you.
-- `--light`: short spec, 1 to 3 tasks, one critic. It stops and tells you to run the full command when the change needs a decision, changes a contract, carries a Medium or High risk, or is a series.
-
-Files: `~/.theway/projects/<key>/changes/<change-id>/`.
-
-## Workflow
-
-[`/theway:workflow`](./commands/workflow.mdx) runs a [workflow](./concepts/workflows.mdx): steps, each a prompt answering `pass`, `fail` or `blocked`.
-
-| | `develop` (default) | `agents` |
-|---|---|---|
-| Code | Your session | Agents, on a feature branch |
-| Commits | None | Yes, then a PR |
-| Review | None | One reviewer per lens, triage, one fix round |
-| CI | Local | On the PR, up to 2 fixes |
-| Series | No | Yes: asks before merging each PR |
-
-## Archive
-
-[`/theway:archive`](./commands/archive.mdx) moves the change to `changes/archive/YYYY-MM-DD-<change-id>/`. Runs only when you ask. With a task still open, it asks before archiving.
+| Command | |
+|---|---|
+| [`/theway:engineering`](./commands/engineering.mdx) | Runs `engineering`, or `engineering-light` with `--light`. The same as `/theway:workflow --workflow engineering <request>`. |
+| [`/theway:workflow`](./commands/workflow.mdx) | Runs `develop` on a change, or `agents` with `--workflow agents`. |
+| [`/theway:archive`](./commands/archive.mdx) | Moves a finished change to the archive. |
+| [`/theway:list`](./commands/list.mdx) | Lists the active and archived changes of the current project. |
 
 ## See also
 
-[Examples](./examples/full-change.mdx), [Workflows](./concepts/workflows.mdx), [Changes](./concepts/changes.mdx).
+[The engineering and develop workflows](./examples/full-change.mdx), [A failed step and its fix](./examples/workflow.mdx), [Workflows](./concepts/workflows.mdx), [Changes](./concepts/changes.mdx).

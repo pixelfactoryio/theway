@@ -1,9 +1,9 @@
 ---
-title: Run through a workflow
-description: "The `add-rate-limiting` change run through the `agents` workflow: local review, PR, CI."
+title: A failed step and its fix
+description: "`matrix`, `on-fail` and `tries` in a run of the shipped `agents` workflow."
 ---
 
-`my-api`: the change of the [full change](./full-change.mdx), same spec and tasks, through agents instead of the default `develop`.
+`add-rate-limiting`, the change from [The engineering and develop workflows](./full-change.mdx), runs through `agents`, one of the shipped workflows. In `agents`, the review step has a [matrix](../concepts/steps.mdx#matrix) and the triage step has a [fix](../concepts/results.mdx#failure-handling).
 
 ## Request
 
@@ -11,28 +11,39 @@ description: "The `add-rate-limiting` change run through the `agents` workflow: 
 /theway:workflow --workflow agents add-rate-limiting
 ```
 
-`agents` has one input of `type: change`, so the argument is the change ID.
+## Matrix
 
-## Steps
+```yaml
+- uses: prompts/review.md
+  matrix:
+    lens: [prompts/conformance.md, prompts/correctness.md]
+  with:
+    change: ${{ inputs.change }}
+    lens: ${{ matrix.lens }}
+```
 
-| Step | Runs | Result |
-|---|---|---|
-| `1.branch` | Session | Syncs `main`, creates branch `add-rate-limiting` |
-| `2.implement` | Agent | Commits (`feat`, from `add-`), ticks the nine tasks, `npm test`: 10 pass |
-| `3.review` | One agent per lens: `conformance`, `correctness` | Three findings. Review always answers `pass`; triage judges them. |
-| `4.triage` | Agent | Two `confirmed`, one `false_positive`: `fail` |
-| `4.fix-review` | Agent | Adds both tests in a `test` commit, writes `notes.md`, `npm test`: 12 pass |
-| `4.triage` (round 2) | Agent | Both findings resolved: `pass` |
-| `5.open-pr` | Agent | Pushes once, opens PR #12 `feat: add per-ip rate limiting` |
-| `6.ci` | Agent | Checks green on the first round; `fix-ci` does not run |
+Two agents review the diff in parallel, one per lens. A review agent always answers `pass` and puts its findings in its report.
 
-One change, so no merge question: the PR waits for your validation.
+## Fix
+
+```yaml
+- uses: prompts/triage.md
+  with:
+    change: ${{ inputs.change }}
+  on-fail:
+    uses: prompts/fix-review.md
+    with:
+      change: ${{ inputs.change }}
+  tries: 1
+```
+
+The triage agent checks each finding against the code and `spec.md`. `4.triage` is `fail` because it confirmed two of them. `fix-review` then runs once, and round 2 of triage checks the fix.
 
 ## Report
 
 ```text
 Workflow: agents (/home/you/.theway/workflows/agents.yaml)
-- 1.branch: pass (inline)
+- 1.branch: pass
 - 2.implement: pass
 - 3.review[prompts/conformance.md]: pass
 - 3.review[prompts/correctness.md]: pass
@@ -51,6 +62,8 @@ Workflow: agents (/home/you/.theway/workflows/agents.yaml)
 PR #12 https://github.com/example/my-api/pull/12: every check passed on 3f2c1a9.
 ```
 
+The pull request stays open. You merge it.
+
 ## See also
 
-[Workflows](../concepts/workflows.mdx), [`/theway:workflow`](../commands/workflow.mdx), [A series](./series.mdx).
+[Results and failure handling](../concepts/results.mdx), [Steps and prompts](../concepts/steps.mdx), [`/theway:workflow`](../commands/workflow.mdx), [A workflow of your own](./own-workflow.mdx), [A series](./series.mdx).

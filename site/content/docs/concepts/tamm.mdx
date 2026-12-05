@@ -1,20 +1,18 @@
 ---
 title: TAMM
-description: "Time, Autonomy, Mastery and Machine, the risk framework of `/theway:engineering`."
+description: "Time, Autonomy, Mastery and Machine, the risk framework in the specs of the shipped workflows."
 ---
 
-TAMM (Time, Autonomy, Mastery, Machine) is the framework [`/theway:engineering`](../commands/engineering.mdx) uses to find what can block a change. Installed as `<home>/prompts/tamm-framework.md`, read by the scaffold step, with or without `--light`.
+TAMM belongs to the [shipped workflows](../workflow.mdx). With [`/theway:engineering`](../commands/engineering.mdx), Claude looks for what could block the work before any code is written. It looks in four dimensions and rates each risk Low, Medium or High.
 
 ## The four dimensions
 
-| Dimension | Covers |
+| Dimension | Risks |
 |---|---|
 | Time | Timeline pressure, dependencies and blocking, the critical path, competing priorities |
 | Autonomy | Decision constraints, approval bottlenecks, organizational and policy dependencies, stakeholder alignment |
 | Mastery | Skill gaps, unfamiliar technology, learning curves, knowledge transfer, key-person dependencies |
 | Machine | Performance and scalability limits, infrastructure, legacy systems, security constraints, integration, technical debt |
-
-A risk can span several: learning while delivering (Time, Mastery), an architecture decision that needs approval (Autonomy, Machine).
 
 ## Risk levels
 
@@ -26,13 +24,9 @@ A risk can span several: learning while delivering (Time, Mastery), an architect
 
 ## The hardpoints table
 
-Section "Hardpoints (TAMM Analysis)" of every full spec, `fix-` included.
+A full spec lists its Medium and High risks, with their countermeasures, in the section "Hardpoints (TAMM Analysis)". A `fix-` spec has the same section.
 
-- Medium and High risks only.
-- Columns: Category, Risk, Impact, Countermeasures (numbered).
-- Countermeasures specific to the change.
-- A risk found during implementation that the spec did not foresee is added to the table.
-- A light spec has no table. A Medium or High risk escalates to `/theway:engineering` without `--light`.
+A light spec has no table. A Medium or High risk escalates a light change to `/theway:engineering` without `--light`.
 
 ## See also
 

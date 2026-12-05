@@ -3,11 +3,11 @@ title: Standards and project config
 description: "A global standard, a project standard and a project override on `my-api`, and what each phase lists."
 ---
 
-`my-api`: how [standards](../concepts/standards.mdx) and the two `config.yaml` files decide what each command reads. `<home>` is the folder `theway path` prints.
+Standards belong to the shipped workflows. The project is `my-api`. `<home>` stands for the folder `theway path` prints.
 
 ## Files
 
-Global standard, develop phase only, `<home>/standards/test-first.md`:
+`<home>/standards/test-first.md`:
 
 ```md
 ---
@@ -18,7 +18,7 @@ applies_to: [develop]
 Write the failing test before the code it covers.
 ```
 
-Project standard, no frontmatter, `<home>/projects/-home-you-code-my-api/standards/api-style.md`:
+`<home>/projects/-home-you-code-my-api/standards/api-style.md`:
 
 ```md
 # API Style
@@ -26,7 +26,7 @@ Project standard, no frontmatter, `<home>/projects/-home-you-code-my-api/standar
 Every error response is JSON: {"error": "<message>"}.
 ```
 
-The shipped `<home>/config.yaml` with one value changed, enabling the opt-in `quality` standard; the project `config.yaml` turns it off for `my-api`:
+`<home>/config.yaml` is the shipped file with one value changed.
 
 ```yaml
 # <home>/config.yaml
@@ -44,14 +44,10 @@ standards:
 
 ## Per phase
 
-`/theway:engineering` (with or without `--light`):
-
 ```text
 $ theway standards engineering
 <home>/projects/-home-you-code-my-api/standards/api-style.md
 ```
-
-`/theway:workflow`:
 
 ```text
 $ theway standards develop
@@ -59,15 +55,13 @@ $ theway standards develop
 <home>/projects/-home-you-code-my-api/standards/api-style.md
 ```
 
-- `api-style.md`: no `applies_to`, so every phase. Your own standards default to enabled (`api_style: true`).
-- `test-first.md`: develop only. Global files list before the project's.
-- `quality.md`: neither; the project key overrides the global one.
-- `core-principles.md`, `sre.md`, `web-development.md`: shipped opt-in, not enabled.
-- Never listed: `develop.md`, `interaction.md`, `authority.md`, `commits.md`, `git-host.md`. The commands and prompts read them by path. Exception: a global `authority.md` that `.shipped.json` does not list is your own standard and is listed.
+- `api-style.md` has no `applies_to`, so it applies to every phase. A standard of yours is on by default.
+- `test-first.md` applies to the develop phase only. Global files come before the project's.
+- `quality.md` is in neither list, because the project's `config.yaml` overrides the global one.
+- `core-principles.md`, `sre.md` and `web-development.md` are shipped opt-in standards that are off.
+- `develop.md`, `interaction.md`, `authority.md`, `commits.md` and `git-host.md` are never listed. They have no switch.
 
 ## Context
-
-`theway context` prints the same list with the effective config:
 
 ```text
 $ theway context develop add-x
@@ -93,8 +87,6 @@ config:
     test_first:
       enabled: true
 ```
-
-`change_dir` is printed even when the folder does not exist yet.
 
 ## See also
 

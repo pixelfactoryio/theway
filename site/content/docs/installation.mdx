@@ -7,13 +7,12 @@ import { Tab, Tabs } from 'fumadocs-ui/components/tabs';
 
 ## Requirements
 
-- macOS, Linux (x86_64, arm64) or Windows (x64, arm64).
+- macOS, Linux or Windows, on x86_64 or arm64.
 - Claude Code.
-- Node.js, for npm only.
+- Node.js, for npm and npx only.
+- `curl`, `tar`, and `sha256sum` or `shasum`, for the install script on macOS and Linux.
 
 ## Install script (recommended)
-
-Needs no Node.js. It downloads the release binary for this machine, checks it against the release's `SHA256SUMS`, then runs `theway install`, which copies the binary to `~/.local/bin` (or `THEWAY_INSTALL_DIR`).
 
 <Tabs groupId="os" items={['macOS & Linux', 'Windows']} persist>
 <Tab value="macOS & Linux">
@@ -32,7 +31,7 @@ irm https://github.com/pixelfactoryio/theway/releases/latest/download/install.ps
 </Tab>
 </Tabs>
 
-With options:
+The script downloads the release archive for this machine and checks it against the release's `SHA256SUMS`. It then runs `theway install` with the script's arguments.
 
 <Tabs groupId="os" items={['macOS & Linux', 'Windows']} persist>
 <Tab value="macOS & Linux">
@@ -51,82 +50,69 @@ curl -fsSL https://github.com/pixelfactoryio/theway/releases/latest/download/ins
 </Tab>
 </Tabs>
 
-For the install script and npx: `~/.local/bin` (or `THEWAY_INSTALL_DIR`) on `PATH`. The commands call plain `theway`; otherwise they fail with `theway: command not found`. Not on `PATH`: add `export PATH="$HOME/.local/bin:$PATH"` to the shell profile, then start Claude Code from a new shell. Homebrew and a global npm install put `theway` on `PATH` themselves.
-
-Windows: install writes `theway.exe` to `%USERPROFILE%\.local\bin`. Paths accept `~\` as well as `~/`. A home not on a drive letter (`\\server\share\…`) is refused.
-
 ## Homebrew
 
 ```bash
 brew install pixelfactoryio/tools/theway
-theway install [<options>]
+theway install [--home <path>] [--standards <keys>]
 ```
 
-Homebrew: after `brew tap pixelfactoryio/tools`, a short-name `brew install theway` needs the formula trusted first: `brew trust --formula pixelfactoryio/tools/theway`.
+After `brew tap pixelfactoryio/tools`, `brew install theway` by short name needs `brew trust --formula pixelfactoryio/tools/theway` first.
 
 ## npm
-
-Needs Node.js.
 
 ### Global install
 
 ```bash
 npm install -g @pixelfactoryio/theway
-theway install [<options>]
+theway install [--home <path>] [--standards <keys>]
 ```
 
 ### npx
 
 ```bash
-npx --yes @pixelfactoryio/theway@latest install [<options>]
+npx --yes @pixelfactoryio/theway@latest install [--home <path>] [--standards <keys>]
 ```
 
-Copies the package's binary to `~/.local/bin`, as the install script does, so the same `PATH` rule applies.
+## After install
 
-## Options and questions
+Start a new Claude Code session or run `/reload-plugins`.
 
-After any method, start a new Claude Code session or run `/reload-plugins`.
+The plugin's commands run `theway` from `PATH`. The install script and npx copy the binary to `~/.local/bin`, or to `THEWAY_INSTALL_DIR` when it is set. Without that folder on `PATH`, the commands fail with `theway: command not found`. Add it to your shell profile, then start Claude Code from a new shell.
 
-`<options>`: `[--home <path>] [--standards <keys>|none]`.
+```bash
+export PATH="$HOME/.local/bin:$PATH"
+```
 
-First install from a terminal asks, before writing anything:
+Homebrew and a global npm install put `theway` on `PATH` themselves. On Windows, the binary is `%USERPROFILE%\.local\bin\theway.exe`.
 
-| Question | Asked when | Answer |
+## Questions
+
+On a first install, `theway install` asks two questions. Each option answers one.
+
+| Question | Asked when | Option |
 |---|---|---|
-| Where should theway keep its data? | No `THEWAY_HOME`, no pointer file, no `~/.theway/config.yaml` | Enter for `~/.theway`, or an absolute or `~/` path |
-| Enable opt-in standards | The data home has no `config.yaml` | Any of `core_principles`, `sre`, `web_development`, `quality` (Space), then Enter |
+| Where should theway keep its data? | No `THEWAY_HOME`, no pointer file and no `~/.theway/config.yaml` | `--home <path>`, absolute or starting with `~/`, or `~\` on Windows |
+| Enable opt-in standards | The data home has no `config.yaml` | `--standards <keys>`, comma-separated `core_principles`, `sre`, `web_development`, `quality`, or `none` |
 
-Ctrl-C exits 1: `theway: install cancelled; nothing was changed`.
-
-Options (they replace the questions):
-
-- `--home <path>` : the data home, absolute or `~/`. Wins over the pointer file. Exits 1 if `THEWAY_HOME` names another path.
-- `--standards <keys>` : comma-separated opt-in keys (`sre,quality`) or `none`. First install only: exits 1 when `config.yaml` exists (set `standards.<key>.enabled` there). Exits 1 on an unknown key or `none` with a key.
-
-Without a terminal (Claude Code's `!` prefix), install asks nothing:
+Install asks only when stdin, stdout and stderr are terminals. Claude Code's `!` prefix runs it without a terminal. A first install without a terminal and without `--standards` leaves the opt-in standards off.
 
 ```text
 ! npx --yes @pixelfactoryio/theway@latest install --home <path> --standards <keys>
 ```
 
-No terminal and no `--standards` on a first install: the opt-in standards stay off.
-
-Install folder not on `PATH` (install script, npx): exits 0 and prints the line to add.
+Option rules and error messages are under [`theway install`](./cli.mdx#install).
 
 ## Update
 
 | Channel | Update |
 |---|---|
-| Install script | Run it again. |
+| Install script | Run the script again. |
 | Homebrew | `brew upgrade theway`, then `theway install`. |
 | Global npm install | `npm install -g @pixelfactoryio/theway@latest`, then `theway install`. |
-| npx | Run `npx --yes @pixelfactoryio/theway@latest install` again, not `npm update -g`, which keeps to the version range of the first install. |
+| npx | Run `npx --yes @pixelfactoryio/theway@latest install` again. |
 
-`theway install` updates the plugin and the shipped files: the install script and npx run it, after `brew upgrade` or `npm install -g` you run it. Until it runs, every command but install and uninstall warns:
-
-```text
-theway: warning: the plugin in /home/you/.claude/skills/theway is 0.26.0 and theway is 0.27.0; run theway install, then /reload-plugins
-```
+Until `theway install` runs, every command except `install` and `uninstall` prints the plugin version [warning](./cli.mdx#errors-and-warnings).
 
 ## Pin to a release
 
@@ -151,7 +137,7 @@ $env:THEWAY_VERSION = 'X.Y.Z'; irm https://github.com/pixelfactoryio/theway/rele
 npx --yes @pixelfactoryio/theway@X.Y.Z install
 ```
 
-Versions: [releases](https://github.com/pixelfactoryio/theway/releases). The install scripts pin 0.28.0 or later: earlier releases have no binaries.
+The install scripts pin 0.28.0 or later. Earlier releases have no binaries. The versions are listed under [releases](https://github.com/pixelfactoryio/theway/releases).
 
 ## Uninstall
 
@@ -159,89 +145,95 @@ Versions: [releases](https://github.com/pixelfactoryio/theway/releases). The ins
 theway uninstall
 ```
 
-Then, for a channel that owns the binary:
+`theway uninstall` removes `~/.claude/skills/theway`, the theway binary install wrote, the pointer file and theway's permission rules. It keeps the data home with its changes and config. When install ran with `THEWAY_INSTALL_DIR`, set it again for uninstall.
 
-| Channel | Then |
+A package manager's binary stays until you remove it.
+
+| Channel | Command |
 |---|---|
 | Homebrew | `brew uninstall theway` |
 | Global npm install | `npm uninstall -g @pixelfactoryio/theway`, or `npm uninstall @pixelfactoryio/theway` in the project that installed it |
-
-- Removes: `~/.claude/skills/theway`, the `theway` binary when install wrote it, the pointer file, and theway's permission rules for `THEWAY_HOME`, the pointer's home and `~/.theway`.
-- Keeps: the data home (`~/.theway` by default), with its changes and config.
-- Stops when `settings.json` is unreadable or invalid, or a folder it removes from is not writable.
-- Windows: a running `theway.exe` cannot be deleted; uninstall moves it aside, and the next install or a manual delete removes it.
-
-See [`theway uninstall`](./cli.mdx#uninstall).
 
 ## Unsigned binaries
 
 The release binaries are not signed.
 
-- Windows: Smart App Control, when on, blocks them, however they were downloaded. SmartScreen offers "Run anyway" for a binary downloaded with a browser.
-- macOS: a binary downloaded with a browser is quarantined. The install script, Homebrew and npm downloads are not.
+| System | Effect |
+|---|---|
+| Windows | Smart App Control, when on, blocks them however they were downloaded. SmartScreen offers "Run anyway" for a binary downloaded with a browser. |
+| macOS | A binary downloaded with a browser is quarantined. Binaries from the install script, Homebrew and npm are not. |
 
 ## Managed settings
 
-Claude Code loads the plugin as `theway@skills-dir`. Managed settings that set `strictPluginOnlyCustomization`, or `strictKnownMarketplaces` without `{"source":"skills-dir"}`, skip it without a message.
+Claude Code loads the plugin as `theway@skills-dir`. Claude Code skips it without a message when managed settings set `strictPluginOnlyCustomization`, or set `strictKnownMarketplaces` without `{"source":"skills-dir"}`.
 
 ## What install writes
 
 | Path | Content |
 |---|---|
-| `~/.claude/skills/theway/` | The plugin (`theway@skills-dir`). Replaced on each install. |
-| `~/.local/bin/theway` | The [binary](./cli.mdx) (`theway.exe` on Windows), written by the install script and npx only. Another program named `theway` there: install stops. |
-| `<home>/config.yaml` | The [configuration](./configuration.mdx). Written on first install, with the chosen opt-in standards on; kept after. |
+| `~/.claude/skills/theway/` | The plugin, `theway@skills-dir`. Replaced on every install. |
+| `~/.local/bin/theway` | The [binary](./cli.mdx), `theway.exe` on Windows. Written by the install script and npx only. |
+| `<home>/config.yaml` | The [configuration](./configuration.mdx). Written on the first install with the chosen opt-in standards on. Kept after that. |
 | `<home>/config.default.yaml` | The shipped configuration. Written on every install. |
-| `<home>/standards/`, `templates/`, `workflows/`, `prompts/` | Shipped [standards](./concepts/standards.mdx), templates, [workflows and prompts](./concepts/workflows.mdx), beside your own. |
-| `<home>/.shipped.json` | Hash of each file install last shipped. |
-| `<home>/projects/<key>/` | Per project, written by the commands: `changes/`, `root`, and your `config.yaml`, `standards/`, `workflows/`, `prompts/`. |
-| `~/.config/theway/home` | Pointer file, custom home only. Removed for the default home. |
-| `~/.claude/settings.json` | `permissions.allow` gets `Bash(theway:*)` and `Read(~/.theway/**)` when missing. |
+| `<home>/standards/`, `templates/`, `workflows/`, `prompts/` | The shipped [standards](./concepts/standards.mdx), templates, [workflows and prompts](./concepts/workflows.mdx), beside your own files. |
+| `<home>/.shipped.json` | The hash of each file the last install shipped. |
+| `<home>/projects/<key>/` | One folder per project, written by the commands. It holds `changes/`, `root`, and your `config.yaml`, `standards/`, `workflows/` and `prompts/`. |
+| `~/.config/theway/home` | The pointer file, for a custom home only. Install removes it for the default home. |
+| `~/.claude/settings.json` | `Bash(theway:*)` and `Read(~/.theway/**)` in `permissions.allow`, added when missing. |
 
-`<home>` is `~/.theway` by default. `<key>`: see [project key](./concepts/changes.mdx#project-key).
+`<home>` is `~/.theway` by default. `<key>` is the [project key](./concepts/changes.mdx#project-key).
 
-Shipped files on update:
+### Shipped files on update
 
-- Unedited: updated.
-- Edited: kept; the shipped version goes next to it as `<name>.default.md` or `<name>.default.yaml`. A `*.default.*` file is never read.
-- Your own file with a name theway starts shipping: kept and stays yours; the shipped one is written as `<name>.default.md`.
-- No longer shipped: removed if unedited; an edited standard, workflow or prompt is kept as your own.
-- A differing template `.shipped.json` does not list: backed up to `<name>.md.bak`, then replaced.
+| File in the data home | Install |
+|---|---|
+| Shipped, unedited | Replaces it with the new version. |
+| Shipped, edited | Keeps it and writes the new version beside it as `<name>.default.md` or `<name>.default.yaml`. |
+| Yours, at a name theway starts shipping | Keeps it as yours and writes the shipped file as `<name>.default.md` or `<name>.default.yaml`. |
+| No longer shipped, unedited | Removes it. |
+| No longer shipped, an edited standard, workflow or prompt | Keeps it as yours. |
+| A template that differs and that `.shipped.json` does not list | Copies it to `<name>.md.bak`, or `<name>.md.bak.<n>` when that name holds other content, then replaces it. |
 
-Permission rules:
+theway reads no `*.default.*` file except `standards/authority.default.md`, which [`theway authority`](./cli.mdx#authority) prints.
 
-- Custom home: the `Read` rule names its absolute path, `Read(//data/tw/**)` for `/data/tw`, `Read(//c/tw/**)` for `C:\tw`.
-- Change files (`spec.md`, `change.yaml`, `notes.md`) are written through Claude Code's normal permission prompt. `theway task done` runs under `Bash(theway:*)`.
-- `Bash(theway:*)` approves the first `theway` on `PATH`. Install warns when that is not its copy:
+### Permission rules
+
+A custom home gets a `Read` rule with its absolute path. `/data/tw` gets `Read(//data/tw/**)`, and `C:\tw` gets `Read(//c/tw/**)`.
+
+No rule covers writes to `spec.md`, `change.yaml` and `notes.md`, so Claude Code asks before each write. `theway task done` runs under `Bash(theway:*)`.
+
+`Bash(theway:*)` approves the first `theway` on `PATH`. Install warns when that copy is not the one it installed.
 
 ```text
 theway: warning: /usr/local/bin/theway comes before /home/you/.local/bin/theway on PATH, so the commands run it; theway copies on PATH: …
 ```
 
-Install stops when `settings.json` is unreadable or invalid, or a folder it writes into directly is not writable. A failure during the writes is not rolled back: the error names what was already written. See [`theway install`](./cli.mdx#install).
+Under Homebrew or npm, install warns about a theway binary left in `~/.local/bin`.
+
+```text
+theway: warning: /home/you/.local/bin/theway is another copy of theway, not updated by Homebrew; delete it
+```
 
 ## Other locations
 
-| Variable or option | Replaces | Note |
-|---|---|---|
-| `CLAUDE_CONFIG_DIR` | `~/.claude` | |
-| `THEWAY_INSTALL_DIR` | `~/.local/bin` | Pick a folder on `PATH`. Set it again for uninstall. |
-| `--home <path>`, `THEWAY_HOME` | `~/.theway` | Recorded in the pointer file. |
-| `XDG_CONFIG_HOME` | `~/.config` | Pointer file location. |
+| Variable or option | Replaces |
+|---|---|
+| `CLAUDE_CONFIG_DIR` | `~/.claude` |
+| `THEWAY_INSTALL_DIR` | `~/.local/bin`. Pick a folder on `PATH`. |
+| `--home <path>`, `THEWAY_HOME` | `~/.theway`. Install records a custom home in the pointer file. |
+| `XDG_CONFIG_HOME` | `~/.config`, the pointer file's parent |
 
-- Home lookup: `THEWAY_HOME`, then the pointer file, then `~/.theway`. Install uses `--home` first. A reinstall without `--home` or `THEWAY_HOME` keeps the pointer's home.
-- Change the home: install again with the new `--home` or `THEWAY_HOME`. Rewrites the pointer, adds the new home's rules, drops the old home's `Read` rule. Data is not moved. Back to the default: `--home ~/.theway`.
-- Refused homes (exit 1): your home folder or a parent of it; a custom home with a glob character (`*?[]{}`) or a line break; on Windows, a home not on a drive letter.
+The order in which every command looks up the data home is under [Locations](./cli.mdx#locations). Install puts `--home` first. A reinstall without `--home` or `THEWAY_HOME` keeps the home the pointer file names.
+
+To change the data home, install again with the new `--home` or `THEWAY_HOME`. Install does not move the data. `--home ~/.theway` returns to the default home.
 
 ## Upgrading from earlier versions
 
-Install prints a line for each file it keeps or removes. It never edits a kept `config.yaml`.
-
-| Old | Install does | You do |
+| Old file | Install | You |
 |---|---|---|
-| Edited workflow not `theway.workflow/v1beta1` | Keeps it; theway does not read it | Rewrite it ([Moving from v1](./concepts/workflows.mdx#moving-from-v1)) |
-| Edited prompt with no header | Keeps it; workflows using it fail | Merge into `prompts/<name>.default.md` |
-| `<home>/<name>/` project folders | Ignores them | Move each to the folder `theway project` prints |
+| Edited workflow whose `version` is not `theway.workflow/v1beta1` | Keeps it. theway does not read it. | Rewrite it as [Moving from v1](./concepts/workflows.mdx#moving-from-v1) says. |
+| Edited prompt with no header | Keeps it. The workflows that use it fail. | Merge your edits into `prompts/<name>.default.md`. |
+| Project folder at `<home>/<name>/` | Ignores it. | Move it to the folder `theway project` prints. |
 
 ## See also
 

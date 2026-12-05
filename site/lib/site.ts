@@ -2,9 +2,9 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
 export const tagline =
-  'A Claude Code plugin that runs workflows of Markdown prompts. The shipped workflows write a spec, implement it, review it and open the pull request.';
+  'Claude Code follows a process only when you drive it. With theway, you write that process as a workflow and Claude Code follows it. Every run goes through the same steps in the same order, and a failed step is handled the way you decided.';
 
-export const title = 'theway · A Claude Code plugin for workflows of prompts';
+export const title = 'theway · A Claude Code plugin for predictable runs and failure handling';
 
 /* The site's one host and base path; every canonical and sharing URL is absolute, with the trailing slash the export serves. */
 export const siteUrl = 'https://pixelfactoryio.github.io/theway';
