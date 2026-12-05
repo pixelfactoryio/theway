@@ -35,6 +35,7 @@ Only the latest release is supported.
 - `archive`: moves a change folder to `changes/archive/<date>-<change-id>/` only when you name the change and say to archive it; with `--force` only when you accept its open tasks.
 - `document`: writes and overwrites `docs/architecture/*` in the repository.
 - `list`: reads only; runs `theway path`, `theway project` and `theway list`.
+- `theway lock` and `theway unlock`: `theway lock` runs `git ls-remote` and `git fetch` against `https://github.com/<owner>/<repo>` over the network with your own git configuration and credentials (theway handles no token), with your hooks turned off and no terminal prompt. Both commands write only `<home>/lock.yaml` and under `<home>/cache/`; the cache holds the files of a locked commit, symlinks written as regular files, no submodule and no LFS content. Nothing else runs them: `/theway:workflow` and the dashboard never do.
 
 ### Dashboard
 

@@ -7,7 +7,7 @@ use serde_json::Value as Json;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::commands::{archive, context, list, next_id, path, validate_id, workflow};
+use crate::commands::{archive, context, list, lock, next_id, path, unlock, validate_id, workflow};
 use crate::error::CliError;
 use crate::io::{Env, read_bytes, shown};
 use crate::{authority, change, config, dashboard, install, output, project, standards};
@@ -143,6 +143,20 @@ enum Command {
         #[arg(long)]
         compact: bool,
     },
+    /// Lock a repository's ref to a commit and fetch it into the cache
+    #[command(args_override_self = true)]
+    Lock {
+        #[arg(long)]
+        update: bool,
+        #[arg(value_name = "owner/repo@ref")]
+        refs: Vec<String>,
+    },
+    /// Remove a repository's ref from the lock
+    #[command(args_override_self = true)]
+    Unlock {
+        #[arg(value_name = "owner/repo@ref", required = true)]
+        refs: Vec<String>,
+    },
     /// Print the Authority rule for agent prompts
     #[command(args_override_self = true)]
     Authority,
@@ -253,6 +267,8 @@ impl Command {
             } => {
                 workflow::cmd_workflow(&env?, name.as_deref(), project.as_deref(), &input, compact)
             }
+            Command::Lock { update, refs } => lock::cmd_lock(&env?, update, &refs),
+            Command::Unlock { refs } => unlock::cmd_unlock(&env?, &refs),
             Command::Authority => authority::cmd_authority(&env?),
             Command::Install { home, standards } => {
                 install::cmd_install(&env?, home.as_deref(), standards.as_deref())

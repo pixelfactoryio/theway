@@ -6,7 +6,7 @@ This document describes the `theway` binary: how its crate is laid out and the r
 
 `theway` is one binary built from one crate. It has two faces:
 
-- **The commands.** Each `theway <command>` reads the data home (the `THEWAY_HOME`, the pointer or `~/.theway`), the project of the current directory and its changes, prints its result on stdout and its warnings and errors on stderr, and exits. Most commands only read; `archive`, `task done`, `install`, `uninstall` and the first run in a project (its key claim) write.
+- **The commands.** Each `theway <command>` reads the data home (the `THEWAY_HOME`, the pointer or `~/.theway`), the project of the current directory and its changes, prints its result on stdout and its warnings and errors on stderr, and exits. Most commands only read; `archive`, `task done`, `install`, `uninstall`, `lock`, `unlock` and the first run in a project (its key claim) write.
 - **The dashboard.** `theway dashboard` serves a local HTTP app on `127.0.0.1`: a single page built into the binary, a read API over the home, a stream that tells the open pages when files under the home change, and the write routes of workflow, prompt and change files.
 
 The plugin files that install copies into Claude Code and the data home are embedded in the binary, so one file is the whole install.
@@ -115,7 +115,7 @@ The text of a `change.yaml`: its check, the lines of its issues, a change's stat
 
 ### `commands`
 
-The single-file command modules: `archive`, `context`, `list`, `next_id`, `path`, `validate_id` and `workflow`, one `theway <command>` each, and `init`, the data-home writes install runs.
+The single-file command modules: `archive`, `context`, `list`, `lock`, `next_id`, `path`, `unlock`, `validate_id` and `workflow`, one `theway <command>` each, and `init`, the data-home writes install runs.
 
 **Architecture Invariant:** a command prints only through `output`; `init` writes through `io` only.
 
@@ -130,6 +130,18 @@ The single-file command modules: `archive`, `context`, `list`, `next_id`, `path`
 `theway list`: the active and archived changes of the project, and the folders the store skipped.
 
 **Architecture Invariant:** reads only.
+
+#### `commands::lock`
+
+`theway lock`: each ref locked to a commit and its commit written into the cache, a locked commit the cache lost restored, an entry moved only with `--update` (with the file list of the move), or the entries listed.
+
+**Architecture Invariant:** writes only `<home>/lock.yaml` and under `<home>/cache/`, through `lock`; the lock file is written after each ref that changed it, never before the ref's cache folder is in place.
+
+#### `commands::unlock`
+
+`theway unlock`: every argument checked against the grammar and the lock first, then each entry removed and the cache folder no remaining entry names.
+
+**Architecture Invariant:** runs no process; writes only `<home>/lock.yaml` and under `<home>/cache/`.
 
 #### `commands::next_id`
 
@@ -223,6 +235,36 @@ The resolved workflow document, its steps, runs and inputs, and its compact JSON
 
 The workflow and prompt files of the home and of a project by `Scope`, their names and their listed items.
 
+### `lock`
+
+The lock of remote repositories: the `<owner>/<repo>@<ref>` grammar, `<home>/lock.yaml`, the cache of locked commits under `<home>/cache/`, and the `git` processes that fill it. The grammar and the reading of the lock are what the workflow language calls.
+
+**Architecture Invariant:** writes through `io` only; the only module besides `project` that starts a process, and it starts only `git`.
+
+#### `lock::refs`
+
+The `<owner>/<repo>@<ref>` grammar: `RepoRef`, built only by `parse` or `from_parts`, its key, its GitHub URL, and the comparison of owner and repository ignoring ASCII case.
+
+**Architecture Invariant:** no I/O.
+
+#### `lock::file`
+
+`<home>/lock.yaml`: `check_lock` gives the lock or every error line, `read_lock` reads it (no file is an empty lock), `write_lock` writes it whole with its entries sorted by key; and `Lock::names_commit`, the still-used check of a cache folder.
+
+**Architecture Invariant:** `check_lock` does no I/O; the file is written whole, through `io::write_atomic`.
+
+#### `lock::cache`
+
+The cache folders `<home>/cache/<owner>/<repo>/<sha>/`: whether a commit is in the cache, the removal of a folder with its emptied parents, and the file-by-file comparison of two commits.
+
+**Architecture Invariant:** never changes a commit's folder once written: it only removes it.
+
+#### `lock::fetch`
+
+`Scratch`, the `.tmp-` folder under `<home>/cache` where the `git` processes of one ref run, removed when dropped: `resolve` (one `git ls-remote`, a tag over a branch) and `write_commit` (a fetch of one commit by SHA into a bare repository, a checkout into a folder without `.git`, one rename into place).
+
+**Architecture Invariant:** every `git` process gets stdin null, `GIT_TERMINAL_PROMPT=0`, `GIT_LFS_SKIP_SMUDGE=1`, `submodule.recurse=false` and an empty `core.hooksPath`; no shell, no other program, no timeout.
+
 ### `install`
 
 `theway install` and `theway uninstall`: the plugin in the Claude home, the data home through `commands::init`, the permission rules of `settings.json`, the home pointer and the binary in the install dir. `InstallEnv::resolve` reads every outside input once, `plan` and `uninstall_plan` decide, `apply` and `uninstall_apply` write. Install resolves its channel, what put the running binary on the machine (Standalone, Npx, Npm, Homebrew): under Homebrew and Npm it neither copies the binary nor runs the PATH checks, and uninstall keeps the package manager's binary.
@@ -275,7 +317,7 @@ The axum app: the routes, the Content-Security-Policy with a style nonce, the Ho
 
 #### `dashboard::watch`
 
-The watch of the home: a recursive OS watcher (`notify`) through a 200 ms debouncer, which sends `()` on the server's broadcast channel after each batch of file events, each rescan and each watcher error. It returns its start error instead of printing it.
+The watch of the home: a recursive OS watcher (`notify`) through a 200 ms debouncer, which sends `()` on the server's broadcast channel after each batch of file events, each rescan and each watcher error. A batch whose every path is under `<home>/cache` sends nothing; the home is canonicalized once, when the watch starts, and an event path is compared with `cache` under both the home as given and its canonical path. It returns its start error instead of printing it.
 
 **Architecture Invariant:** never opens or parses a file, and never prints; it only says that something under the home changed.
 
