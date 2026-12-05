@@ -52,13 +52,17 @@ fn lock_folder_removes_the_replaced_commit_unless_another_entry_names_it() {
     lock.insert(r("acme/tools@v1"), Pin::Sha(A.to_string()));
     lock.insert(r("ACME/Tools@pin"), Pin::Sha(A.to_string()));
     write_lock(home.path(), &lock).unwrap();
-    let cached = commit_dir(home.path(), &r("acme/tools@v1"), A);
-    fs::create_dir_all(cached.join("prompts")).unwrap();
+    // Each key's cache folder is spelt as the key: two folders on a case-sensitive file system, one otherwise.
+    let kept = commit_dir(home.path(), &r("acme/tools@v1"), A);
+    let replaced = commit_dir(home.path(), &r("ACME/Tools@pin"), A);
+    for cached in [&kept, &replaced] {
+        fs::create_dir_all(cached.join("prompts")).unwrap();
+    }
     lock_folder(home.path(), &r("acme/tools@v1"), dir.path()).unwrap();
-    assert!(cached.exists());
+    assert!(kept.exists() && replaced.exists());
     lock_folder(home.path(), &r("ACME/Tools@pin"), dir.path()).unwrap();
-    assert!(!cached.exists());
-    assert!(!home.path().join("cache").join("acme").exists());
+    assert!(!replaced.exists());
+    assert!(!home.path().join("cache").join("ACME").exists());
     // The folder itself is never touched.
     assert!(dir.path().exists());
 }

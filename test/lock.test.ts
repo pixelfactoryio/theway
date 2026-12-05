@@ -565,12 +565,15 @@ test(
     const src = sourceFolder()
     run(fx, home, ["lock", "acme/tools@v1"])
     writeFileSync(lockFile(home), lockText({ "acme/tools@v1": first, "ACME/Tools@pin": first }))
+    // Each key's cache folder is spelt as the key: two folders on a case-sensitive file system, one otherwise.
+    mkdirSync(cacheOf(home, "ACME", "Tools", first), { recursive: true })
     expect(run(fx, home, ["lock", "acme/tools@v1", "--path", src]).status).toBe(0)
     expect(existsSync(cacheOf(home, "acme", "tools", first))).toBe(true)
+    expect(existsSync(cacheOf(home, "ACME", "Tools", first))).toBe(true)
     expect(entriesOf(home)).toEqual({ "ACME/Tools@pin": { sha: first }, "acme/tools@v1": { path: src } })
     expect(run(fx, home, ["lock", "ACME/Tools@pin", "--path", src]).status).toBe(0)
-    expect(existsSync(cacheOf(home, "acme", "tools", first))).toBe(false)
-    expect(readdirSync(join(home, "cache"))).toEqual([])
+    expect(existsSync(cacheOf(home, "ACME", "Tools", first))).toBe(false)
+    expect(existsSync(join(home, "cache", "ACME"))).toBe(false)
     expect(entriesOf(home)).toEqual({ "ACME/Tools@pin": { path: src }, "acme/tools@v1": { path: src } })
   },
   SLOW,
