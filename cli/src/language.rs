@@ -12,7 +12,7 @@ pub use files::{
     Scope, WorkflowFileItem, list_prompt_files, list_workflow_files, marked_path, workflow_names,
 };
 pub use prompt::parse_prompt_file;
-pub use resolve::resolve_workflow_file;
+pub use resolve::{resolve_workflow_file, resolve_workflow_ref};
 
 mod rule {
     pub const NON_EMPTY: &str = "must be a non-empty string";
@@ -24,6 +24,8 @@ mod rule {
         "must be a param name (lowercase letters, digits and _, starting with a letter)";
     pub const TRIES: &str = "must be an integer from 1 to 10";
     pub const TYPE: &str = "must be text or change";
+    pub const WORKFLOW_REF: &str = "must be <owner>/<repo>/<path>.yaml@<ref>";
+    pub const WITH_VALUE: &str = "must be a non-empty string, a number or a boolean";
 }
 
 #[cfg(test)]

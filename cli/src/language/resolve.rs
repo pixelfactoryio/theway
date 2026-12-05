@@ -2,7 +2,7 @@
 
 use indexmap::IndexMap;
 use std::collections::HashMap;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use crate::change::text::non_empty;
 use crate::ids::{ChangeId, Kind, ProjectKey, StepFileName, WorkflowName};
@@ -12,8 +12,11 @@ use crate::language::document::{
 };
 use crate::language::prompt::{Decl, declarations};
 use crate::language::rule;
-use crate::language::schema::{InputKind, REF, RunsOn, VERSION, WORKFLOW_KEYS, runs_on_value};
-use crate::language::step::{ByKey, Ctx, Prompt, Step, check_step, lines_of};
+use crate::language::schema::{
+    InputKind, POINTER_REFUSED_KEYS, REF, RemoteRef, RunsOn, VERSION, WORKFLOW_KEYS,
+    remote_workflow_ref, runs_on_value,
+};
+use crate::language::step::{ByKey, Ctx, LockSlot, Prompt, Step, check_step, lines_of, locate};
 use crate::step_files::{file_of, searched};
 use crate::text::escaped;
 use crate::yaml::text::{Value, key_text, parse_yaml, scalar_text};
@@ -80,51 +83,24 @@ fn run(
     (w, body)
 }
 
-/// The workflow `name` of a project, checked and resolved: found in the project folder, then the home (the overlay
-/// first), every rule checked and every error collected in file order as `<rel>: <where>: <message>`. `inputs` holds
-/// the `--input` values; empty means none given. The `None` key reads the home's global folders only.
-pub fn resolve_workflow_file(
-    home: &Path,
-    key: Option<&ProjectKey>,
-    name: &WorkflowName,
-    inputs: &IndexMap<String, String>,
-    overlay: Option<&Overlay>,
-) -> Result<ResolvedWorkflow, WorkflowError> {
-    let rel = format!("workflows/{name}.yaml");
+/// A workflow file's text parsed and its `version` checked: its root map, or the line that refuses it, prefixed with
+/// `rel`.
+fn parse_root(rel: &str, text: &str) -> Result<Value, WorkflowError> {
     let line = |text: String| WorkflowError::Lines(vec![text]);
-    let Some(file) = file_of(home, key, &StepFileName::Workflow(name.clone()), overlay) else {
-        return Err(line(format!(
-            "{rel}: not found in {}",
-            searched(home, key, Kind::Workflows)
-        )));
-    };
-    let text =
-        read_text_in(&file, overlay).map_err(|e| line(format!("{rel}: cannot be read: {e}")))?;
-    let root = parse_yaml(&text).map_err(|e| line(format!("{rel}: {}", e.reason)))?;
-    let version = root.get("version");
-    if version.and_then(Value::as_str) == Some(V1) {
-        return Err(WorkflowError::V1(rel));
+    let root = parse_yaml(text).map_err(|e| line(format!("{rel}: {}", e.reason)))?;
+    let version = root.get("version").and_then(Value::as_str);
+    if version == Some(V1) {
+        return Err(WorkflowError::V1(rel.to_string()));
     }
-    let Some(entries) = root.entries() else {
-        return Err(line(format!("{rel}: version: must be {VERSION}")));
-    };
-    if version.and_then(Value::as_str) != Some(VERSION) {
+    if !root.is_map() || version != Some(VERSION) {
         return Err(line(format!("{rel}: version: must be {VERSION}")));
     }
+    Ok(root)
+}
 
-    let mut ctx = Ctx {
-        home,
-        key,
-        overlay,
-        rel: rel.clone(),
-        inputs: IndexMap::new(),
-        prompts: HashMap::new(),
-        lock: None,
-    };
-    let mut by_key = ByKey::new();
-
-    let description = root.get("description");
-    if root.has("description") && !non_empty(description) {
+/// The lines of the root keys `description` and `default`, grouped under their key.
+fn head_lines(rel: &str, root: &Value, by_key: &mut ByKey) {
+    if root.has("description") && !non_empty(root.get("description")) {
         by_key
             .entry("description".to_string())
             .or_default()
@@ -135,6 +111,54 @@ pub fn resolve_workflow_file(
             .entry("default".to_string())
             .or_default()
             .push(format!("{rel}: default: {}", rule::BOOL));
+    }
+}
+
+/// The `unknown key` line of each root key that is not a workflow key, grouped under its key.
+fn unknown_lines(rel: &str, entries: &[(Value, Value)], by_key: &mut ByKey) {
+    for (k, _) in entries {
+        let k = key_text(k);
+        if !WORKFLOW_KEYS.contains(&k.as_str()) {
+            by_key
+                .entry(k.clone())
+                .or_default()
+                .push(format!("{rel}: {}: unknown key", escaped(&k)));
+        }
+    }
+}
+
+/// The lines of `by_key` in the order of the root's keys.
+fn in_key_order(entries: &[(Value, Value)], by_key: &ByKey) -> Vec<String> {
+    entries
+        .iter()
+        .flat_map(|(k, _)| lines_of(by_key, &key_text(k)).iter().cloned())
+        .collect()
+}
+
+/// A workflow with steps, checked: its error lines in file order, then its missing keys; where it runs and its
+/// steps. Its inputs go to `ctx.inputs`.
+struct Checked {
+    lines: Vec<String>,
+    runs_on: Option<RunsOn>,
+    steps: Vec<Option<Step>>,
+}
+
+/// Checks the root map of a workflow with steps, read from the project, the home or a repository (`ctx.repo`).
+fn check_workflow(ctx: &mut Ctx<'_>, root: &Value) -> Checked {
+    let rel = ctx.rel.clone();
+    let entries = root.entries().unwrap_or_default();
+    let mut by_key = ByKey::new();
+    head_lines(&rel, root, &mut by_key);
+    if root.has("uses") && ctx.repo.is_some() {
+        by_key.entry("uses".to_string()).or_default().push(format!(
+            "{rel}: uses: a workflow of a repository cannot use another workflow"
+        ));
+    }
+    if root.has("with") && !root.has("uses") {
+        by_key
+            .entry("with".to_string())
+            .or_default()
+            .push(format!("{rel}: with: needs uses"));
     }
     if let Some(v) = root.get("inputs") {
         let mut decl = Vec::new();
@@ -160,7 +184,7 @@ pub fn resolve_workflow_file(
             Value::Seq(items) if !items.is_empty() => {
                 let mut lines = Vec::new();
                 for (i, raw) in items.iter().enumerate() {
-                    steps.push(check_step(&mut ctx, raw, i, runs_on, &mut lines));
+                    steps.push(check_step(ctx, raw, i, runs_on, &mut lines));
                 }
                 by_key.entry("steps".to_string()).or_default().extend(lines);
             }
@@ -170,34 +194,37 @@ pub fn resolve_workflow_file(
                 .push(format!("{rel}: steps: must be a non-empty list")),
         }
     }
-    for (k, _) in entries {
-        let k = key_text(k);
-        if !WORKFLOW_KEYS.contains(&k.as_str()) {
-            by_key
-                .entry(k.clone())
-                .or_default()
-                .push(format!("{rel}: {}: unknown key", escaped(&k)));
-        }
-    }
-    let mut errors: Vec<String> = Vec::new();
-    for (k, _) in entries {
-        errors.extend(lines_of(&by_key, &key_text(k)).iter().cloned());
-    }
+    unknown_lines(&rel, entries, &mut by_key);
+    let mut lines = in_key_order(entries, &by_key);
     if !root.has("description") {
-        errors.push(format!("{rel}: description: {}", rule::NON_EMPTY));
+        lines.push(format!("{rel}: description: {}", rule::NON_EMPTY));
     }
     if !root.has("runs-on") {
-        errors.push(format!("{rel}: runs-on: {}", rule::RUNS_ON));
+        lines.push(format!("{rel}: runs-on: {}", rule::RUNS_ON));
     }
     if !root.has("steps") {
-        errors.push(format!("{rel}: steps: must be a non-empty list"));
+        lines.push(format!("{rel}: steps: must be a non-empty list"));
     }
+    Checked {
+        lines,
+        runs_on,
+        steps,
+    }
+}
 
+/// The `--input` lines of a workflow whose inputs are `decls`, `rel` naming it: an input it does not declare, a
+/// value that fails the change-ID rule or the pattern, and, when any input is given, each required input not given.
+fn input_lines(
+    rel: &str,
+    decls: &IndexMap<String, Decl>,
+    inputs: &IndexMap<String, String>,
+) -> Vec<String> {
+    let mut errors = Vec::new();
     // A required input given as `--input <name>=` counts as not given.
     let missing =
         |n: &str, decl: &Decl| decl.input.required && inputs.get(n).is_none_or(String::is_empty);
     for (n, v) in inputs {
-        match ctx.inputs.get(n) {
+        match decls.get(n) {
             None => errors.push(format!(
                 "--input {}: {rel} declares no such input",
                 escaped(n)
@@ -219,20 +246,326 @@ pub fn resolve_workflow_file(
         }
     }
     if !inputs.is_empty() {
-        for (n, decl) in &ctx.inputs {
+        for (n, decl) in decls {
             if missing(n, decl) {
                 errors.push(format!("--input {n}: required input is not given"));
             }
         }
     }
+    errors
+}
+
+/// The workflow `name` of a project, checked and resolved: found in the project folder, then the home (the overlay
+/// first), every rule checked and every error collected in file order as `<rel>: <where>: <message>`. A workflow
+/// whose root holds `uses` points to a workflow of a repository and resolves as it, its `with` presets applied.
+/// `inputs` holds the `--input` values; empty means none given. The `None` key reads the home's global folders only.
+pub fn resolve_workflow_file(
+    home: &Path,
+    key: Option<&ProjectKey>,
+    name: &WorkflowName,
+    inputs: &IndexMap<String, String>,
+    overlay: Option<&Overlay>,
+) -> Result<ResolvedWorkflow, WorkflowError> {
+    let rel = format!("workflows/{name}.yaml");
+    let line = |text: String| WorkflowError::Lines(vec![text]);
+    let Some(file) = file_of(home, key, &StepFileName::Workflow(name.clone()), overlay) else {
+        return Err(line(format!(
+            "{rel}: not found in {}",
+            searched(home, key, Kind::Workflows)
+        )));
+    };
+    let text =
+        read_text_in(&file, overlay).map_err(|e| line(format!("{rel}: cannot be read: {e}")))?;
+    let root = parse_root(&rel, &text)?;
+    let mut ctx = Ctx {
+        home,
+        key,
+        overlay,
+        rel: rel.clone(),
+        inputs: IndexMap::new(),
+        prompts: HashMap::new(),
+        lock: None,
+        repo: None,
+    };
+    if root.has("uses") {
+        return resolve_pointer(ctx, name, &file, &root, inputs);
+    }
+    let checked = check_workflow(&mut ctx, &root);
+    let mut errors = checked.lines;
+    errors.extend(input_lines(&rel, &ctx.inputs, inputs));
     if !errors.is_empty() {
         return Err(WorkflowError::Lines(errors));
     }
+    Ok(document(
+        Head {
+            name: name.to_string(),
+            file: &file,
+            uses: None,
+            root: &root,
+        },
+        &ctx.inputs,
+        checked.runs_on,
+        checked.steps,
+        inputs,
+    ))
+}
 
-    let resolved = ctx.inputs.iter().all(|(_, d)| !d.input.required) || !inputs.is_empty();
+/// The file of a workflow of a repository, found through the lock and the cache, and the context it is checked in:
+/// `rel` the ref as written, prompts of the local form read from the repository, the lock taken from `lock`. `None`
+/// when it cannot be found, its lines in `out`, `prefix` heading them.
+fn locate_remote<'a>(
+    home: &'a Path,
+    written: &str,
+    r: &RemoteRef,
+    prefix: &str,
+    lock: &mut LockSlot,
+    out: &mut Vec<String>,
+) -> Option<(PathBuf, Ctx<'a>)> {
+    let (file, repo) = locate(home, lock, r, prefix, out)?;
+    let ctx = Ctx {
+        home,
+        key: None,
+        overlay: None,
+        rel: written.to_string(),
+        inputs: IndexMap::new(),
+        prompts: HashMap::new(),
+        lock: lock.take(),
+        repo: Some(repo),
+    };
+    Some((file, ctx))
+}
+
+/// The workflow of a repository `written` names, `<owner>/<repo>/<path>.yaml@<ref>`, read through the lock and the
+/// cache, checked as a workflow of the project is with the ref as written as the prefix of its lines, and resolved.
+/// Nothing is fetched, and nothing of the project folder or the home but the lock and the cache is read.
+pub fn resolve_workflow_ref(
+    home: &Path,
+    written: &str,
+    inputs: &IndexMap<String, String>,
+) -> Result<ResolvedWorkflow, WorkflowError> {
+    let Some(r) = remote_workflow_ref(written) else {
+        return Err(WorkflowError::Lines(vec![format!(
+            "invalid workflow '{}': must be a workflow name or <owner>/<repo>/<path>.yaml@<ref>",
+            escaped(written)
+        )]));
+    };
+    let mut out = Vec::new();
+    let mut lock = None;
+    let Some((file, mut ctx)) = locate_remote(home, written, &r, written, &mut lock, &mut out)
+    else {
+        return Err(WorkflowError::Lines(out));
+    };
+    let text = read_text_in(&file, None)
+        .map_err(|e| WorkflowError::Lines(vec![format!("{written}: cannot be read: {e}")]))?;
+    let root = parse_root(written, &text)?;
+    let checked = check_workflow(&mut ctx, &root);
+    let mut errors = checked.lines;
+    errors.extend(input_lines(written, &ctx.inputs, inputs));
+    if !errors.is_empty() {
+        return Err(WorkflowError::Lines(errors));
+    }
+    Ok(document(
+        Head {
+            name: written.to_string(),
+            file: &file,
+            uses: None,
+            root: &root,
+        },
+        &ctx.inputs,
+        checked.runs_on,
+        checked.steps,
+        inputs,
+    ))
+}
+
+/// The `with` map of a workflow that points to `target` (its ref as written and its inputs, `None` when it could not
+/// be read): its lines go to `out`, and each value that passes, written out as text, is returned by input name.
+fn preset_lines(
+    rel: &str,
+    v: Option<&Value>,
+    target: Option<(&str, &IndexMap<String, Decl>)>,
+    out: &mut Vec<String>,
+) -> IndexMap<String, String> {
+    let mut presets = IndexMap::new();
+    if let Some(v) = v
+        && *v != Value::Null
+        && !v.is_map()
+    {
+        out.push(format!(
+            "{rel}: with: must be a map of input name to a value"
+        ));
+    }
+    for (rk, value) in v.and_then(Value::entries).unwrap_or_default() {
+        let k = key_text(rk);
+        let at = format!("with.{}", escaped(&k));
+        let decl = match target {
+            Some((uses, decls)) => {
+                let decl = decls.get(&k);
+                if decl.is_none() {
+                    out.push(format!(
+                        "{rel}: with: {uses} declares no input {}",
+                        escaped(&k)
+                    ));
+                }
+                decl
+            }
+            None => None,
+        };
+        let text = match value {
+            Value::Null | Value::Seq(_) | Value::Map(_) => None,
+            Value::Str(s) if s.trim().is_empty() => None,
+            other => Some(scalar_text(other)),
+        };
+        let Some(text) = text else {
+            out.push(format!("{rel}: {at}: {}", rule::WITH_VALUE));
+            continue;
+        };
+        if REF.is_match(&text) {
+            out.push(format!("{rel}: {at}: a reference is not allowed here"));
+            continue;
+        }
+        if let Some(decl) = decl {
+            // The change-ID check first; the pattern only on a value that passed it.
+            if decl.kind == InputKind::Change
+                && let Err(reason) = ChangeId::parse(&text)
+            {
+                out.push(format!("{rel}: {at}: {reason}"));
+                continue;
+            }
+            if let Some(re) = &decl.pattern
+                && !re.is_match(&text)
+            {
+                out.push(format!("{rel}: {at}: must match {}", escaped(re.as_str())));
+                continue;
+            }
+        }
+        presets.insert(k, text);
+    }
+    presets
+}
+
+/// A workflow whose root holds `uses`, checked and resolved as the workflow of a repository it names: its own lines
+/// when it has any, else the lines of its target; then the `--input` lines against the target's inputs with the
+/// presets of `with` as their defaults. Its `name`, `file`, `description` and `default` are its own.
+fn resolve_pointer(
+    mut ctx: Ctx<'_>,
+    name: &WorkflowName,
+    file: &Path,
+    root: &Value,
+    inputs: &IndexMap<String, String>,
+) -> Result<ResolvedWorkflow, WorkflowError> {
+    let rel = ctx.rel.clone();
+    let entries = root.entries().unwrap_or_default();
+    let mut by_key = ByKey::new();
+    head_lines(&rel, root, &mut by_key);
+
+    let mut target_lines: Vec<String> = Vec::new();
+    let mut target: Option<(String, PathBuf, Ctx<'_>, Checked)> = None;
+    let written = root.get("uses").and_then(Value::as_str).unwrap_or_default();
+    match remote_workflow_ref(written) {
+        None => by_key
+            .entry("uses".to_string())
+            .or_default()
+            .push(format!("{rel}: uses: {}", rule::WORKFLOW_REF)),
+        Some(r) => {
+            let mut lines = Vec::new();
+            let prefix = format!("{rel}: uses");
+            if let Some((tfile, mut tctx)) =
+                locate_remote(ctx.home, written, &r, &prefix, &mut ctx.lock, &mut lines)
+            {
+                match read_text_in(&tfile, None)
+                    .map_err(|e| {
+                        WorkflowError::Lines(vec![format!("{written}: cannot be read: {e}")])
+                    })
+                    .and_then(|text| parse_root(written, &text))
+                {
+                    // A target of another version gives its line, never the error of a v1 file of this home.
+                    Err(e) => target_lines = e.lines(),
+                    Ok(troot) => {
+                        let checked = check_workflow(&mut tctx, &troot);
+                        target_lines = checked.lines.clone();
+                        target = Some((written.to_string(), tfile, tctx, checked));
+                    }
+                }
+            }
+            by_key.entry("uses".to_string()).or_default().extend(lines);
+        }
+    }
+    for k in POINTER_REFUSED_KEYS {
+        if root.has(k) {
+            by_key
+                .entry(k.to_string())
+                .or_default()
+                .push(format!("{rel}: {k}: refused together with uses"));
+        }
+    }
+    let mut lines = Vec::new();
+    let presets = preset_lines(
+        &rel,
+        root.get("with"),
+        target
+            .as_ref()
+            .map(|(uses, _, tctx, _)| (uses.as_str(), &tctx.inputs)),
+        &mut lines,
+    );
+    by_key.entry("with".to_string()).or_default().extend(lines);
+    unknown_lines(&rel, entries, &mut by_key);
+    let mut errors = in_key_order(entries, &by_key);
+    if !root.has("description") {
+        errors.push(format!("{rel}: description: {}", rule::NON_EMPTY));
+    }
+    if !errors.is_empty() {
+        return Err(WorkflowError::Lines(errors));
+    }
+    let Some((uses, _, mut tctx, checked)) = target.filter(|_| target_lines.is_empty()) else {
+        return Err(WorkflowError::Lines(target_lines));
+    };
+    for (k, text) in presets {
+        if let Some(decl) = tctx.inputs.get_mut(&k) {
+            decl.input.default = Some(text);
+            decl.input.required = false;
+        }
+    }
+    let errors = input_lines(&rel, &tctx.inputs, inputs);
+    if !errors.is_empty() {
+        return Err(WorkflowError::Lines(errors));
+    }
+    Ok(document(
+        Head {
+            name: name.to_string(),
+            file,
+            uses: Some(uses),
+            root,
+        },
+        &tctx.inputs,
+        checked.runs_on,
+        checked.steps,
+        inputs,
+    ))
+}
+
+/// The root fields of a resolved document that are not its target's: its name, its file, the ref it points to, and
+/// the root map its `description` and `default` come from.
+struct Head<'r> {
+    name: String,
+    file: &'r Path,
+    uses: Option<String>,
+    root: &'r Value,
+}
+
+/// The resolved document of a checked workflow: `decls` its inputs, `runs_on` and `steps` as checked (with no error
+/// line), `inputs` the `--input` values.
+fn document(
+    head: Head<'_>,
+    decls: &IndexMap<String, Decl>,
+    runs_on: Option<RunsOn>,
+    steps: Vec<Option<Step>>,
+    inputs: &IndexMap<String, String>,
+) -> ResolvedWorkflow {
+    let resolved = decls.iter().all(|(_, d)| !d.input.required) || !inputs.is_empty();
     let mut values: IndexMap<String, String> = IndexMap::new();
     let mut doc_inputs: IndexMap<String, ResolvedInput> = IndexMap::new();
-    for (n, d) in &ctx.inputs {
+    for (n, d) in decls {
         let value = inputs
             .get(n)
             .cloned()
@@ -328,15 +661,20 @@ pub fn resolve_workflow_file(
             }
         })
         .collect();
-    Ok(ResolvedWorkflow {
-        name: name.clone(),
+    ResolvedWorkflow {
+        name: head.name,
         version: VERSION,
-        description: description.map(scalar_text).unwrap_or_default(),
-        file: shown(&file),
-        default: matches!(root.get("default"), Some(Value::Bool(true))),
+        description: head
+            .root
+            .get("description")
+            .map(scalar_text)
+            .unwrap_or_default(),
+        file: shown(head.file),
+        uses: head.uses,
+        default: matches!(head.root.get("default"), Some(Value::Bool(true))),
         inputs: doc_inputs,
         runs_on: runs_on.unwrap_or(RunsOn::Agents),
         resolved,
         steps: doc_steps,
-    })
+    }
 }

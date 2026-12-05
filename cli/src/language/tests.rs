@@ -7,6 +7,7 @@ use crate::io::shown;
 use crate::language::resolve::WorkflowError;
 use crate::language::{
     Scope, list_prompt_files, list_workflow_files, marked_path, resolve_workflow_file,
+    resolve_workflow_ref,
 };
 use crate::step_files::{dirs_of, file_of, searched};
 
@@ -651,6 +652,7 @@ fn the_shipped_workflows_resolve_with_no_pattern_and_each_false_on_every_input()
         let w = resolve_workflow_file(&dir, None, &WorkflowName::of(name), &IndexMap::new(), None)
             .unwrap_or_else(|e| panic!("{name}: {:?}", e.lines()));
         assert!(!w.inputs.is_empty(), "{name}");
+        assert_eq!((name, w.uses), (name, None));
         for (n, i) in &w.inputs {
             assert_eq!(
                 (name, n.as_str(), &i.pattern, i.each),
@@ -880,5 +882,422 @@ fn two_refs_locked_to_one_commit_share_its_file_and_each_step_keeps_its_uses_as_
             ("acme/tools/prompts/tag.md@v1", file.clone(), "1.tag"),
             ("acme/tools/prompts/tag.md@main", file, "2.tag"),
         ]
+    );
+}
+
+// ---- A workflow of another repository by ref, and a workflow that points to one ----
+
+const RELEASE: &str = "acme/tools/workflows/release.yaml@v1";
+const RELEASE_YAML: &str = "version: theway.workflow/v1beta1
+description: Tag and publish a release
+inputs:
+  version:
+    description: v
+    required: true
+  channel:
+    description: c
+    required: true
+    pattern: ^(stable|beta)$
+  change:
+    description: ch
+    type: change
+runs-on: agents
+steps:
+  - uses: prompts/tag.md
+    with:
+      version: ${{ inputs.version }}
+    on-fail: prompts/fix-tag.md
+    tries: 1
+  - uses: acme/tools/prompts/tag.md@v1
+    with:
+      version: ${{ inputs.channel }}
+";
+
+/// `remote_home` whose commit also holds `workflows/release.yaml`, and whose home holds a `prompts/tag.md` of its own.
+fn release_home() -> (tempfile::TempDir, PathBuf, PathBuf) {
+    let (t, dir, root) = remote_home();
+    put(&root.join("workflows").join("release.yaml"), RELEASE_YAML);
+    put(
+        &dir.join("prompts").join("tag.md"),
+        "---\ndescription: Home tag\nmodel: haiku\n---\n\nHome.\n",
+    );
+    (t, dir, root)
+}
+
+fn given(pairs: &[(&str, &str)]) -> IndexMap<String, String> {
+    pairs
+        .iter()
+        .map(|(k, v)| (k.to_string(), v.to_string()))
+        .collect()
+}
+
+/// Resolves the workflow of a repository `written` with the `--input` values `pairs`, as lines on error.
+fn by_ref(
+    dir: &Path,
+    written: &str,
+    pairs: &[(&str, &str)],
+) -> Result<crate::language::document::ResolvedWorkflow, Vec<String>> {
+    resolve_workflow_ref(dir, written, &given(pairs)).map_err(WorkflowError::lines)
+}
+
+/// Writes `workflows/rel.yaml` holding `text` and resolves it for the project `p` with the `--input` values `pairs`.
+fn pointer(
+    dir: &Path,
+    text: &str,
+    pairs: &[(&str, &str)],
+) -> Result<crate::language::document::ResolvedWorkflow, Vec<String>> {
+    put(&dir.join("workflows").join("rel.yaml"), text);
+    resolve_workflow_file(
+        dir,
+        Some(&ProjectKey::of("p")),
+        &WorkflowName::of("rel"),
+        &given(pairs),
+        None,
+    )
+    .map_err(WorkflowError::lines)
+}
+
+const POINTER: &str = "version: theway.workflow/v1beta1\ndescription: Release\nuses: acme/tools/workflows/release.yaml@v1\n";
+
+#[test]
+fn a_workflow_by_ref_resolves_from_the_cache_with_its_repository_root_on_every_step_and_fix() {
+    let (_t, dir, root) = release_home();
+    let doc = by_ref(
+        &dir,
+        RELEASE,
+        &[("version", "v2"), ("channel", "beta"), ("change", "add-x")],
+    )
+    .expect("resolves");
+    let file = root.join("workflows").join("release.yaml");
+    assert_eq!(
+        (
+            doc.name.as_str(),
+            doc.file.clone(),
+            doc.uses.clone(),
+            doc.description.as_str(),
+            doc.default
+        ),
+        (
+            RELEASE,
+            shown(&file),
+            None,
+            "Tag and publish a release",
+            false
+        )
+    );
+    let rows: Vec<_> = doc
+        .steps
+        .iter()
+        .map(|s| (s.uses.as_str(), s.file.clone(), s.root.clone()))
+        .collect();
+    let tag = shown(&root.join("prompts").join("tag.md"));
+    assert_eq!(
+        rows,
+        vec![
+            ("prompts/tag.md", tag.clone(), Some(shown(&root))),
+            ("acme/tools/prompts/tag.md@v1", tag, Some(shown(&root))),
+        ]
+    );
+    // The repository's prompts/tag.md, not the home's.
+    assert_eq!(
+        (
+            doc.steps[0].description.as_str(),
+            doc.steps[0].runs[0].prompt.as_str()
+        ),
+        ("Tag the release", "Tag v2, see notes/tag.md.\n")
+    );
+    let fix = doc.steps[0].on_fail.as_ref().expect("on_fail");
+    assert_eq!(
+        (fix.uses.as_str(), fix.root.clone()),
+        ("prompts/fix-tag.md", Some(shown(&root)))
+    );
+    let compact = serde_json::to_value(doc.compact()).expect("json");
+    let keys: Vec<&String> = compact.as_object().expect("map").keys().collect();
+    assert_eq!(
+        keys,
+        [
+            "name", "file", "uses", "resolved", "runs_on", "inputs", "steps"
+        ]
+    );
+    let full = serde_json::to_value(&doc).expect("json");
+    let keys: Vec<&String> = full.as_object().expect("map").keys().collect();
+    assert_eq!(
+        keys,
+        [
+            "name",
+            "version",
+            "description",
+            "file",
+            "uses",
+            "default",
+            "inputs",
+            "runs_on",
+            "resolved",
+            "steps"
+        ]
+    );
+}
+
+#[test]
+fn a_workflow_by_ref_gives_the_lines_of_the_lock_the_cache_and_its_own_check_under_the_ref() {
+    let (_t, dir, root) = release_home();
+    let no_input: &[(&str, &str)] = &[];
+    assert_eq!(
+        by_ref(&dir, "acme/tools/workflows/release.md@v1", no_input),
+        Err(vec!["invalid workflow 'acme/tools/workflows/release.md@v1': must be a workflow name or <owner>/<repo>/<path>.yaml@<ref>".to_string()])
+    );
+    assert_eq!(
+        by_ref(&dir, "acme/other/workflows/release.yaml@v1", no_input),
+        Err(vec!["acme/other/workflows/release.yaml@v1: acme/other@v1 is not locked; run theway lock acme/other@v1".to_string()])
+    );
+    assert_eq!(
+        by_ref(&dir, "acme/tools/workflows/nope.yaml@v1", no_input),
+        Err(vec![format!(
+            "acme/tools/workflows/nope.yaml@v1: workflows/nope.yaml not found in acme/tools@v1 ({})",
+            shown(&root)
+        )])
+    );
+    assert_eq!(
+        by_ref(&dir, RELEASE, &[("nope", "x")]),
+        Err(vec![
+            format!("--input nope: {RELEASE} declares no such input"),
+            "--input version: required input is not given".to_string(),
+            "--input channel: required input is not given".to_string(),
+        ])
+    );
+    // A root `uses`, a `with` with no `uses`, and a local-form prompt the repository does not hold.
+    put(
+        &root.join("workflows").join("bad.yaml"),
+        "version: theway.workflow/v1beta1\ndescription: b\nuses: acme/tools/workflows/release.yaml@v1\nruns-on: agents\nsteps:\n  - uses: prompts/ci.md\n",
+    );
+    put(
+        &root.join("workflows").join("with.yaml"),
+        "version: theway.workflow/v1beta1\ndescription: b\nwith:\n  a: b\nruns-on: agents\nsteps:\n  - uses: prompts/tag.md\n    with:\n      version: x\n",
+    );
+    let bad = "acme/tools/workflows/bad.yaml@v1";
+    assert_eq!(
+        by_ref(&dir, bad, no_input),
+        Err(vec![
+            format!("{bad}: uses: a workflow of a repository cannot use another workflow"),
+            format!(
+                "{bad}: steps[0].uses: prompts/ci.md not found in {}/prompts",
+                shown(&root)
+            ),
+        ])
+    );
+    let with = "acme/tools/workflows/with.yaml@v1";
+    assert_eq!(
+        by_ref(&dir, with, no_input),
+        Err(vec![format!("{with}: with: needs uses")])
+    );
+    fs::remove_dir_all(&root).expect("rm");
+    assert_eq!(
+        by_ref(&dir, RELEASE, no_input),
+        Err(vec![format!(
+            "{RELEASE}: acme/tools@v1 is locked to {SHA} and {} is missing; run theway lock acme/tools@v1",
+            shown(&root)
+        )])
+    );
+}
+
+#[test]
+fn a_pointer_resolves_as_its_target_with_its_own_name_file_description_and_default_and_its_presets()
+{
+    let (_t, dir, _root) = release_home();
+    let text = format!("{POINTER}default: true\nwith:\n  channel: stable\n  version: 2\n");
+    let doc = pointer(&dir, &text, &[]).expect("resolves");
+    assert_eq!(
+        (
+            doc.name.as_str(),
+            doc.file.clone(),
+            doc.uses.as_deref(),
+            doc.description.as_str(),
+            doc.default,
+            doc.resolved
+        ),
+        (
+            "rel",
+            shown(&dir.join("workflows").join("rel.yaml")),
+            Some(RELEASE),
+            "Release",
+            true,
+            true
+        )
+    );
+    let target =
+        by_ref(&dir, RELEASE, &[("version", "2"), ("channel", "stable")]).expect("resolves");
+    assert_eq!((doc.runs_on, &doc.steps), (target.runs_on, &target.steps));
+    let inputs: Vec<_> = doc
+        .inputs
+        .iter()
+        .map(|(n, i)| {
+            (
+                n.as_str(),
+                i.required,
+                i.default.as_deref(),
+                i.value.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        inputs,
+        vec![
+            ("version", false, Some("2"), Some("2")),
+            ("channel", false, Some("stable"), Some("stable")),
+            ("change", false, None, Some("")),
+        ]
+    );
+    // `--input` wins over a preset.
+    let over = pointer(&dir, &text, &[("channel", "beta")]).expect("resolves");
+    assert_eq!(
+        (
+            over.inputs["channel"].value.as_deref(),
+            over.steps[1].runs[0].prompt.as_str()
+        ),
+        (Some("beta"), "Tag beta, see notes/tag.md.\n")
+    );
+    // A pointer setting default is listed as a default workflow, with its document.
+    let listed = list_workflow_files(&dir, Some(&ProjectKey::of("p")), &mut |_, _| {}, None);
+    let item = listed
+        .iter()
+        .find(|w| w.name.as_str() == "rel")
+        .expect("listed");
+    assert_eq!(
+        (item.default, item.errors.clone(), item.doc.as_ref()),
+        (true, vec![], Some(&doc))
+    );
+}
+
+#[test]
+fn a_pointer_gives_each_of_its_lines_and_only_those_then_its_target_lines() {
+    let (_t, dir, root) = release_home();
+    let rel = "workflows/rel.yaml";
+    let head = "version: theway.workflow/v1beta1\ndescription: Release\n";
+    let cases: Vec<(String, Vec<String>)> = vec![
+        (
+            format!("{head}uses: acme/tools/workflows/release.md@v1\n"),
+            vec![format!(
+                "{rel}: uses: must be <owner>/<repo>/<path>.yaml@<ref>"
+            )],
+        ),
+        (
+            format!("{POINTER}runs-on: agents\ninputs: {{}}\nsteps: []\n"),
+            vec![
+                format!("{rel}: runs-on: refused together with uses"),
+                format!("{rel}: inputs: refused together with uses"),
+                format!("{rel}: steps: refused together with uses"),
+            ],
+        ),
+        (
+            format!("{head}runs-on: agents\nsteps:\n  - uses: prompts/ci.md\nwith:\n  a: b\n"),
+            vec![format!("{rel}: with: needs uses")],
+        ),
+        (
+            format!("{head}uses: acme/other/workflows/release.yaml@v1\n"),
+            vec![format!(
+                "{rel}: uses: acme/other@v1 is not locked; run theway lock acme/other@v1"
+            )],
+        ),
+        (
+            format!("{head}uses: acme/tools/workflows/nope.yaml@v1\n"),
+            vec![format!(
+                "{rel}: uses: workflows/nope.yaml not found in acme/tools@v1 ({})",
+                shown(&root)
+            )],
+        ),
+        (
+            format!("{POINTER}with: [a]\n"),
+            vec![format!(
+                "{rel}: with: must be a map of input name to a value"
+            )],
+        ),
+        (
+            format!("{POINTER}with:\n  nope: x\n"),
+            vec![format!("{rel}: with: {RELEASE} declares no input nope")],
+        ),
+        (
+            format!("{POINTER}with:\n  version:\n  channel: ''\n  change: [a]\n"),
+            ["version", "channel", "change"]
+                .iter()
+                .map(|k| {
+                    format!("{rel}: with.{k}: must be a non-empty string, a number or a boolean")
+                })
+                .collect(),
+        ),
+        (
+            format!(
+                "{POINTER}with:\n  version: ${{{{ inputs.version }}}}\n  channel: x-${{{{ matrix.c }}}}\n"
+            ),
+            vec![
+                format!("{rel}: with.version: a reference is not allowed here"),
+                format!("{rel}: with.channel: a reference is not allowed here"),
+            ],
+        ),
+        (
+            format!("{POINTER}with:\n  change: Not-An-Id\n  channel: nightly\n"),
+            vec![
+                format!(
+                    "{rel}: with.change: {}",
+                    crate::ids::ChangeId::parse("Not-An-Id").expect_err("invalid")
+                ),
+                format!("{rel}: with.channel: must match ^(stable|beta)$"),
+            ],
+        ),
+        (
+            "version: theway.workflow/v1beta1\nuses: x\nnope: 1\n".to_string(),
+            vec![
+                format!("{rel}: uses: must be <owner>/<repo>/<path>.yaml@<ref>"),
+                format!("{rel}: nope: unknown key"),
+                format!("{rel}: description: must be a non-empty string"),
+            ],
+        ),
+    ];
+    for (text, want) in cases {
+        assert_eq!(pointer(&dir, &text, &[]), Err(want), "{text}");
+    }
+    // `--input` lines name the pointer.
+    assert_eq!(
+        pointer(&dir, POINTER, &[("nope", "x")]),
+        Err(vec![
+            format!("--input nope: {rel} declares no such input"),
+            "--input version: required input is not given".to_string(),
+            "--input channel: required input is not given".to_string(),
+        ])
+    );
+    // A pointer with no line of its own gives its target's lines, under the target's ref; a pointer to a pointer is
+    // refused there.
+    put(
+        &root.join("workflows").join("ptr.yaml"),
+        &format!("{POINTER}with:\n  version: x\n"),
+    );
+    let ptr = "acme/tools/workflows/ptr.yaml@v1";
+    assert_eq!(
+        pointer(&dir, &format!("{head}uses: {ptr}\n"), &[]),
+        Err(vec![
+            format!("{ptr}: uses: a workflow of a repository cannot use another workflow"),
+            format!("{ptr}: runs-on: must be agents or session"),
+            format!("{ptr}: steps: must be a non-empty list"),
+        ])
+    );
+    // A broken lock file gives its own lines in place of the not-locked line.
+    put(&dir.join("lock.yaml"), "version: nope\nrepositories: {}\n");
+    assert_eq!(
+        pointer(&dir, POINTER, &[]),
+        Err(vec![
+            "lock.yaml: version: must be theway.lock/v1beta1".to_string()
+        ])
+    );
+    // The commit folder missing.
+    put(
+        &dir.join("lock.yaml"),
+        &format!("version: theway.lock/v1beta1\nrepositories:\n  acme/tools@v1:\n    sha: {SHA}\n"),
+    );
+    fs::remove_dir_all(&root).expect("rm");
+    assert_eq!(
+        pointer(&dir, POINTER, &[]),
+        Err(vec![format!(
+            "{rel}: uses: acme/tools@v1 is locked to {SHA} and {} is missing; run theway lock acme/tools@v1",
+            shown(&root)
+        )])
     );
 }

@@ -64,12 +64,16 @@ theway workflow tests --input file=src/rate-limit.js   # print resolved
 |---|---|---|
 | `version` | yes | `theway.workflow/v1beta1` |
 | `description` | yes | One line |
-| `runs-on` | yes | `agents` or `session`. Who does a step that sets none. See [Session or agents](./steps.mdx#session-or-agents). |
-| `steps` | yes | Non-empty list of [steps](./steps.mdx#steps) |
+| `runs-on` | yes, unless `uses` is set | `agents` or `session`. Who does a step that sets none. See [Session or agents](./steps.mdx#session-or-agents). |
+| `steps` | yes, unless `uses` is set | Non-empty list of [steps](./steps.mdx#steps) |
 | `inputs` | no | Map of input name to declaration. See [Inputs](#inputs). |
 | `default` | no | `true` makes this the workflow that runs without `--workflow`. Only one workflow, across the project and the home, sets it. The shipped `develop` does. |
+| `uses` | no | A workflow of another repository, `<owner>/<repo>/<path>.yaml@<ref>`, that this workflow runs: its inputs, `runs-on` and steps. Refused with `runs-on`, `steps` and `inputs`, and in a workflow of a repository. |
+| `with` | no | Only with `uses`. Map of an input of that workflow to a value, a non-empty string, a number or a boolean, with no reference. The value becomes the input's default, and the input is no longer required. |
 
 Any other key is an error.
+
+A workflow of another repository also runs by ref, `<owner>/<repo>/<path>.yaml@<ref>` in place of a name, once its repository is locked: its `prompts/<name>.md` are files of that repository.
 
 ## Inputs
 

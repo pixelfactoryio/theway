@@ -3,7 +3,6 @@
 use indexmap::IndexMap;
 use serde::Serialize;
 
-use crate::ids::WorkflowName;
 use crate::language::schema::{InputKind, Matrix, RunsOn};
 use crate::yaml::text::Value;
 
@@ -61,14 +60,17 @@ pub struct ResolvedStep {
     pub tries: Option<i64>,
 }
 
-/// The document `theway workflow <name>` prints for a `theway.workflow/v1beta1` file.
+/// The document `theway workflow <name>` prints for a `theway.workflow/v1beta1` file. `name` is the workflow's name,
+/// or the ref as written for a workflow of a repository; `uses` is the ref a workflow that points to another one
+/// names, `None` for any other workflow.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ResolvedWorkflow {
-    pub name: WorkflowName,
+    pub name: String,
     /// Always `theway.workflow/v1beta1`.
     pub version: &'static str,
     pub description: String,
     pub file: String,
+    pub uses: Option<String>,
     pub default: bool,
     pub inputs: IndexMap<String, ResolvedInput>,
     pub runs_on: RunsOn,
@@ -80,8 +82,9 @@ pub struct ResolvedWorkflow {
 /// written.
 #[derive(Serialize)]
 pub struct CompactWorkflow<'a> {
-    name: &'a WorkflowName,
+    name: &'a str,
     file: &'a str,
+    uses: Option<&'a str>,
     resolved: bool,
     runs_on: RunsOn,
     inputs: &'a IndexMap<String, ResolvedInput>,
@@ -128,6 +131,7 @@ impl ResolvedWorkflow {
         CompactWorkflow {
             name: &self.name,
             file: &self.file,
+            uses: self.uses.as_deref(),
             resolved: self.resolved,
             runs_on: self.runs_on,
             inputs: &self.inputs,

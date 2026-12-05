@@ -52,27 +52,32 @@ pub(super) struct Ctx<'a> {
     pub(super) inputs: IndexMap<String, Decl>,
     pub(super) prompts: HashMap<PathBuf, Option<Rc<Prompt>>>,
     /// `<home>/lock.yaml`, read at the first remote `uses`: `Some(None)` once its lines were given.
-    pub(super) lock: Option<Option<Lock>>,
+    pub(super) lock: LockSlot,
+    /// The folder of the repository the workflow was read from, `None` for a workflow of the project or the home: a
+    /// `prompts/<name>.md` is then read from it only.
+    pub(super) repo: Option<PathBuf>,
 }
 
-impl Ctx<'_> {
-    /// The lock, read from disk once; its error lines go to `out` the first time, `None` then and after.
-    fn lock(&mut self, out: &mut Vec<String>) -> Option<&Lock> {
-        if self.lock.is_none() {
-            self.lock = Some(match read_lock(self.home) {
-                Ok(lock) => Some(lock),
-                Err(CliError::Lines { errors, .. }) => {
-                    out.extend(errors);
-                    None
-                }
-                Err(e) => {
-                    out.push(e.to_string());
-                    None
-                }
-            });
-        }
-        self.lock.as_ref().and_then(Option::as_ref)
+/// `<home>/lock.yaml` once read: `None` before, `Some(None)` once its error lines were given.
+pub(super) type LockSlot = Option<Option<Lock>>;
+
+/// The lock of `home`, read from disk once into `slot`; its error lines go to `out` the first time, `None` then and
+/// after.
+fn lock_in<'s>(home: &Path, slot: &'s mut LockSlot, out: &mut Vec<String>) -> Option<&'s Lock> {
+    if slot.is_none() {
+        *slot = Some(match read_lock(home) {
+            Ok(lock) => Some(lock),
+            Err(CliError::Lines { errors, .. }) => {
+                out.extend(errors);
+                None
+            }
+            Err(e) => {
+                out.push(e.to_string());
+                None
+            }
+        });
     }
+    slot.as_ref().and_then(Option::as_ref)
 }
 
 /// Error lines grouped by the key they belong to.
@@ -83,19 +88,21 @@ pub(super) fn lines_of<'a>(by_key: &'a ByKey, k: &str) -> &'a [String] {
     by_key.get(k).map_or(&[], Vec::as_slice)
 }
 
-/// The file and the root of a remote prompt, through the lock and the cache: an error line for a ref not locked, a
-/// commit missing from the cache or a file missing from the commit goes to `out`. Nothing is fetched, and nothing of
-/// the project folder, the home or the overlay is read.
-fn remote_file(
-    ctx: &mut Ctx<'_>,
+/// The file and the root of a remote file, through the lock (read once into `slot`) and the cache: an error line
+/// `<prefix>: <message>` for a ref not locked, a commit missing from the cache or a file missing from the commit goes
+/// to `out`, and so do the lock file's own lines. Nothing is fetched, and nothing of the project folder, the home or
+/// the overlay is read.
+pub(super) fn locate(
+    home: &Path,
+    slot: &mut LockSlot,
     r: &RemoteRef,
-    place: &str,
+    prefix: &str,
     out: &mut Vec<String>,
 ) -> Option<(PathBuf, PathBuf)> {
-    let (home, rel, key) = (ctx.home, ctx.rel.clone(), r.repo.key());
-    let Some(entry) = ctx.lock(out)?.get(&key) else {
+    let key = r.repo.key();
+    let Some(entry) = lock_in(home, slot, out)?.get(&key) else {
         out.push(format!(
-            "{rel}: {place}: {key} is not locked; run theway lock {key}"
+            "{prefix}: {key} is not locked; run theway lock {key}"
         ));
         return None;
     };
@@ -103,7 +110,7 @@ fn remote_file(
     let root = commit_dir(home, &r.repo, &sha);
     if !is_cached(home, &r.repo, &sha) {
         out.push(format!(
-            "{rel}: {place}: {key} is locked to {sha} and {} is missing; run theway lock {key}",
+            "{prefix}: {key} is locked to {sha} and {} is missing; run theway lock {key}",
             shown(&root)
         ));
         return None;
@@ -111,7 +118,7 @@ fn remote_file(
     let file = r.segments().fold(root.clone(), |p, s| p.join(s));
     if !is_file(&file) {
         out.push(format!(
-            "{rel}: {place}: {} not found in {key} ({})",
+            "{prefix}: {} not found in {key} ({})",
             r.path,
             shown(&root)
         ));
@@ -131,22 +138,38 @@ fn prompt_of(
 ) -> Option<Rc<Prompt>> {
     let (uses, name, file, root) = if let Some(name) = prompt_ref(v) {
         let uses = prompt_uses(&name);
-        let Some(file) = file_of(
-            ctx.home,
-            ctx.key,
-            &StepFileName::Prompt(name.clone()),
-            ctx.overlay,
-        ) else {
-            out.push(format!(
-                "{}: {place}: {uses} not found in {}",
-                ctx.rel,
-                searched(ctx.home, ctx.key, Kind::Prompts)
-            ));
-            return None;
+        let file = if let Some(repo) = &ctx.repo {
+            // In a workflow of a repository, a local-form prompt is a file of that repository only.
+            let file = repo.join("prompts").join(format!("{name}.md"));
+            if !is_file(&file) {
+                out.push(format!(
+                    "{}: {place}: {uses} not found in {}/prompts",
+                    ctx.rel,
+                    shown(repo)
+                ));
+                return None;
+            }
+            file
+        } else {
+            let Some(file) = file_of(
+                ctx.home,
+                ctx.key,
+                &StepFileName::Prompt(name.clone()),
+                ctx.overlay,
+            ) else {
+                out.push(format!(
+                    "{}: {place}: {uses} not found in {}",
+                    ctx.rel,
+                    searched(ctx.home, ctx.key, Kind::Prompts)
+                ));
+                return None;
+            };
+            file
         };
-        (uses, name.to_string(), file, None)
+        (uses, name.to_string(), file, ctx.repo.clone())
     } else if let Some(r) = remote_prompt_ref(v) {
-        let (file, root) = remote_file(ctx, &r, place, out)?;
+        let prefix = format!("{}: {place}", ctx.rel);
+        let (file, root) = locate(ctx.home, &mut ctx.lock, &r, &prefix, out)?;
         let uses = v.and_then(Value::as_str).unwrap_or_default().to_string();
         (uses, r.stem(".md").to_string(), file, Some(root))
     } else {
