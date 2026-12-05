@@ -689,7 +689,7 @@ The public site (`site/`, a static Next.js export on GitHub Pages with Fumadocs 
 - Every file edited whole in one Geist Mono 14/20 source editor over a 28px status bar (a Markdown file's `Source | Preview` switch in it); Discard and Save ⌘S always at the tab row's right, disabled while there is nothing to do.
 - Documents at 17/24 in a 36rem column; a 22/28 title only over a workflow's Editor and History, never above a file.
 - A root that grows with the window: 16px up to 1280px wide, 17px at 1920, 18px from 2560; every size grows with it.
-- Facts in stacked property cards at the right: hairline, 8px corners, a 40px header on a half-strength band tint.
+- Facts in stacked property cards at the right: hairline, 8px corners, a 40px header on a half-strength band tint; a long meta after the title (a step's ref) is cut with an ellipsis, the title is not.
 - Flat panels; shadows only on the work area, cards and what floats.
 - The site: one 1344px column on the ground, a 52px headline (36px on a phone), the workflow demo across the column, panels with 10px corners and shadow sm; the docs' page on one inset panel beside the sidebar on the ground; a fixed 16px root.
 
