@@ -121,23 +121,28 @@ const pointer: Drawing = {
   inputFields: [],
 }
 
-test("the read-only Workflow card of a pointer has a Uses row with its ref; a workflow without one has none", () => {
+test("the read-only Workflow card of a pointer has a Uses row with its ref and no Runs on or Inputs row", () => {
   const ref = "acme/tools/workflows/ship.yaml@v1"
   expect(text(renderToStaticMarkup(<WorkflowPanel drawing={pointer} uses={ref} />))).toBe(
-    `Workflow Description Ship a change Uses ${ref} Runs on – Default No Inputs –`,
+    `Workflow Description Ship a change Uses ${ref} Default No`,
   )
   expect(renderToStaticMarkup(<WorkflowPanel drawing={pointer} uses={ref} />)).toContain(
     `<code class="font-mono text-xs break-all">${ref}</code>`,
   )
-  expect(text(renderToStaticMarkup(<WorkflowPanel drawing={pointer} />))).not.toContain("Uses")
+  expect(text(renderToStaticMarkup(<WorkflowPanel drawing={pointer} />))).toBe(
+    "Workflow Description Ship a change Runs on – Default No Inputs –",
+  )
 })
 
 test("the page edits no pointer, reads a remote step in the Editor tab with its notice, and keeps the step's menu", () => {
   const page = read("pages/workflow/page.tsx")
   expect(page).toContain("const editable = drawing !== null && !anchors && pointer === null && !yamlTab && !history")
+  // A pointer draws no canvas: its ref stands in its place, with the way to the YAML tab, and its details show
+  // neither Steps nor Runs on, which are the other workflow's.
   expect(page).toMatch(
-    /<StateNotice tone="info" title="This workflow runs a workflow of another repository">\s*Edit it on the YAML tab\.\s*<\/StateNotice>/,
+    /\) : pointer !== null \? \(\s*<NoCanvas title="This workflow runs a workflow of another repository" openYaml=\{openYaml\}>\s*\{pointer\}\s*<\/NoCanvas>/,
   )
+  expect(page).toMatch(/\{pointer === null \? \(\s*<>\s*<PropertyRow label="Steps">/)
   expect(page).toMatch(
     /\{remoteStep \? \(\s*<StateNotice tone="info" title="This step uses a prompt of another repository">\s*Edit it on the YAML tab\.\s*<\/StateNotice>/,
   )

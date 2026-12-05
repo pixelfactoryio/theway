@@ -59,20 +59,23 @@ function keptSelection(selection: Selection | null, drawing: Drawing | null): Se
   return selection
 }
 
-/** In place of the canvas when the file cannot be drawn. */
-function CannotDraw({ reason, openYaml }: { reason: string; openYaml: () => void }) {
+/**
+ * In place of the canvas when the Editor tab draws nothing: a file that cannot be drawn, with the reason, and a
+ * workflow that points to a workflow of another repository, with its ref. The file is read and edited on the YAML tab.
+ */
+function NoCanvas({ title, children, openYaml }: { title: string; children: string; openYaml: () => void }) {
   return (
     <div className="min-h-0 flex-1">
       <StateBlock
         size="page"
-        title="This file cannot be drawn"
+        title={title}
         action={
           <Button variant="outline" size="sm" onClick={openYaml}>
             Open YAML
           </Button>
         }
       >
-        <span className="font-mono text-xs">{reason}</span>
+        <span className="font-mono text-xs break-all">{children}</span>
       </StateBlock>
     </div>
   )
@@ -143,7 +146,8 @@ export function WorkflowPage({ project, name, tab }: { project: string | null; n
 
   const [picker, setPicker] = useState<Picker | null>(null)
   const anchors = view?.anchors ?? false
-  // The root `uses` of a workflow that points to a workflow of another repository: it is edited on the YAML tab.
+  // The root `uses` of a workflow that points to a workflow of another repository: the steps, where they run and the
+  // inputs are that workflow's, so the page draws no canvas and shows none of them; the file is edited on the YAML tab.
   const pointer = view?.uses ?? null
   // Only the Editor tab edits: the YAML tab keeps the read-only panel.
   const editable = drawing !== null && !anchors && pointer === null && !yamlTab && !history
@@ -331,10 +335,14 @@ export function WorkflowPage({ project, name, tab }: { project: string | null; n
     <PropertyCard title="Details">
       <PropertyList>
         <PropertyRow label="Applies to">{appliesTo(project, label)}</PropertyRow>
-        <PropertyRow label="Steps">
-          <span className="tabular-nums">{drawing === null ? "–" : drawing.steps.length}</span>
-        </PropertyRow>
-        <PropertyRow label="Runs on">{(drawing === null ? null : stepsRunOn(drawing)) ?? "–"}</PropertyRow>
+        {pointer === null ? (
+          <>
+            <PropertyRow label="Steps">
+              <span className="tabular-nums">{drawing === null ? "–" : drawing.steps.length}</span>
+            </PropertyRow>
+            <PropertyRow label="Runs on">{(drawing === null ? null : stepsRunOn(drawing)) ?? "–"}</PropertyRow>
+          </>
+        ) : null}
         <PropertyRow label="File">
           <CopyPath value={data.path} what="the file path" />
         </PropertyRow>
@@ -374,11 +382,6 @@ export function WorkflowPage({ project, name, tab }: { project: string | null; n
           Edit it on the YAML tab.
         </StateNotice>
       ) : null}
-      {!yamlTab && !history && drawing !== null && pointer !== null ? (
-        <StateNotice tone="info" title="This workflow runs a workflow of another repository">
-          Edit it on the YAML tab.
-        </StateNotice>
-      ) : null}
       {remoteStep ? (
         <StateNotice tone="info" title="This step uses a prompt of another repository">
           Edit it on the YAML tab.
@@ -388,6 +391,7 @@ export function WorkflowPage({ project, name, tab }: { project: string | null; n
   )
   const status = <SavedStatus saved={draft.saved} />
   const fileName = `${name}.yaml`
+  const openYaml = () => navigate(to.file("workflows", project, name, "yaml"))
 
   return (
     <>
@@ -462,10 +466,13 @@ export function WorkflowPage({ project, name, tab }: { project: string | null; n
         ) : (
           <>
             {"reason" in drawn ? (
-              <CannotDraw
-                reason={drawn.reason}
-                openYaml={() => navigate(to.file("workflows", project, name, "yaml"))}
-              />
+              <NoCanvas title="This file cannot be drawn" openYaml={openYaml}>
+                {drawn.reason}
+              </NoCanvas>
+            ) : pointer !== null ? (
+              <NoCanvas title="This workflow runs a workflow of another repository" openYaml={openYaml}>
+                {pointer}
+              </NoCanvas>
             ) : (
               <WorkflowCanvas
                 key={`${project ?? "global"}/${name}`}
