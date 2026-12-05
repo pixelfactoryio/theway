@@ -1,6 +1,6 @@
 {
   "name": "theway",
-  "version": "0.29.0",
+  "version": "0.29.1",
   "description": "theway is a Claude Code plugin for workflows: YAML lists of steps, each a Markdown prompt that answers pass or fail; a failed step runs its fix prompt, then runs again. The shipped workflows write a spec, then implement it.",
   "author": {
     "name": "Amine",

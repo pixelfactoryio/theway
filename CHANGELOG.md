@@ -1,5 +1,14 @@
 # Changelog
 
+## [0.29.1](https://github.com/pixelfactoryio/theway/compare/v0.29.0...v0.29.1) (2026-12-05)
+
+
+### Bug Fixes
+
+* **site:** centre the home page hero and set the install command in a window ([#230](https://github.com/pixelfactoryio/theway/issues/230)) ([6b203b3](https://github.com/pixelfactoryio/theway/commit/6b203b3ea291192fcb05e7502092af242e03e110))
+* **site:** present the agents workflow's review as an example on the home page ([#231](https://github.com/pixelfactoryio/theway/issues/231)) ([86df7a6](https://github.com/pixelfactoryio/theway/commit/86df7a688c1c30c5cc847b8a64e1f84fad9dd116))
+* **site:** set the home page's inline code on a surface and fix its contrast, measures and layout ([#227](https://github.com/pixelfactoryio/theway/issues/227)) ([ecfc18b](https://github.com/pixelfactoryio/theway/commit/ecfc18ba4cf07e157fcbf67879e527d8e9d37690))
+
 ## [0.29.0](https://github.com/pixelfactoryio/theway/compare/v0.28.2...v0.29.0) (2026-12-04)
 
 
