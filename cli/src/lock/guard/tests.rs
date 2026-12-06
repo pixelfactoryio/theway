@@ -23,7 +23,8 @@ fn acquire_creates_the_cache_and_an_empty_lock_file_and_warns_nothing() {
     let guard = HomeLock::acquire(home.path(), &mut |w| warned.push(w.to_string())).unwrap();
     assert!(guard.is_locked());
     assert!(warned.is_empty());
-    assert_eq!(std::fs::read(lock_file(home.path())).unwrap(), b"");
+    // Its length, not its bytes: on Windows the lock covers reads from another handle.
+    assert_eq!(std::fs::metadata(lock_file(home.path())).unwrap().len(), 0);
     drop(guard);
     // Released on drop, and the file is kept.
     assert!(lock_file(home.path()).is_file());
