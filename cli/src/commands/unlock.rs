@@ -2,7 +2,7 @@
 
 use crate::error::CliError;
 use crate::io::Env;
-use crate::lock::cache::remove_commit;
+use crate::lock::cache::drop_unnamed;
 use crate::lock::file::{Pin, read_lock, write_lock};
 use crate::lock::guard::HomeLock;
 use crate::output::{print, warning};
@@ -28,10 +28,8 @@ pub fn cmd_unlock(env: &Env, args: &[String]) -> Result<(), CliError> {
         let key = repo.key();
         if let Some(entry) = lock.remove(&key) {
             write_lock(home, &held, &lock)?;
-            if let Pin::Sha(sha) = &entry.pin
-                && !lock.names_commit(&entry.repo, sha)
-            {
-                remove_commit(home, &held, &entry.repo, sha)?;
+            if let Pin::Sha(sha) = &entry.pin {
+                drop_unnamed(home, &held, &lock, &entry.repo, sha)?;
             }
         }
         print(&format!("{key}: unlocked\n"));

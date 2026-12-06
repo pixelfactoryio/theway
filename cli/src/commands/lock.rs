@@ -6,11 +6,11 @@ use std::path::Path;
 
 use crate::error::CliError;
 use crate::io::{Env, is_dir, resolve_path, shown};
-use crate::lock::cache::{commit_dir, compare, is_cached, remove_commit};
+use crate::lock::cache::{commit_dir, compare, drop_unnamed, is_cached};
 use crate::lock::fetch::Scratch;
 use crate::lock::file::{Lock, Pin, read_lock, write_lock};
 use crate::lock::guard::HomeLock;
-use crate::lock::plain::{commit_of, ensure_cached, fetch, lock_plain};
+use crate::lock::plain::{Plain, commit_of, ensure_cached, fetch, lock_plain};
 use crate::lock::refs::{RepoRef, invalid_repository};
 use crate::output::{print, warning};
 
@@ -38,11 +38,6 @@ fn listing(home: &Path, lock: &Lock) -> String {
             format!("{}  {pinned}  {state}\n", e.repo.key())
         })
         .collect()
-}
-
-/// The line of an entry that holds a folder, `{key}: uses {dir}`.
-fn uses_line(repo: &RepoRef, dir: &Path) -> String {
-    format!("{}: uses {}\n", repo.key(), shown(dir))
 }
 
 /// The lines under `{key}: {old} -> {new}`: the files that differ from the old commit's folder to the new one's.
@@ -94,7 +89,7 @@ fn lock_one(
                 return Ok(format!("{key}: already at {old}\n"));
             }
             scratch.write_commit(home, repo, &old)?;
-            return Ok(format!("{key}: restored {old}\n"));
+            return Ok(format!("{}\n", Plain::Restored(old).line(&key)));
         }
         ensure_cached(&scratch, home, repo, &new)?;
         new
@@ -102,9 +97,7 @@ fn lock_one(
     let files = file_list(home, repo, &old, &new)?;
     lock.insert(repo.clone(), Pin::Sha(new.clone()));
     write_lock(home, held, lock)?;
-    if !lock.names_commit(repo, &old) {
-        remove_commit(home, held, repo, &old)?;
-    }
+    drop_unnamed(home, held, lock, repo, &old)?;
     Ok(format!("{key}: {old} -> {new}\n{files}"))
 }
 
@@ -125,12 +118,13 @@ fn lock_folder(
     let old = lock.get(&repo.key()).map(|e| e.pin.clone());
     lock.insert(repo.clone(), Pin::Path(dir.to_path_buf()));
     write_lock(home, &held, &lock)?;
-    if let Some(Pin::Sha(sha)) = old
-        && !lock.names_commit(repo, &sha)
-    {
-        remove_commit(home, &held, repo, &sha)?;
+    if let Some(Pin::Sha(sha)) = old {
+        drop_unnamed(home, &held, &lock, repo, &sha)?;
     }
-    Ok(uses_line(repo, dir))
+    Ok(format!(
+        "{}\n",
+        Plain::Folder(dir.to_path_buf()).line(&repo.key())
+    ))
 }
 
 /// `theway lock <owner>/<repo>@<ref> --path <dir>`: exactly one ref and no `--update`; `dir` made absolute against
@@ -189,7 +183,10 @@ pub fn cmd_lock(
         .collect();
     for (repo, pin) in &entries {
         match pin {
-            Pin::Path(dir) => print(&uses_line(repo, dir)),
+            Pin::Path(dir) => print(&format!(
+                "{}\n",
+                Plain::Folder(dir.clone()).line(&repo.key())
+            )),
             Pin::Sha(_) => print(&lock_one(home, &held, &mut lock, repo, true)?),
         }
     }

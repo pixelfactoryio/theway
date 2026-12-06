@@ -43,6 +43,31 @@ pub(super) struct Decl {
     pub(super) each: bool,
 }
 
+/// The rule of a declared input a value fails.
+#[derive(Debug)]
+pub(super) enum Failed<'d> {
+    /// The change-ID rule, with its reason.
+    ChangeId(&'static str),
+    /// The input's pattern.
+    Pattern(&'d Regex),
+}
+
+impl Decl {
+    /// The rule `value` fails: the change-ID rule of a `type: change` input first, the pattern only on a value that
+    /// passed it; `None` when it passes both.
+    pub(super) fn failed(&self, value: &str) -> Option<Failed<'_>> {
+        if self.kind == InputKind::Change
+            && let Err(reason) = ChangeId::parse(value)
+        {
+            return Some(Failed::ChangeId(reason));
+        }
+        self.pattern
+            .as_ref()
+            .filter(|re| !re.is_match(value))
+            .map(Failed::Pattern)
+    }
+}
+
 /// The input declarations of a map at `at` (`inputs`), checked: each name a param name and each declaration a map
 /// with a non-empty `description`, a boolean `required`, a string `default` refused together with `required: true`
 /// and, for a workflow, a `type`, a `pattern` the default must match and an `each` set by one input at most, never
@@ -156,23 +181,14 @@ pub(super) fn declarations(
                 "{place}: default is refused together with required: true"
             ));
         }
-        if workflow && let Some(def) = &decl.input.default {
-            // The change-ID check first; the pattern only on a default that passed it.
-            let id = if decl.kind == InputKind::Change {
-                ChangeId::parse(def).map(|_| ())
-            } else {
-                Ok(())
-            };
-            match id {
-                Err(reason) => lines.push(format!("{place}: default {reason}")),
-                Ok(()) => {
-                    if let Some(re) = &decl.pattern
-                        && !re.is_match(def)
-                    {
-                        lines.push(format!("{place}: default must match pattern"));
-                    }
-                }
-            }
+        if workflow
+            && let Some(def) = &decl.input.default
+            && let Some(failed) = decl.failed(def)
+        {
+            lines.push(match failed {
+                Failed::ChangeId(reason) => format!("{place}: default {reason}"),
+                Failed::Pattern(_) => format!("{place}: default must match pattern"),
+            });
         }
         out.insert(name, decl);
     }

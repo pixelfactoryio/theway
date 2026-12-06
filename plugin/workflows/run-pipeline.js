@@ -17,8 +17,8 @@ const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v)
 const isWith = (w) => isObject(w) && Object.values(w).every(isString)
 /** A run or an on_fail: with its prompt text, or, in the compact document, with its inputs and the file to read. */
 const isCall = (c, file) => isObject(c) && isString(c.label) && (isString(c.prompt) || (c.prompt === undefined && isString(file) && isWith(c.with)))
-/** A step's or an on_fail's root: the folder of a prompt of another repository, or null or absent for a local one. */
-const isRoot = (r) => r === undefined || r === null || isString(r)
+/** A step's or an on_fail's root: the folder of a prompt of another repository, or null for a local one. */
+const isRoot = (r) => r === null || isString(r)
 const isReport = (r) => isObject(r) && isString(r.label) && Number.isInteger(r.round) && RESULTS.includes(r.result) && isString(r.report)
 
 /** A step the engine can run: through agents, with its runs and, when it has an on_fail, a number of tries. */

@@ -117,7 +117,10 @@ impl RemoteRef {
 
     /// The file's name without its extension `ext`.
     pub fn stem(&self, ext: &str) -> &str {
-        let name = self.path.rsplit('/').next().unwrap_or(&self.path);
+        let name = self
+            .path
+            .rsplit_once('/')
+            .map_or(self.path.as_str(), |(_, n)| n);
         name.strip_suffix(ext).unwrap_or(name)
     }
 }
