@@ -1,8 +1,9 @@
 /** Helpers shared by the test files. */
-import { spawn } from "node:child_process"
+import { spawn, spawnSync } from "node:child_process"
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
+import { pathToFileURL } from "node:url"
 
 /** Writes `text` to `path`, creating its folders. */
 export function put(path: string, text: string): void {
@@ -168,4 +169,110 @@ export async function stopDashboards(): Promise<void> {
   started.clear()
   await Promise.all([...running].map((stop) => stop()))
   await Promise.allSettled(pending)
+}
+
+/** A git repository of a fixture base, at `<base>/<owner>/<repo>`. */
+export type FixtureRepo = {
+  dir: string
+  /** Runs git in the repository with no `GIT_*` variable of the test process, and returns its trimmed stdout. */
+  git(...args: string[]): string
+  /**
+   * Writes `files` (a `null` text deletes the file), adds each of `symlinks` as a symlink to its target without a link
+   * on disk, commits everything with `message`, and returns the commit's SHA.
+   */
+  commit(message: string, files: Record<string, string | null>, symlinks?: Record<string, string>): string
+}
+
+/** Local git repositories standing in for GitHub: `env` makes every `https://github.com/` URL read them. */
+export type Fixtures = {
+  base: string
+  /** Creates the empty repository `<base>/<owner>/<repo>` on the branch `main`. */
+  repo(owner: string, repo: string): FixtureRepo
+  /**
+   * The environment of a theway process: the test process's own without any `GIT_*` variable, `THEWAY_HOME=home`,
+   * the URL rewrite of `https://github.com/` to `base`, git limited to the `file` protocol so no test reaches the
+   * network, and `config` as further `GIT_CONFIG_*` entries.
+   */
+  env(home: string, config?: Record<string, string>): Record<string, string>
+  remove(): void
+}
+
+/** The environment of a fixture's own git commands: the test process's without any `GIT_*` variable. */
+function gitFree(): Record<string, string> {
+  const env: Record<string, string> = {}
+  for (const [k, v] of Object.entries(process.env)) if (!k.startsWith("GIT_") && v !== undefined) env[k] = v
+  return env
+}
+
+/** A fresh fixture base in a temporary folder. */
+export function fixtures(): Fixtures {
+  const base = physical(mkdtempSync(join(tmpdir(), "theway-repos-")))
+  const repo = (owner: string, name: string): FixtureRepo => {
+    const dir = join(base, owner, name)
+    mkdirSync(dir, { recursive: true })
+    const git = (...args: string[]): string => {
+      const res = spawnSync(
+        "git",
+        [
+          "-c",
+          "user.name=t",
+          "-c",
+          "user.email=t@t",
+          "-c",
+          "commit.gpgsign=false",
+          "-c",
+          "tag.gpgsign=false",
+          "-c",
+          "core.autocrlf=false",
+          ...args,
+        ],
+        { cwd: dir, encoding: "utf-8", env: gitFree() },
+      )
+      if (res.status !== 0) throw new Error(`git ${args.join(" ")}: ${res.stderr}`)
+      return res.stdout.trim()
+    }
+    git("init", "-q", "-b", "main")
+    const commit: FixtureRepo["commit"] = (message, files, symlinks = {}) => {
+      for (const [path, text] of Object.entries(files)) {
+        if (text === null) git("rm", "-q", "--", path)
+        else {
+          put(join(dir, path), text)
+          git("add", "--", path)
+        }
+      }
+      for (const [path, target] of Object.entries(symlinks)) {
+        const res = spawnSync("git", ["hash-object", "-w", "--stdin"], {
+          cwd: dir,
+          encoding: "utf-8",
+          env: gitFree(),
+          input: target,
+        })
+        if (res.status !== 0) throw new Error(res.stderr)
+        git("update-index", "--add", "--cacheinfo", `120000,${res.stdout.trim()},${path}`)
+      }
+      git("commit", "-q", "--allow-empty", "-m", message)
+      return git("rev-parse", "HEAD")
+    }
+    return { dir, git, commit }
+  }
+  return {
+    base,
+    repo,
+    env(home, config = {}) {
+      const entries: [string, string][] = [
+        [`url.${pathToFileURL(base).href}/.insteadOf`, "https://github.com/"],
+        ...Object.entries(config),
+      ]
+      const env: Record<string, string> = { ...gitFree(), THEWAY_HOME: home, GIT_ALLOW_PROTOCOL: "file" }
+      env.GIT_CONFIG_COUNT = String(entries.length)
+      entries.forEach(([k, v], i) => {
+        env[`GIT_CONFIG_KEY_${i}`] = k
+        env[`GIT_CONFIG_VALUE_${i}`] = v
+      })
+      return env
+    },
+    remove() {
+      rmSync(base, { recursive: true, force: true })
+    },
+  }
 }
