@@ -727,11 +727,11 @@ test("workflow.md gates each run and reports every report, the authority reports
 // ---- run-pipeline.js: the interpreter of a resolved workflow, driven with scripted agent answers ----
 
 type Run = { label: string; with: Record<string, string>; prompt?: string }
-type OnFail = Run & { file: string; root?: unknown; model: string | null }
+type OnFail = Run & { file: string; root: unknown; model: string | null }
 type ResolvedStep = {
   index: number
   file: string
-  root?: unknown
+  root: unknown
   runs_on: string
   model: string | null
   runs: Run[]
@@ -1214,7 +1214,8 @@ test("run-pipeline.js refuses args that do not match its rules", async () => {
     (w: Resolved) => delete (w.steps[1] as Partial<ResolvedStep>).file,
     (w: Resolved) => delete (w.steps[1]?.runs[0] as Partial<Run>).with,
     (w: Resolved) => delete (w.steps[3]?.on_fail as Partial<OnFail>).file,
-    // A root is absent, null or a string.
+    // A root is null or a string.
+    (w: Resolved) => delete (w.steps[1] as Partial<ResolvedStep>).root,
     (w: Resolved) => ((w.steps[1] as ResolvedStep).root = 1),
     (w: Resolved) => ((w.steps[1] as ResolvedStep).root = { dir: "/c" }),
     (w: Resolved) => ((w.steps[3]?.on_fail as OnFail).root = false),
