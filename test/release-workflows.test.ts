@@ -5,7 +5,7 @@ import { parse } from "yaml"
 
 const WORKFLOWS = join(import.meta.dirname, "..", ".github", "workflows")
 
-type Step = { name?: string; run?: string }
+type Step = { name?: string; if?: string; run?: string }
 type Job = {
   needs?: string | string[]
   if?: string
@@ -90,10 +90,20 @@ test("both workflows install a pinned Claude Code", () => {
   expect(unpinned).toEqual([])
 })
 
-test("build.yml builds the six release targets on their native runners", () => {
+test("build.yml builds the eight release targets on their native runners", () => {
   expect(build.jobs.build.strategy?.matrix?.include).toEqual([
     { target: "aarch64-apple-darwin", runner: "macos-15", archive: "theway-aarch64-apple-darwin.tar.gz" },
     { target: "x86_64-apple-darwin", runner: "macos-15", archive: "theway-x86_64-apple-darwin.tar.gz" },
+    {
+      target: "x86_64-unknown-linux-gnu",
+      runner: "ubuntu-24.04",
+      archive: "theway-x86_64-unknown-linux-gnu.tar.gz",
+    },
+    {
+      target: "aarch64-unknown-linux-gnu",
+      runner: "ubuntu-24.04-arm",
+      archive: "theway-aarch64-unknown-linux-gnu.tar.gz",
+    },
     {
       target: "x86_64-unknown-linux-musl",
       runner: "ubuntu-24.04",
@@ -108,6 +118,19 @@ test("build.yml builds the six release targets on their native runners", () => {
     { target: "aarch64-pc-windows-msvc", runner: "windows-11-arm", archive: "theway-aarch64-pc-windows-msvc.zip" },
   ])
   expect(build.jobs.build.needs).toBe("client")
+})
+
+test("the glibc targets build in a manylinux2014 image named by digest, and the npm package takes all eight", () => {
+  const glibc = (build.jobs.build.steps ?? []).find(
+    (s) => s.name === "Build" && s.if === "endsWith(matrix.target, '-linux-gnu')",
+  )
+  for (const arch of ["x86_64", "aarch64"]) {
+    expect(glibc?.run).toMatch(new RegExp(`quay\\.io/pypa/manylinux2014_${arch}@sha256:[0-9a-f]{64}`))
+  }
+  const extract = (release.jobs.publish.steps ?? []).find((s) => s.name === "Extract binaries")?.run ?? ""
+  const targets = (build.jobs.build.strategy?.matrix?.include ?? []).map((e) => e.target)
+  expect(targets).toHaveLength(8)
+  expect(targets.filter((t) => !extract.includes(t))).toEqual([])
 })
 
 test("build.yml runs on pull requests that touch the binary's inputs, and is callable with a ref", () => {
