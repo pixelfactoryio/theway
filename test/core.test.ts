@@ -1740,10 +1740,11 @@ test("v1beta1: --compact prints the resolved workflow without prompt text, descr
   expect([res.status, res.stderr]).toEqual([0, ""])
   const doc = JSON.parse(res.stdout) as Record<string, unknown> & { steps: Record<string, unknown>[] }
   const full = agentsResolved(dir)
-  expect(Object.keys(doc)).toEqual(["name", "file", "resolved", "runs_on", "inputs", "steps"])
-  expect([doc.name, doc.file, doc.resolved, doc.runs_on, doc.inputs]).toEqual([
+  expect(Object.keys(doc)).toEqual(["name", "file", "uses", "resolved", "runs_on", "inputs", "steps"])
+  expect([doc.name, doc.file, doc.uses, doc.resolved, doc.runs_on, doc.inputs]).toEqual([
     full.name,
     full.file,
+    null,
     true,
     "agents",
     full.inputs,
@@ -2386,6 +2387,151 @@ test(
       env: { ...noPath, THEWAY_HOME: dir, PATH: empty },
     })
     expect([res.status, res.stderr]).toEqual([0, ""])
+  },
+  LOCKING,
+)
+
+// ---- A workflow of another repository by ref, and a workflow that points to one ----
+
+const RELEASE = "acme/tools/workflows/release.yaml@v1"
+const RELEASE_YAML = `version: theway.workflow/v1beta1
+description: Tag and publish a release
+inputs:
+  version:
+    description: v
+    required: true
+  channel:
+    description: c
+    required: true
+    pattern: ^(stable|beta)$
+runs-on: agents
+steps:
+  - uses: prompts/tag.md
+    with:
+      version: \${{ inputs.version }}
+    on-fail: prompts/fix-tag.md
+    tries: 1
+  - uses: acme/tools/prompts/tag.md@v1
+    with:
+      version: \${{ inputs.channel }}
+`
+const POINTER = `version: theway.workflow/v1beta1\ndescription: Release\nuses: ${RELEASE}\n`
+
+/** A fixture home with `acme/tools@v1` locked by `theway lock` from a fixture repository holding a workflow. */
+function lockedReleaseHome(): { dir: string; root: string; sha: string } {
+  const dir = fixtureHome()
+  const fx = fixtures()
+  try {
+    const repo = fx.repo("acme", "tools")
+    const sha = repo.commit("one", {
+      "prompts/tag.md": TAG_PROMPT,
+      "prompts/fix-tag.md": FIX_TAG_PROMPT,
+      "workflows/release.yaml": RELEASE_YAML,
+    })
+    repo.git("tag", "v1")
+    const res = spawnSync(THEWAY_BIN, ["lock", "acme/tools@v1"], { cwd: dir, encoding: "utf-8", env: fx.env(dir) })
+    expect([res.status, res.stderr]).toEqual([0, ""])
+    return { dir, root: join(dir, "cache", "acme", "tools", sha), sha }
+  } finally {
+    fx.remove()
+  }
+}
+
+test(
+  "v1beta1: a workflow by ref resolves from the cache, its name the ref, its prompts read from the repository only",
+  () => {
+    const { dir, root } = lockedReleaseHome()
+    // The home's own prompts/tag.md is never read for a workflow of a repository.
+    put(join(dir, "prompts", "tag.md"), "---\ndescription: Home tag\nmodel: haiku\n---\n\nHome.\n")
+    const res = v1beta1(dir, RELEASE, "--input", "version=v2", "--input", "channel=beta", "--compact")
+    expect([res.status, res.stderr]).toEqual([0, ""])
+    const doc = JSON.parse(res.stdout) as Record<string, unknown> & {
+      steps: (V1beta1Step & { root: string | null; on_fail: { root: string | null } | null })[]
+    }
+    expect([doc.name, doc.file, doc.uses]).toEqual([RELEASE, join(root, "workflows", "release.yaml"), null])
+    expect(doc.steps.map((s) => [s.uses, s.file, s.root])).toEqual([
+      ["prompts/tag.md", join(root, "prompts", "tag.md"), root],
+      ["acme/tools/prompts/tag.md@v1", join(root, "prompts", "tag.md"), root],
+    ])
+    expect(doc.steps[0]?.on_fail?.root).toBe(root)
+    const full = JSON.parse(v1beta1(dir, RELEASE, "--input", "version=v2", "--input", "channel=beta").stdout) as {
+      steps: V1beta1Step[]
+    }
+    expect(full.steps[0]?.runs[0]?.prompt).toBe("Tag v2.\n")
+  },
+  LOCKING,
+)
+
+test(
+  "v1beta1: a pointer resolves as its target with its presets, --input wins, and it runs as the default",
+  () => {
+    const { dir } = lockedReleaseHome()
+    put(join(dir, "workflows", "rel.yaml"), `${POINTER}default: true\nwith:\n  channel: stable\n`)
+    // The shipped develop workflow sets default too: only the pointer may.
+    rmSync(join(dir, "workflows", "develop.yaml"))
+    const res = v1beta1(dir, "--input", "version=v2", "--compact")
+    expect([res.status, res.stderr]).toEqual([0, ""])
+    const doc = JSON.parse(res.stdout) as {
+      name: string
+      file: string
+      uses: string | null
+      inputs: Record<string, { required: boolean; default: string | null; value: string | null }>
+      steps: { runs: { with: Record<string, string> }[] }[]
+    }
+    expect([doc.name, doc.file, doc.uses]).toEqual(["rel", join(dir, "workflows", "rel.yaml"), RELEASE])
+    expect(doc.inputs.channel).toMatchObject({ required: false, default: "stable", value: "stable" })
+    expect(doc.steps[1]?.runs[0]?.with).toEqual({ version: "stable" })
+    const over = JSON.parse(v1beta1(dir, "rel", "--input", "version=v2", "--input", "channel=beta").stdout) as {
+      inputs: Record<string, { value: string | null }>
+      description: string
+      default: boolean
+    }
+    expect([over.inputs.channel?.value, over.description, over.default]).toEqual(["beta", "Release", true])
+  },
+  LOCKING,
+)
+
+test(
+  "v1beta1: a workflow by ref and a pointer give their check lines with exit 1",
+  () => {
+    const { dir, root } = lockedReleaseHome()
+    const rel = "workflows/rel.yaml"
+    const refCases: [string, string][] = [
+      [
+        "acme/tools/workflows/release.md@v1",
+        "invalid workflow 'acme/tools/workflows/release.md@v1': must be a workflow name or <owner>/<repo>/<path>.yaml@<ref>",
+      ],
+      [
+        "acme/other/workflows/release.yaml@v1",
+        "acme/other/workflows/release.yaml@v1: acme/other@v1 is not locked; run theway lock acme/other@v1",
+      ],
+      [
+        "acme/tools/workflows/nope.yaml@v1",
+        `acme/tools/workflows/nope.yaml@v1: workflows/nope.yaml not found in acme/tools@v1 (${root})`,
+      ],
+    ]
+    for (const [arg, line] of refCases) {
+      const res = v1beta1(dir, arg)
+      expect([res.status, res.stdout, res.stderr]).toEqual([1, "", `theway: ${line}\n`])
+    }
+    const pointerCases: [string, string[]][] = [
+      [`${POINTER}steps: []\n`, [`${rel}: steps: refused together with uses`]],
+      [
+        "version: theway.workflow/v1beta1\ndescription: R\nuses: acme/tools/x.md@v1\n",
+        [`${rel}: uses: must be <owner>/<repo>/<path>.yaml@<ref>`],
+      ],
+      [`${POINTER}with:\n  nope: x\n`, [`${rel}: with: ${RELEASE} declares no input nope`]],
+      [`${POINTER}with:\n  channel: nightly\n`, [`${rel}: with.channel: must match ^(stable|beta)$`]],
+      [
+        `${POINTER}with:\n  channel: \${{ inputs.channel }}\n`,
+        [`${rel}: with.channel: a reference is not allowed here`],
+      ],
+    ]
+    for (const [text, lines] of pointerCases) {
+      put(join(dir, "workflows", "rel.yaml"), text)
+      const res = v1beta1(dir, "rel")
+      expect([res.status, res.stdout, res.stderr]).toEqual([1, "", lines.map((l) => `theway: ${l}\n`).join("")])
+    }
   },
   LOCKING,
 )

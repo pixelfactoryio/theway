@@ -70,14 +70,18 @@ impl InputKind {
 }
 
 /// The keys of a workflow file's root map.
-pub const WORKFLOW_KEYS: [&str; 6] = [
+pub const WORKFLOW_KEYS: [&str; 8] = [
     "version",
     "description",
     "default",
+    "uses",
+    "with",
     "inputs",
     "runs-on",
     "steps",
 ];
+/// The root keys a workflow that points to another one with `uses` refuses: it takes them from its target.
+pub const POINTER_REFUSED_KEYS: [&str; 3] = ["inputs", "runs-on", "steps"];
 /// The keys of a step map.
 pub const STEP_KEYS: [&str; 7] = [
     "uses", "with", "matrix", "on-fail", "tries", "runs-on", "model",
@@ -146,6 +150,11 @@ pub fn remote_ref(text: &str, ext: &str) -> Option<RemoteRef> {
 /// The remote prompt a value names, `<owner>/<repo>/<path>.md@<ref>`, else `None`.
 pub fn remote_prompt_ref(v: Option<&Value>) -> Option<RemoteRef> {
     remote_ref(v?.as_str()?, ".md")
+}
+
+/// The remote workflow a text names, `<owner>/<repo>/<path>.yaml@<ref>`, else `None`.
+pub fn remote_workflow_ref(text: &str) -> Option<RemoteRef> {
+    remote_ref(text, ".yaml")
 }
 
 /// Whether a workflow file's `version` and `default` values set the default: only a file of this version can.

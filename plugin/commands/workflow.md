@@ -6,7 +6,7 @@ allowed-tools: Bash(theway:*)
 
 # theway: Workflow
 
-Run one workflow: a flat list of steps that `theway workflow` resolves from `<home>/projects/<key>/workflows/` or `<home>/workflows/`. Each step uses a prompt, `prompts/<name>.md` or a prompt of another repository by ref, `<owner>/<repo>/<path>.md@<ref>`, and each run of it answers `pass`, `fail` or `blocked` with a report. A step whose `runs_on` is `agents` runs through agents in the plugin workflow `theway:run-pipeline`; a step whose `runs_on` is `session` is done by you, in this session. The prompts say what each step does, commits and pushes. The default workflow, the shipped `develop`, does a change's tasks in this session, on the working tree, and commits nothing.
+Run one workflow: a flat list of steps that `theway workflow` resolves from `<home>/projects/<key>/workflows/` or `<home>/workflows/`, or from another repository by ref. Each step uses a prompt, `prompts/<name>.md` or a prompt of another repository by ref, `<owner>/<repo>/<path>.md@<ref>`, and each run of it answers `pass`, `fail` or `blocked` with a report. A step whose `runs_on` is `agents` runs through agents in the plugin workflow `theway:run-pipeline`; a step whose `runs_on` is `session` is done by you, in this session. The prompts say what each step does, commits and pushes. The default workflow, the shipped `develop`, does a change's tasks in this session, on the working tree, and commits nothing.
 
 ## Locate the home
 
@@ -25,6 +25,7 @@ Run `theway path` and use the folder it prints as `<home>`, never a path from el
 ```
 
 - `--workflow <name>` or `--workflow=<name>` may stand anywhere in the arguments and picks the workflow `<name>`; without it, the run uses the workflow that sets `default: true`.
+- `<name>` is a workflow of the project or the home, or a workflow of another repository by ref, `<owner>/<repo>/<path>.yaml@<ref>`. A local workflow may itself point to one: `theway workflow` then prints the steps of the workflow it points to.
 - `--workflow` with no name after it, or given twice: stop and say so.
 
 The other arguments give the workflow's inputs. Run `theway workflow`, or `theway workflow <name>` with `--workflow <name>`, first with no `--input`: it prints the workflow's `inputs`, each with its `description`, `required`, `default`, `type`, `pattern` and `each`. On exit 1, quote its error line and stop. Then:
@@ -48,7 +49,7 @@ Run Steps 1-3 once per run: once per change ID for a workflow with a `type: chan
 
 ### Step 1: Load
 
-- Run `theway workflow [<name>] --input <name>=<value> --compact`, one `--input` per input given. It prints the resolved workflow as JSON, without the prompt text: its `name`, `file`, `inputs` (each with its `value`), `resolved` and its `steps`, each with its `index`, `uses`, `file` (the prompt file's absolute path), `root` (the folder of the prompt's repository, `null` for a prompt of the project or the home), `runs_on`, `model`, `matrix`, its `runs` (each a `label` and its `with`, every input of the prompt with its final value), its `on_fail` (`uses`, `file`, `root`, `model`, `label` and `with`, or `null`) and its `tries`. On exit 1, quote its error line and stop. A document with `"resolved": false` is never run: stop and ask for the required inputs.
+- Run `theway workflow [<name>] --input <name>=<value> --compact`, one `--input` per input given. It prints the resolved workflow as JSON, without the prompt text: its `name`, `file`, `uses` (the ref of the workflow a local workflow points to, or `null`), `inputs` (each with its `value`), `resolved` and its `steps`, each with its `index`, `uses`, `file` (the prompt file's absolute path), `root` (the folder of the prompt's repository, `null` for a prompt of the project or the home), `runs_on`, `model`, `matrix`, its `runs` (each a `label` and its `with`, every input of the prompt with its final value), its `on_fail` (`uses`, `file`, `root`, `model`, `label` and `with`, or `null`) and its `tries`. On exit 1, quote its error line and stop. A document with `"resolved": false` is never run: stop and ask for the required inputs.
 - Parse that output as JSON and keep the parsed object: it is the `workflow` of every Workflow call, passed as an object, never as a string, never retyped or abridged.
 - Run `theway authority`: it prints the authority, `<home>/standards/authority.md`, or the shipped `<home>/standards/authority.default.md` when that file is empty or is your own standard that `.shipped.json` does not list; every agent of the run gets it verbatim.
 - Run `theway project`: its `dir` is the project folder.

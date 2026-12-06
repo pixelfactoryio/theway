@@ -403,13 +403,17 @@ Checks a [workflow](./concepts/workflows.mdx) and the prompts of its steps, and 
 | Option | Effect |
 |---|---|
 | `<name>` | Reads `<home>/projects/<key>/workflows/<name>.yaml`, else `<home>/workflows/<name>.yaml`. Matches `^[a-z0-9]+(-[a-z0-9]+)*$` |
+| `<owner>/<repo>/<path>.yaml@<ref>` | Reads the workflow of another repository from `<home>/cache/`, at the commit `<home>/lock.yaml` records for `<owner>/<repo>@<ref>`. A `<name>` holding a `/` takes this form |
 | No `<name>` | Reads the one workflow with `default: true`. The shipped one is `develop`. A project file hides the global file of its name |
 | `--input <name>=<value>` | Sets a workflow input. Repeatable |
 | `--compact` | Leaves out the prompt text, the descriptions and `with` as written |
 
 - A step's `prompts/<name>.md` is read from the project folder first, then from the home. `*.default.yaml` and `*.default.md` files are never read.
 - A step's `<owner>/<repo>/<path>.md@<ref>` is read from `<home>/cache/`, at the commit `<home>/lock.yaml` records for `<owner>/<repo>@<ref>`. Nothing is fetched: run [`theway lock`](#lock) first.
+- In a workflow of a repository, a step's `prompts/<name>.md` is read from that repository only.
 - Each step and each `on_fail` has `root`: the folder of its prompt's repository in the cache, or `null` for a prompt of the project or the home.
+- A workflow whose root has `uses` prints the steps, inputs and `runs_on` of the workflow it points to, its `with` values as the inputs' defaults. Its `name`, `file`, `description` and `default` are its own.
+- `uses` is the ref a workflow points to, or `null`. For a workflow by ref, `name` is the ref as written and `file` is in the cache.
 - `"resolved"` is `true` when every required input is given, or when none is declared. `${{ inputs.… }}` and `${{ matrix.… }}` are then substituted. An unset input takes its `default`, else `""`.
 - Without `--input`, a workflow with a required input keeps its references, `"resolved"` is `false` and the input values are `null`.
 - Once any `--input` is given, a missing or empty required input is an error.
@@ -420,6 +424,7 @@ Checks a [workflow](./concepts/workflows.mdx) and the prompts of its steps, and 
 {
   "name": "agents",
   "file": "/home/you/.theway/workflows/agents.yaml",
+  "uses": null,
   "resolved": true,
   "runs_on": "agents",
   "inputs": {
@@ -461,6 +466,21 @@ theway: prompts/open-pr.md: body: ${{ inputs.nope }} names no input of this prom
 theway: workflows/w.yaml: steps[0].uses: acme/tools@v2 is not locked; run theway lock acme/tools@v2
 theway: workflows/w.yaml: steps[0].uses: acme/tools@v2 is locked to <sha> and <home>/cache/acme/tools/<sha> is missing; run theway lock acme/tools@v2
 theway: workflows/w.yaml: steps[0].uses: prompts/tag.md not found in acme/tools@v2 (<home>/cache/acme/tools/<sha>)
+theway: invalid workflow 'acme/tools/x.md@v2': must be a workflow name or <owner>/<repo>/<path>.yaml@<ref>
+theway: acme/tools/workflows/release.yaml@v2: acme/tools@v2 is not locked; run theway lock acme/tools@v2
+theway: acme/tools/workflows/release.yaml@v2: acme/tools@v2 is locked to <sha> and <home>/cache/acme/tools/<sha> is missing; run theway lock acme/tools@v2
+theway: acme/tools/workflows/release.yaml@v2: workflows/release.yaml not found in acme/tools@v2 (<home>/cache/acme/tools/<sha>)
+theway: acme/tools/workflows/release.yaml@v2: uses: a workflow of a repository cannot use another workflow
+theway: acme/tools/workflows/release.yaml@v2: steps[0].uses: prompts/tag.md not found in <home>/cache/acme/tools/<sha>/prompts
+theway: workflows/w.yaml: uses: must be <owner>/<repo>/<path>.yaml@<ref>
+theway: workflows/w.yaml: steps: refused together with uses
+theway: workflows/w.yaml: with: needs uses
+theway: workflows/w.yaml: uses: acme/tools@v2 is not locked; run theway lock acme/tools@v2
+theway: workflows/w.yaml: with: must be a map of input name to a value
+theway: workflows/w.yaml: with: acme/tools/workflows/release.yaml@v2 declares no input nope
+theway: workflows/w.yaml: with.x: must be a non-empty string, a number or a boolean
+theway: workflows/w.yaml: with.x: a reference is not allowed here
+theway: workflows/w.yaml: with.x: must match ^v[0-9]+$
 theway: workflows/w.yaml: inputs.x: pattern must be a non-empty string
 theway: workflows/w.yaml: inputs.x: pattern is not a valid regular expression
 theway: workflows/w.yaml: inputs.x: default must match pattern
