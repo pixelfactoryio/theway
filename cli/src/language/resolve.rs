@@ -119,6 +119,7 @@ pub fn resolve_workflow_file(
         rel: rel.clone(),
         inputs: IndexMap::new(),
         prompts: HashMap::new(),
+        lock: None,
     };
     let mut by_key = ByKey::new();
 
@@ -303,6 +304,7 @@ pub fn resolve_workflow_file(
                 ResolvedOnFail {
                     uses: o.prompt.uses.clone(),
                     file: shown(&o.prompt.file),
+                    root: o.prompt.root.as_deref().map(shown),
                     description: o.prompt.header.description.clone(),
                     model: o.model.clone(),
                     with,
@@ -314,6 +316,7 @@ pub fn resolve_workflow_file(
                 index: i,
                 uses: s.prompt.uses.clone(),
                 file: shown(&s.prompt.file),
+                root: s.prompt.root.as_deref().map(shown),
                 description: s.prompt.header.description.clone(),
                 runs_on: s.runs_on,
                 model: s.model.clone(),

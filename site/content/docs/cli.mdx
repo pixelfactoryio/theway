@@ -408,6 +408,8 @@ Checks a [workflow](./concepts/workflows.mdx) and the prompts of its steps, and 
 | `--compact` | Leaves out the prompt text, the descriptions and `with` as written |
 
 - A step's `prompts/<name>.md` is read from the project folder first, then from the home. `*.default.yaml` and `*.default.md` files are never read.
+- A step's `<owner>/<repo>/<path>.md@<ref>` is read from `<home>/cache/`, at the commit `<home>/lock.yaml` records for `<owner>/<repo>@<ref>`. Nothing is fetched: run [`theway lock`](#lock) first.
+- Each step and each `on_fail` has `root`: the folder of its prompt's repository in the cache, or `null` for a prompt of the project or the home.
 - `"resolved"` is `true` when every required input is given, or when none is declared. `${{ inputs.… }}` and `${{ matrix.… }}` are then substituted. An unset input takes its `default`, else `""`.
 - Without `--input`, a workflow with a required input keeps its references, `"resolved"` is `false` and the input values are `null`.
 - Once any `--input` is given, a missing or empty required input is an error.
@@ -428,6 +430,7 @@ Checks a [workflow](./concepts/workflows.mdx) and the prompts of its steps, and 
       "index": 0,
       "uses": "prompts/branch.md",
       "file": "/home/you/.theway/prompts/branch.md",
+      "root": null,
       "runs_on": "session",
       "model": null,
       "matrix": null,
@@ -439,7 +442,7 @@ Checks a [workflow](./concepts/workflows.mdx) and the prompts of its steps, and 
       "index": 3,
       "uses": "prompts/triage.md",
       "...": "...",
-      "on_fail": { "uses": "prompts/fix-review.md", "file": "/home/you/.theway/prompts/fix-review.md", "model": "opus", "label": "4.fix-review", "with": { "change": "add-rate-limiting" } },
+      "on_fail": { "uses": "prompts/fix-review.md", "file": "/home/you/.theway/prompts/fix-review.md", "root": null, "model": "opus", "label": "4.fix-review", "with": { "change": "add-rate-limiting" } },
       "tries": 1
     }
   ]
@@ -455,6 +458,9 @@ theway: workflows/agents.yaml and workflows/develop.yaml both set default: true
 theway: workflows/w.yaml: not found in <home>/projects/<key>/workflows or <home>/workflows
 theway: workflows/w.yaml: steps[0].uses: prompts/nope.md not found in <home>/projects/<key>/prompts or <home>/prompts
 theway: prompts/open-pr.md: body: ${{ inputs.nope }} names no input of this prompt
+theway: workflows/w.yaml: steps[0].uses: acme/tools@v2 is not locked; run theway lock acme/tools@v2
+theway: workflows/w.yaml: steps[0].uses: acme/tools@v2 is locked to <sha> and <home>/cache/acme/tools/<sha> is missing; run theway lock acme/tools@v2
+theway: workflows/w.yaml: steps[0].uses: prompts/tag.md not found in acme/tools@v2 (<home>/cache/acme/tools/<sha>)
 theway: workflows/w.yaml: inputs.x: pattern must be a non-empty string
 theway: workflows/w.yaml: inputs.x: pattern is not a valid regular expression
 theway: workflows/w.yaml: inputs.x: default must match pattern

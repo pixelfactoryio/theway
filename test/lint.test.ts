@@ -666,6 +666,7 @@ test("workflow.md runs agent segments through theway:run-pipeline with the engin
   const pipeline = read(PIPELINE)
   for (const sentence of [
     "A file path in these instructions is relative to the project folder when the file exists there, else to the theway home.",
+    "A relative file path in these instructions, or in a value they read as a file path, is relative to the prompt repository, and is never looked up in the project folder or the theway home.",
     "Answer with result (pass, fail or blocked) and report, as your instructions say.",
     "Reports of the steps before you: none",
     "Its text after the header (the part between the first two --- lines) is your instructions.",
@@ -706,10 +707,11 @@ test("workflow.md gates each run and reports every report, the authority reports
 // ---- run-pipeline.js: the interpreter of a resolved workflow, driven with scripted agent answers ----
 
 type Run = { label: string; with: Record<string, string>; prompt?: string }
-type OnFail = Run & { file: string; model: string | null }
+type OnFail = Run & { file: string; root?: unknown; model: string | null }
 type ResolvedStep = {
   index: number
   file: string
+  root?: unknown
   runs_on: string
   model: string | null
   runs: Run[]
@@ -757,6 +759,17 @@ const CONTEXT = [
   "Workflow: agents",
   "Input change: add-foo",
 ].join("\n")
+/** The context lines of a call whose prompt is of the repository `root`. */
+const remoteContext = (root: string) =>
+  [
+    "Repository: /r",
+    "Theway home: /h",
+    "Project folder: /h/projects/p",
+    `Prompt repository: ${root}`,
+    "A relative file path in these instructions, or in a value they read as a file path, is relative to the prompt repository, and is never looked up in the project folder or the theway home.",
+    "Workflow: agents",
+    "Input change: add-foo",
+  ].join("\n")
 
 /** The args of a segment of `workflow`. */
 const engineArgs = (workflow: Resolved, steps: number[], reports: Report[] = []) => ({
@@ -774,13 +787,22 @@ const fail = (report = "broken") => ({ result: "fail", report })
 const blocked = (report = "a decision") => ({ result: "blocked", report })
 
 /** The run or on_fail of `workflow` labelled `label`. */
-function callOf(workflow: Resolved, label: string): { prompt: string; model: string | null; phase: string } {
+function callOf(
+  workflow: Resolved,
+  label: string,
+): { prompt: string; model: string | null; phase: string; root: unknown } {
   for (const s of workflow.steps) {
     const phase = (s.runs[0] as Run).label.replace(/\[.*\]$/, "")
     const run = s.runs.find((r) => r.label === label)
-    if (run !== undefined) return { prompt: run.prompt ?? readFileText(s.file, run.with), model: s.model, phase }
+    if (run !== undefined)
+      return { prompt: run.prompt ?? readFileText(s.file, run.with), model: s.model, phase, root: s.root }
     if (s.on_fail?.label === label)
-      return { prompt: s.on_fail.prompt ?? readFileText(s.on_fail.file, s.on_fail.with), model: s.on_fail.model, phase }
+      return {
+        prompt: s.on_fail.prompt ?? readFileText(s.on_fail.file, s.on_fail.with),
+        model: s.on_fail.model,
+        phase,
+        root: s.on_fail.root,
+      }
   }
   throw new Error(`no run labelled ${label}`)
 }
@@ -791,7 +813,7 @@ function callOf(workflow: Resolved, label: string): { prompt: string; model: str
  * label, phase, model and schema.
  */
 function expectPrompt(workflow: Resolved, call: Call, before: Report[]): void {
-  const { prompt, model, phase } = callOf(workflow, call.label)
+  const { prompt, model, phase, root } = callOf(workflow, call.label)
   const block =
     before.length === 0
       ? "Reports of the steps before you: none"
@@ -799,7 +821,8 @@ function expectPrompt(workflow: Resolved, call: Call, before: Report[]): void {
           "Reports of the steps before you:",
           ...before.map((r) => `## ${r.label} (round ${r.round}): ${r.result}\n${r.report}`),
         ].join("\n\n")
-  expect(call.text).toBe([AUTHORITY, CONTEXT, DATA, block, prompt, ANSWER].join("\n\n"))
+  const context = typeof root === "string" ? remoteContext(root) : CONTEXT
+  expect(call.text).toBe([AUTHORITY, context, DATA, block, prompt, ANSWER].join("\n\n"))
   expect(call.opts).toEqual({
     label: call.label,
     phase,
@@ -964,6 +987,43 @@ test("run-pipeline.js runs a step's on-fail after a fail, then the step again as
     ],
   })
   expect(logs).toEqual(["▸ 4.triage", "▸ 4.triage (round 2)"])
+})
+
+const ACME = "/h/cache/acme/tools/0123456789abcdef0123456789abcdef01234567"
+/** The context lines of a prompt: the part after the authority text. */
+const contextIn = (text: string | undefined) => text?.slice(AUTHORITY.length + 2).split("\n\n")[0]
+
+test("run-pipeline.js gives a remote step the prompt repository's context and a local step today's, in one segment", async () => {
+  const wf = compactAgents()
+  ;(wf.steps[1] as ResolvedStep).root = ACME
+  const { result, calls } = await driveChecked(wf, [1, 2], {
+    "2.implement": [pass()],
+    "3.review[prompts/conformance.md]": [pass()],
+    "3.review[prompts/correctness.md]": [pass()],
+  })
+  expect(result.status).toBe("succeeded")
+  const context = (label: string) => contextIn(calls.find((c) => c.label === label)?.text)
+  expect(context("2.implement")).toBe(remoteContext(ACME))
+  expect(context("3.review[prompts/conformance.md]")).toBe(CONTEXT)
+  // A null root is a local prompt.
+  ;(wf.steps[1] as ResolvedStep).root = null
+  const local = await drive(engineArgs(wf, [1]), { "2.implement": [pass()] })
+  expect(contextIn(local.calls[0]?.text)).toBe(CONTEXT)
+})
+
+test("run-pipeline.js gives a local step's remote fix the prompt repository's context, and the step today's", async () => {
+  const wf = compactAgents()
+  ;(wf.steps[3]?.on_fail as OnFail).root = ACME
+  const { result, calls } = await driveChecked(wf, [3], {
+    "4.triage": [fail(), pass()],
+    "4.fix-review": [pass()],
+  })
+  expect(result.status).toBe("succeeded")
+  expect(calls.map((c) => [c.label, contextIn(c.text)])).toEqual([
+    ["4.triage", CONTEXT],
+    ["4.fix-review", remoteContext(ACME)],
+    ["4.triage", CONTEXT],
+  ])
 })
 
 test("run-pipeline.js runs the fix exactly tries times, then fails naming the step's label", async () => {
@@ -1134,6 +1194,10 @@ test("run-pipeline.js refuses args that do not match its rules", async () => {
     (w: Resolved) => delete (w.steps[1] as Partial<ResolvedStep>).file,
     (w: Resolved) => delete (w.steps[1]?.runs[0] as Partial<Run>).with,
     (w: Resolved) => delete (w.steps[3]?.on_fail as Partial<OnFail>).file,
+    // A root is absent, null or a string.
+    (w: Resolved) => ((w.steps[1] as ResolvedStep).root = 1),
+    (w: Resolved) => ((w.steps[1] as ResolvedStep).root = { dir: "/c" }),
+    (w: Resolved) => ((w.steps[3]?.on_fail as OnFail).root = false),
   ]) {
     const w = compactAgents()
     broken(w)

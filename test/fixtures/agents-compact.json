@@ -19,6 +19,7 @@
       "index": 0,
       "uses": "prompts/branch.md",
       "file": "/h/prompts/branch.md",
+      "root": null,
       "runs_on": "session",
       "model": null,
       "matrix": null,
@@ -37,6 +38,7 @@
       "index": 1,
       "uses": "prompts/implement.md",
       "file": "/h/prompts/implement.md",
+      "root": null,
       "runs_on": "agents",
       "model": "opus",
       "matrix": null,
@@ -56,6 +58,7 @@
       "index": 2,
       "uses": "prompts/review.md",
       "file": "/h/prompts/review.md",
+      "root": null,
       "runs_on": "agents",
       "model": "opus",
       "matrix": {
@@ -88,6 +91,7 @@
       "index": 3,
       "uses": "prompts/triage.md",
       "file": "/h/prompts/triage.md",
+      "root": null,
       "runs_on": "agents",
       "model": "opus",
       "matrix": null,
@@ -102,6 +106,7 @@
       "on_fail": {
         "uses": "prompts/fix-review.md",
         "file": "/h/prompts/fix-review.md",
+        "root": null,
         "model": "opus",
         "label": "4.fix-review",
         "with": {
@@ -114,6 +119,7 @@
       "index": 4,
       "uses": "prompts/open-pr.md",
       "file": "/h/prompts/open-pr.md",
+      "root": null,
       "runs_on": "agents",
       "model": "sonnet",
       "matrix": null,
@@ -132,6 +138,7 @@
       "index": 5,
       "uses": "prompts/ci.md",
       "file": "/h/prompts/ci.md",
+      "root": null,
       "runs_on": "agents",
       "model": "sonnet",
       "matrix": null,
@@ -144,6 +151,7 @@
       "on_fail": {
         "uses": "prompts/fix-ci.md",
         "file": "/h/prompts/fix-ci.md",
+        "root": null,
         "model": "opus",
         "label": "6.fix-ci",
         "with": {}
