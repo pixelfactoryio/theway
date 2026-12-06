@@ -606,7 +606,7 @@ test("workflow.md gives the workflow's inputs from the arguments: change IDs, on
     "A required input not given: stop and ask for it.",
     "each with its `description`, `required`, `default`, `type`, `pattern` and `each`.",
     "- **Any other workflow with an input that sets `each: true`:** every argument is one value of that input. No argument: the input's default is its only value; with no default, stop and ask for a value. The workflow runs once per value, in the order given, with that value as the input's value. Any other input it declares must have a default; otherwise stop and say so.",
-    "**Several values of an `each: true` input** are not a series: ask nothing between two runs. Before the first run, run `theway workflow [<name>] --input <name>=<value>` once per value; on exit 1, quote its error line and stop: no run starts. A run that is `blocked` or `failed` stops the values after it.",
+    "**Several values of an `each: true` input** are not a series: ask nothing between two runs. Before the first run, run `theway workflow [<name>] --input <name>=<value>` once per value; on exit 1, quote the lines it wrote to stderr and stop: no run starts. A run that is `blocked` or `failed` stops the values after it.",
     "- `<name>` is a workflow of the project or the home, or a workflow of another repository by ref, `<owner>/<repo>/<path>.yaml@<ref>`. A local workflow may itself point to one: `theway workflow` then prints the steps of the workflow it points to.",
   ]) {
     expect(invocation).toContain(marker)
@@ -636,6 +636,19 @@ test("workflow.md authorizes what the prompts say, merges only on the user's yes
   ]) {
     expect(invocation).toContain(marker)
   }
+})
+
+test("workflow.md checks a named workflow by its plain name, and leaves locking to theway workflow", () => {
+  const invocation = section(read(join(COMMANDS, "workflow.md")), "Invocation")
+  for (const marker of [
+    "First run the check with no `--input`: `theway workflow <name>` when `--workflow <name>` was given, `theway workflow` otherwise. The name is a plain argument there: `theway workflow` has no `--workflow` option.",
+    "Never run `theway lock` or `theway unlock`: `theway workflow` locks a ref on its first use and names the commit in a `theway: warning:` line, which you quote in your report.",
+  ]) {
+    expect(invocation).toContain(marker)
+  }
+  expect(read(join(REPO, "site", "content", "docs", "commands", "workflow.mdx"))).toContain(
+    "The command never runs [`theway lock`](../cli.mdx#lock) or [`theway unlock`](../cli.mdx#unlock).",
+  )
 })
 
 test("workflow.md runs agent segments through theway:run-pipeline with the engine's args and session steps itself, under one control flow", () => {

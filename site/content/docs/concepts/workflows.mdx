@@ -73,7 +73,7 @@ theway workflow tests --input file=src/rate-limit.js   # print resolved
 
 Any other key is an error.
 
-A workflow of another repository runs by its ref, `<owner>/<repo>/<path>.yaml@<ref>`, instead of a name, once its repository is locked. See [Workflows by ref](./repositories.mdx#workflows-by-ref).
+A workflow of another repository runs by its ref, `<owner>/<repo>/<path>.yaml@<ref>`, instead of a name. See [Workflows by ref](./repositories.mdx#workflows-by-ref).
 
 ## Inputs
 
@@ -110,8 +110,8 @@ theway reads the workflow and every prompt it uses, and refuses to start a run w
 | | |
 |---|---|
 | When | Before the first step of [`/theway:workflow`](../commands/workflow.mdx), with [`theway workflow`](../cli.mdx#workflow), and in the [workflow editor](../dashboard.mdx) while you edit. |
-| Catches | A prompt that does not exist. A value the prompt does not declare, or a required one that is missing. A fix with no `tries`, or `tries` with no fix. An agent step with no model. An unknown key. A repository that is not locked, or whose commit is missing from the cache. |
-| Says | The file, the place in it and the problem, in one line. |
+| Catches | A prompt that does not exist. A value the prompt does not declare, or a required one that is missing. A fix with no `tries`, or `tries` with no fix. An agent step with no model. An unknown key. A ref that cannot be locked on its first use. In the workflow editor, a ref that is not locked or whose commit is missing from the cache. |
+| Says | The file, the place in it and the problem, in one line, followed by git's lines for a failed fetch. |
 | Settles | The file used for each workflow and prompt, the label of each step and the value of each input. The run executes that resolved form. |
 
 ```text

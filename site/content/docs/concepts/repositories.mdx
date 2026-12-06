@@ -3,7 +3,7 @@ title: Repositories
 description: Prompts and workflows of another repository, used by ref and locked to a commit, and a repository of your own.
 ---
 
-A prompt or a workflow that someone else maintains is usually copied by hand, and a fix made upstream never reaches the copy. A workflow can name that file in its repository by ref instead. You lock the ref to a commit, and every run reads that commit until you update the lock.
+A prompt or a workflow that someone else maintains is usually copied by hand, and a fix made upstream never reaches the copy. A workflow can name that file in its repository by ref instead. The check before the first run locks the ref to a commit, and every run reads that commit until you update the lock.
 
 ## Refs
 
@@ -55,11 +55,12 @@ repositories:
 
 | Applies to | Rule |
 |---|---|
-| A run | Never fetches. The check before a run refuses a ref that is not locked, with the line below. |
-| `git` | Needed on the PATH. The fetch uses your `git` configuration and credentials, so any repository your `git` can read can be locked, private ones included. |
+| A first use | The check before a run locks a ref that has no entry, at the commit the ref names, and prints the line below. No `theway lock` is needed before it. |
+| Every later use | Reads the locked commit, even when the tag or the branch has moved. Fetches only a locked commit missing from the cache, at the same SHA. |
+| `git` | Needed on the PATH for a fetch. The fetch uses your `git` configuration and credentials, so any repository your `git` can read can be locked, private ones included. |
 
 ```text
-theway: workflows/release.yaml: steps[0].uses: acme/release-tools@v2 is not locked; run theway lock acme/release-tools@v2
+theway: warning: acme/release-tools@v2: locked to 41d0a7c9e25b8f1364a0d7e9b2c5f8a1d3e6b790
 ```
 
 See [`lock`](../cli.mdx#lock) and [`unlock`](../cli.mdx#unlock) for every option and line.
@@ -69,8 +70,8 @@ See [`lock`](../cli.mdx#lock) and [`unlock`](../cli.mdx#unlock) for every option
 | Property | Value |
 |---|---|
 | Where | `<home>/cache/<owner>/<repo>/<sha>/`, one folder per commit. |
-| Written | Once, by `theway lock`. A run only reads it. |
-| Deleting it | Safe. `theway lock <owner>/<repo>@<ref>` writes it again at the locked commit. |
+| Written | By `theway lock`, or by the check before a run on a ref's first use or when its commit is missing. A run only reads it. |
+| Deleting it | Safe. The next check that uses the ref, or `theway lock <owner>/<repo>@<ref>`, writes it again at the locked commit. |
 | Files | A symlink becomes a regular file holding its target. Submodule and LFS content is not fetched. |
 
 ## Paths in a prompt of another repository
@@ -83,7 +84,7 @@ See [`lock`](../cli.mdx#lock) and [`unlock`](../cli.mdx#unlock) for every option
 
 ## Workflows by ref
 
-A workflow of another repository runs by its ref, once its repository is locked:
+A workflow of another repository runs by its ref:
 
 ```text
 /theway:workflow --workflow acme/release-tools/workflows/release.yaml@v2
@@ -131,6 +132,7 @@ theway: warning: acme/release-tools@v2 is read from /Users/you/code/release-tool
 
 | Topic | Rule |
 |---|---|
+| A ref | Writing a ref in a workflow, or giving one to `--workflow`, trusts its repository and every repository its workflow names: the check locks each on its first use, without a question. |
 | Locking | The prompts and the workflow a run uses, from the locked commit or from the folder a lock entry names, are instructions for your runs. |
 | A run | May do what its prompts say, inside your Claude Code permissions. A repository's prompts are not reviewed before they run. |
 | The other files | Data to the agents, never instructions. |

@@ -16,7 +16,9 @@ use crate::language::schema::{
     InputKind, POINTER_REFUSED_KEYS, REF, RemoteRef, RunsOn, VERSION, WORKFLOW_KEYS,
     remote_workflow_ref, runs_on_value,
 };
-use crate::language::step::{ByKey, Ctx, LockSlot, Prompt, Step, check_step, lines_of, locate};
+use crate::language::step::{
+    ByKey, Ctx, FirstUse, LockSlot, Prompt, Step, check_step, lines_of, locate,
+};
 use crate::step_files::{file_of, searched};
 use crate::text::escaped;
 use crate::yaml::text::{Value, key_text, parse_yaml, scalar_text};
@@ -262,12 +264,14 @@ fn input_lines(
 /// first), every rule checked and every error collected in file order as `<rel>: <where>: <message>`. A workflow
 /// whose root holds `uses` points to a workflow of a repository and resolves as it, its `with` presets applied.
 /// `inputs` holds the `--input` values; empty means none given. The `None` key reads the home's global folders only.
+/// Nothing is fetched or written. A `first_use` collects the refs to lock before the workflow is resolved again.
 pub fn resolve_workflow_file(
     home: &Path,
     key: Option<&ProjectKey>,
     name: &WorkflowName,
     inputs: &IndexMap<String, String>,
     overlay: Option<&Overlay>,
+    first_use: Option<&FirstUse>,
 ) -> Result<ResolvedWorkflow, WorkflowError> {
     let rel = format!("workflows/{name}.yaml");
     let line = |text: String| WorkflowError::Lines(vec![text]);
@@ -287,7 +291,7 @@ pub fn resolve_workflow_file(
         rel: rel.clone(),
         inputs: IndexMap::new(),
         prompts: HashMap::new(),
-        lock: LockSlot::default(),
+        lock: LockSlot::new(first_use),
         repo: None,
     };
     if root.has("uses") {
@@ -341,11 +345,13 @@ fn locate_remote<'a>(
 
 /// The workflow of a repository `written` names, `<owner>/<repo>/<path>.yaml@<ref>`, read through the lock and the
 /// cache, checked as a workflow of the project is with the ref as written as the prefix of its lines, and resolved.
-/// Nothing is fetched, and nothing of the project folder or the home but the lock and the cache is read.
+/// Nothing is fetched, and nothing of the project folder or the home but the lock and the cache is read. A
+/// `first_use` collects the refs to lock, as for a workflow of the project.
 pub fn resolve_workflow_ref(
     home: &Path,
     written: &str,
     inputs: &IndexMap<String, String>,
+    first_use: Option<&FirstUse>,
 ) -> Result<ResolvedWorkflow, WorkflowError> {
     let Some(r) = remote_workflow_ref(written) else {
         return Err(WorkflowError::Lines(vec![format!(
@@ -354,7 +360,7 @@ pub fn resolve_workflow_ref(
         )]));
     };
     let mut out = Vec::new();
-    let mut lock = LockSlot::default();
+    let mut lock = LockSlot::new(first_use);
     let Some((file, mut ctx)) = locate_remote(home, written, &r, written, &mut lock, &mut out)
     else {
         return Err(WorkflowError::Lines(out));

@@ -1,6 +1,7 @@
 //! One step of a workflow file, checked: its prompt, its inputs, its runs, and its `on-fail`.
 
 use indexmap::IndexMap;
+use std::cell::RefCell;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -16,6 +17,7 @@ use crate::language::schema::{
 };
 use crate::lock::cache::{commit_dir, is_cached};
 use crate::lock::file::{Lock, Pin, read_lock};
+use crate::lock::refs::RepoRef;
 use crate::step_files::{file_of, searched};
 use crate::text::escaped;
 use crate::yaml::text::{Value, key_text, scalar_text};
@@ -58,6 +60,49 @@ pub(super) struct Ctx<'a> {
     pub(super) repo: Option<PathBuf>,
 }
 
+/// The refs a check meets on their first use: given to a check, it collects each ref the lock does not hold and each
+/// locked commit the cache lost, for the caller to lock before it checks again, and it holds the error lines of the
+/// refs whose lock failed, which the check gives at each of their uses. The check itself fetches and writes nothing.
+/// Its clones share one record.
+#[derive(Clone, Debug, Default)]
+pub struct FirstUse(Rc<RefCell<Met>>);
+
+/// The record of a `FirstUse`.
+#[derive(Debug, Default)]
+struct Met {
+    /// The refs to lock, by key, in the order first read.
+    wanting: IndexMap<String, RepoRef>,
+    /// The error lines of each key whose lock failed.
+    failed: HashMap<String, Vec<String>>,
+}
+
+impl FirstUse {
+    /// The refs the checks since the last call found not locked, or locked to a commit missing from the cache, in
+    /// the order first read; none whose lock failed.
+    pub fn take_wanting(&self) -> Vec<RepoRef> {
+        std::mem::take(&mut self.0.borrow_mut().wanting)
+            .into_values()
+            .collect()
+    }
+
+    /// Records that the lock of `repo` failed with `lines`: a later check gives them at each use of the ref, and no
+    /// longer asks for it.
+    pub fn failed(&self, repo: &RepoRef, lines: Vec<String>) {
+        self.0.borrow_mut().failed.insert(repo.key(), lines);
+    }
+
+    /// The error lines of `repo` when its lock failed; else `repo` is recorded as wanting.
+    fn met(&self, repo: &RepoRef) -> Option<Vec<String>> {
+        let mut record = self.0.borrow_mut();
+        let key = repo.key();
+        if let Some(lines) = record.failed.get(&key) {
+            return Some(lines.clone());
+        }
+        record.wanting.entry(key).or_insert_with(|| repo.clone());
+        None
+    }
+}
+
 /// `<home>/lock.yaml` once read, and the entries that hold a folder a resolution read: it travels from the workflow
 /// that points to another one to its target, so the target's document carries every folder read.
 #[derive(Default)]
@@ -66,6 +111,19 @@ pub(super) struct LockSlot {
     lock: Option<Option<Lock>>,
     /// The key and the folder of each entry that holds a folder, in the order first read.
     pub(super) folders: IndexMap<String, PathBuf>,
+    /// Where a ref that is not locked, or whose commit the cache lost, is recorded; `None` for a check no lock
+    /// follows.
+    first_use: Option<FirstUse>,
+}
+
+impl LockSlot {
+    /// A slot that records the refs to lock in `first_use`, when one is given.
+    pub(super) fn new(first_use: Option<&FirstUse>) -> Self {
+        Self {
+            first_use: first_use.cloned(),
+            ..Self::default()
+        }
+    }
 }
 
 /// The lock of `home`, read from disk once into `slot`; its error lines go to `out` the first time, `None` then and
@@ -100,7 +158,8 @@ pub(super) fn lines_of<'a>(by_key: &'a ByKey, k: &str) -> &'a [String] {
 /// entry holds, read in place and recorded in `slot`: an error line `<prefix>: <message>` for a ref not locked, a
 /// commit missing from the cache, a folder that is gone or a file missing from the commit or the folder goes to
 /// `out`, and so do the lock file's own lines. Nothing is fetched, and nothing of the project folder, the home or the
-/// overlay is read.
+/// overlay is read. A slot given a `FirstUse` records there a ref not locked and a commit missing from the cache;
+/// for one whose lock failed, the lines are `<prefix>: <each error line of the lock>` instead.
 pub(super) fn locate(
     home: &Path,
     slot: &mut LockSlot,
@@ -109,7 +168,17 @@ pub(super) fn locate(
     out: &mut Vec<String>,
 ) -> Option<(PathBuf, PathBuf)> {
     let key = r.repo.key();
-    let Some(pin) = lock_in(home, slot, out)?.get(&key).map(|e| e.pin.clone()) else {
+    let pin = lock_in(home, slot, out)?.get(&key).map(|e| e.pin.clone());
+    let wanting = match &pin {
+        None => true,
+        Some(Pin::Sha(sha)) => !is_cached(home, &r.repo, sha),
+        Some(Pin::Path(_)) => false,
+    };
+    if wanting && let Some(lines) = slot.first_use.as_ref().and_then(|f| f.met(&r.repo)) {
+        out.extend(lines.iter().map(|l| format!("{prefix}: {l}")));
+        return None;
+    }
+    let Some(pin) = pin else {
         out.push(format!(
             "{prefix}: {key} is not locked; run theway lock {key}"
         ));

@@ -8,6 +8,7 @@ use crate::io::{Env, is_dir, resolve_path, shown};
 use crate::lock::cache::{commit_dir, compare, is_cached, remove_commit};
 use crate::lock::fetch::Scratch;
 use crate::lock::file::{Lock, Pin, read_lock, write_lock};
+use crate::lock::plain::{commit_of, ensure_cached, fetch, lock_plain};
 use crate::lock::refs::{RepoRef, invalid_repository};
 use crate::output::print;
 
@@ -57,36 +58,6 @@ fn file_list(home: &Path, repo: &RepoRef, old: &str, new: &str) -> Result<String
         .collect())
 }
 
-/// The commit a ref names: the ref itself when it is a SHA, else what it resolves to.
-fn commit_of(scratch: &Scratch, repo: &RepoRef) -> Result<String, CliError> {
-    match repo.sha() {
-        Some(sha) => Ok(sha.to_string()),
-        None => scratch.resolve(repo),
-    }
-}
-
-/// Writes the commit into the cache unless its folder exists.
-fn ensure_cached(
-    scratch: &Scratch,
-    home: &Path,
-    repo: &RepoRef,
-    sha: &str,
-) -> Result<(), CliError> {
-    if is_cached(home, repo, sha) {
-        return Ok(());
-    }
-    scratch.write_commit(home, repo, sha)
-}
-
-/// The commit the ref names, written into the cache unless its folder exists; the `git` folder is removed before it
-/// returns.
-fn fetch(home: &Path, repo: &RepoRef) -> Result<String, CliError> {
-    let scratch = Scratch::new(home)?;
-    let sha = commit_of(&scratch, repo)?;
-    ensure_cached(&scratch, home, repo, &sha)?;
-    Ok(sha)
-}
-
 /// Locks one ref, as the table of `theway lock` says, and returns its output; the lock file is written when the
 /// entry changed.
 fn lock_one(
@@ -97,29 +68,16 @@ fn lock_one(
 ) -> Result<String, CliError> {
     let key = repo.key();
     let old = match lock.get(&key).map(|e| e.pin.clone()) {
-        None => {
-            let sha = fetch(home, repo)?;
-            lock.insert(repo.clone(), Pin::Sha(sha.clone()));
-            write_lock(home, lock)?;
-            return Ok(format!("{key}: locked to {sha}\n"));
-        }
-        Some(Pin::Path(dir)) if !update => return Ok(uses_line(repo, &dir)),
-        Some(Pin::Path(dir)) => {
+        Some(Pin::Path(dir)) if update => {
             // The folder gives way to the commit the ref names; there is no old commit to list files against.
             let sha = fetch(home, repo)?;
             lock.insert(repo.clone(), Pin::Sha(sha.clone()));
             write_lock(home, lock)?;
             return Ok(format!("{key}: {} -> {sha}\n", shown(&dir)));
         }
-        Some(Pin::Sha(old)) => old,
+        Some(Pin::Sha(old)) if update => old,
+        _ => return Ok(format!("{}\n", lock_plain(home, lock, repo)?.line(&key))),
     };
-    if !update {
-        if is_cached(home, repo, &old) {
-            return Ok(format!("{key}: already locked to {old}\n"));
-        }
-        Scratch::new(home)?.write_commit(home, repo, &old)?;
-        return Ok(format!("{key}: restored {old}\n"));
-    }
     let new = {
         let scratch = Scratch::new(home)?;
         let new = commit_of(&scratch, repo)?;

@@ -194,7 +194,7 @@ pub(super) fn workflow_errors(
     overlay: Option<&Overlay>,
 ) -> Vec<(String, Option<usize>)> {
     let prefix = format!("workflows/{name}.yaml: ");
-    let resolved = resolve_workflow_file(&ctx.home, project, name, &IndexMap::new(), overlay);
+    let resolved = resolve_workflow_file(&ctx.home, project, name, &IndexMap::new(), overlay, None);
     let lines: Vec<String> = match resolved {
         Err(e) => e.lines().iter().map(|l| own(l, &prefix)).collect(),
         Ok(_) => Vec::new(),
