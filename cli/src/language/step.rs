@@ -129,9 +129,8 @@ impl LockSlot {
 /// The lock of `home`, read from disk once into `slot`; its error lines go to `out` the first time, `None` then and
 /// after.
 fn lock_in<'s>(home: &Path, slot: &'s mut LockSlot, out: &mut Vec<String>) -> Option<&'s Lock> {
-    let slot = &mut slot.lock;
-    if slot.is_none() {
-        *slot = Some(match read_lock(home) {
+    slot.lock
+        .get_or_insert_with(|| match read_lock(home) {
             Ok(lock) => Some(lock),
             Err(CliError::Lines { errors, .. }) => {
                 out.extend(errors);
@@ -141,9 +140,8 @@ fn lock_in<'s>(home: &Path, slot: &'s mut LockSlot, out: &mut Vec<String>) -> Op
                 out.push(e.to_string());
                 None
             }
-        });
-    }
-    slot.as_ref().and_then(Option::as_ref)
+        })
+        .as_ref()
 }
 
 /// Error lines grouped by the key they belong to.
@@ -152,6 +150,16 @@ pub(super) type ByKey = IndexMap<String, Vec<String>>;
 /// The error lines of `k`, none when it has none.
 pub(super) fn lines_of<'a>(by_key: &'a ByKey, k: &str) -> &'a [String] {
     by_key.get(k).map_or(&[], Vec::as_slice)
+}
+
+/// Why the folder of a ref cannot be read.
+enum Unread {
+    /// The lock does not hold the ref.
+    NotLocked,
+    /// The ref is locked to the commit `sha`, whose folder `dir` the cache does not hold.
+    Missing { sha: String, dir: PathBuf },
+    /// The entry holds the folder `dir`, which is not a folder.
+    NotFolder(PathBuf),
 }
 
 /// The file and the root of a remote file, through the lock (read once into `slot`) and the cache, or the folder an
@@ -169,45 +177,50 @@ pub(super) fn locate(
 ) -> Option<(PathBuf, PathBuf)> {
     let key = r.repo.key();
     let pin = lock_in(home, slot, out)?.get(&key).map(|e| e.pin.clone());
-    let wanting = match &pin {
-        None => true,
-        Some(Pin::Sha(sha)) => !is_cached(home, &r.repo, sha),
-        Some(Pin::Path(_)) => false,
+    let read = match pin {
+        None => Err(Unread::NotLocked),
+        Some(Pin::Sha(sha)) => {
+            let dir = commit_dir(home, &r.repo, &sha);
+            if is_cached(home, &r.repo, &sha) {
+                Ok(dir)
+            } else {
+                Err(Unread::Missing { sha, dir })
+            }
+        }
+        Some(Pin::Path(dir)) if is_dir(&dir) => {
+            slot.folders
+                .entry(key.clone())
+                .or_insert_with(|| dir.clone());
+            Ok(dir)
+        }
+        Some(Pin::Path(dir)) => Err(Unread::NotFolder(dir)),
     };
+    let wanting = matches!(read, Err(Unread::NotLocked | Unread::Missing { .. }));
     if wanting && let Some(lines) = slot.first_use.as_ref().and_then(|f| f.met(&r.repo)) {
         out.extend(lines.iter().map(|l| format!("{prefix}: {l}")));
         return None;
     }
-    let Some(pin) = pin else {
-        out.push(format!(
-            "{prefix}: {key} is not locked; run theway lock {key}"
-        ));
-        return None;
-    };
-    let root = match pin {
-        Pin::Sha(sha) => {
-            let root = commit_dir(home, &r.repo, &sha);
-            if !is_cached(home, &r.repo, &sha) {
-                out.push(format!(
-                    "{prefix}: {key} is locked to {sha} and {} is missing; run theway lock {key}",
-                    shown(&root)
-                ));
-                return None;
-            }
-            root
+    let root = match read {
+        Ok(root) => root,
+        Err(Unread::NotLocked) => {
+            out.push(format!(
+                "{prefix}: {key} is not locked; run theway lock {key}"
+            ));
+            return None;
         }
-        Pin::Path(dir) => {
-            if !is_dir(&dir) {
-                out.push(format!(
-                    "{prefix}: {key} uses {}, which is not a folder",
-                    shown(&dir)
-                ));
-                return None;
-            }
-            slot.folders
-                .entry(key.clone())
-                .or_insert_with(|| dir.clone());
-            dir
+        Err(Unread::Missing { sha, dir }) => {
+            out.push(format!(
+                "{prefix}: {key} is locked to {sha} and {} is missing; run theway lock {key}",
+                shown(&dir)
+            ));
+            return None;
+        }
+        Err(Unread::NotFolder(dir)) => {
+            out.push(format!(
+                "{prefix}: {key} uses {}, which is not a folder",
+                shown(&dir)
+            ));
+            return None;
         }
     };
     let file = r.segments().fold(root.clone(), |p, s| p.join(s));
@@ -530,14 +543,13 @@ pub(super) fn check_step(
     if has("on-fail") {
         let v = raw.get("on-fail");
         let mut o = Vec::new();
-        if let Some(Value::Map(fields)) = v {
+        if let Some(fail @ Value::Map(fields)) = v {
             for (k, _) in fields {
                 let k = key_text(k);
                 if !ON_FAIL_KEYS.contains(&k.as_str()) {
                     o.push(format!("{rel}: {at}.on-fail: unknown key {}", escaped(&k)));
                 }
             }
-            let fail = v.unwrap_or(&Value::Null);
             let p = if fail.has("uses") {
                 prompt_of(ctx, fail.get("uses"), &format!("{at}.on-fail.uses"), &mut o)
             } else {

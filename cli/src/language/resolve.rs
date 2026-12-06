@@ -5,16 +5,16 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use crate::change::text::non_empty;
-use crate::ids::{ChangeId, Kind, ProjectKey, StepFileName, WorkflowName};
+use crate::ids::{Kind, ProjectKey, StepFileName, WorkflowName};
 use crate::io::{Overlay, read_text_in, shown};
 use crate::language::document::{
     ResolvedInput, ResolvedOnFail, ResolvedStep, ResolvedWorkflow, StepRun,
 };
-use crate::language::prompt::{Decl, declarations};
+use crate::language::prompt::{Decl, Failed, declarations};
 use crate::language::rule;
 use crate::language::schema::{
-    InputKind, POINTER_REFUSED_KEYS, REF, RemoteRef, RunsOn, VERSION, WORKFLOW_KEYS,
-    remote_workflow_ref, runs_on_value,
+    POINTER_REFUSED_KEYS, REF, RemoteRef, RunsOn, VERSION, WORKFLOW_KEYS, remote_workflow_ref,
+    runs_on_value,
 };
 use crate::language::step::{
     ByKey, Ctx, FirstUse, LockSlot, Prompt, Step, check_step, lines_of, locate,
@@ -236,18 +236,13 @@ fn input_lines(
                 escaped(n)
             )),
             Some(_) if v.is_empty() => {}
-            Some(decl) => {
-                // The change-ID check first; the pattern only on a value that passed it.
-                if decl.kind == InputKind::Change
-                    && let Err(reason) = ChangeId::parse(v)
-                {
-                    errors.push(format!("--input {n}: {reason}"));
-                } else if let Some(re) = &decl.pattern
-                    && !re.is_match(v)
-                {
+            Some(decl) => match decl.failed(v) {
+                Some(Failed::ChangeId(reason)) => errors.push(format!("--input {n}: {reason}")),
+                Some(Failed::Pattern(re)) => {
                     errors.push(format!("--input {n}: must match {}", escaped(re.as_str())));
                 }
-            }
+                None => {}
+            },
         }
     }
     if !inputs.is_empty() {
@@ -298,38 +293,32 @@ pub fn resolve_workflow_file(
         return resolve_pointer(ctx, name, &file, &root, inputs);
     }
     let checked = check_workflow(&mut ctx, &root);
-    let mut errors = checked.lines;
-    errors.extend(input_lines(&rel, &ctx.inputs, inputs));
-    if !errors.is_empty() {
-        return Err(WorkflowError::Lines(errors));
-    }
-    Ok(document(
+    resolved(
+        &rel,
+        ctx,
+        checked,
         Head {
             name: name.to_string(),
             file: &file,
             uses: None,
             root: &root,
-            folders: ctx.lock.folders.into_iter().collect(),
         },
-        &ctx.inputs,
-        checked.runs_on,
-        checked.steps,
         inputs,
-    ))
+    )
 }
 
 /// The file of a workflow of a repository, found through the lock and the cache, and the context it is checked in:
-/// `rel` the ref as written, prompts of the local form read from the repository, the lock taken from `lock`. `None`
-/// when it cannot be found, its lines in `out`, `prefix` heading them.
+/// `rel` the ref as written, prompts of the local form read from the repository, the lock `lock`. `None` when it
+/// cannot be found, its lines in `out`, `prefix` heading them.
 fn locate_remote<'a>(
     home: &'a Path,
     written: &str,
     r: &RemoteRef,
     prefix: &str,
-    lock: &mut LockSlot,
+    mut lock: LockSlot,
     out: &mut Vec<String>,
 ) -> Option<(PathBuf, Ctx<'a>)> {
-    let (file, repo) = locate(home, lock, r, prefix, out)?;
+    let (file, repo) = locate(home, &mut lock, r, prefix, out)?;
     let ctx = Ctx {
         home,
         key: None,
@@ -337,10 +326,58 @@ fn locate_remote<'a>(
         rel: written.to_string(),
         inputs: IndexMap::new(),
         prompts: HashMap::new(),
-        lock: std::mem::take(lock),
+        lock,
         repo: Some(repo),
     };
     Some((file, ctx))
+}
+
+/// A workflow of a repository, read and checked: its file, its root map, the context it was checked in and what the
+/// check found.
+struct Remote<'a> {
+    file: PathBuf,
+    root: Value,
+    ctx: Ctx<'a>,
+    checked: Checked,
+}
+
+/// How reading a workflow of a repository ended.
+enum RemoteRead<'a> {
+    /// The ref could not be located: its lines, headed with the prefix given.
+    Unlocated(Vec<String>),
+    /// The file could not be read, or its root could not be parsed.
+    Unreadable(WorkflowError),
+    /// The workflow, checked.
+    Checked(Box<Remote<'a>>),
+}
+
+/// The workflow of a repository `written` names (`r` parsed), located through the lock and the cache with `lock`,
+/// read, parsed with the ref as written as the prefix of its lines, and checked.
+fn read_remote<'a>(
+    home: &'a Path,
+    written: &str,
+    r: &RemoteRef,
+    prefix: &str,
+    lock: LockSlot,
+) -> RemoteRead<'a> {
+    let mut lines = Vec::new();
+    let Some((file, mut ctx)) = locate_remote(home, written, r, prefix, lock, &mut lines) else {
+        return RemoteRead::Unlocated(lines);
+    };
+    let root = match read_text_in(&file, None)
+        .map_err(|e| WorkflowError::Lines(vec![format!("{written}: cannot be read: {e}")]))
+        .and_then(|text| parse_root(written, &text))
+    {
+        Ok(root) => root,
+        Err(e) => return RemoteRead::Unreadable(e),
+    };
+    let checked = check_workflow(&mut ctx, &root);
+    RemoteRead::Checked(Box::new(Remote {
+        file,
+        root,
+        ctx,
+        checked,
+    }))
 }
 
 /// The workflow of a repository `written` names, `<owner>/<repo>/<path>.yaml@<ref>`, read through the lock and the
@@ -359,34 +396,28 @@ pub fn resolve_workflow_ref(
             escaped(written)
         )]));
     };
-    let mut out = Vec::new();
-    let mut lock = LockSlot::new(first_use);
-    let Some((file, mut ctx)) = locate_remote(home, written, &r, written, &mut lock, &mut out)
-    else {
-        return Err(WorkflowError::Lines(out));
+    let Remote {
+        file,
+        root,
+        ctx,
+        checked,
+    } = match read_remote(home, written, &r, written, LockSlot::new(first_use)) {
+        RemoteRead::Unlocated(lines) => return Err(WorkflowError::Lines(lines)),
+        RemoteRead::Unreadable(e) => return Err(e),
+        RemoteRead::Checked(remote) => *remote,
     };
-    let text = read_text_in(&file, None)
-        .map_err(|e| WorkflowError::Lines(vec![format!("{written}: cannot be read: {e}")]))?;
-    let root = parse_root(written, &text)?;
-    let checked = check_workflow(&mut ctx, &root);
-    let mut errors = checked.lines;
-    errors.extend(input_lines(written, &ctx.inputs, inputs));
-    if !errors.is_empty() {
-        return Err(WorkflowError::Lines(errors));
-    }
-    Ok(document(
+    resolved(
+        written,
+        ctx,
+        checked,
         Head {
             name: written.to_string(),
             file: &file,
             uses: None,
             root: &root,
-            folders: ctx.lock.folders.into_iter().collect(),
         },
-        &ctx.inputs,
-        checked.runs_on,
-        checked.steps,
         inputs,
-    ))
+    )
 }
 
 /// The `with` map of a workflow that points to `target` (its ref as written and its inputs, `None` when it could not
@@ -435,20 +466,12 @@ fn preset_lines(
             out.push(format!("{rel}: {at}: a reference is not allowed here"));
             continue;
         }
-        if let Some(decl) = decl {
-            // The change-ID check first; the pattern only on a value that passed it.
-            if decl.kind == InputKind::Change
-                && let Err(reason) = ChangeId::parse(&text)
-            {
-                out.push(format!("{rel}: {at}: {reason}"));
-                continue;
-            }
-            if let Some(re) = &decl.pattern
-                && !re.is_match(&text)
-            {
-                out.push(format!("{rel}: {at}: must match {}", escaped(re.as_str())));
-                continue;
-            }
+        if let Some(failed) = decl.and_then(|d| d.failed(&text)) {
+            out.push(match failed {
+                Failed::ChangeId(reason) => format!("{rel}: {at}: {reason}"),
+                Failed::Pattern(re) => format!("{rel}: {at}: must match {}", escaped(re.as_str())),
+            });
+            continue;
         }
         presets.insert(k, text);
     }
@@ -460,7 +483,7 @@ fn preset_lines(
 /// presets of `with` as their defaults, named with its own file; a target that could not be read or parsed gives
 /// only its lines. Its `name`, `file`, `description` and `default` are its own.
 fn resolve_pointer(
-    mut ctx: Ctx<'_>,
+    ctx: Ctx<'_>,
     name: &WorkflowName,
     file: &Path,
     root: &Value,
@@ -471,37 +494,25 @@ fn resolve_pointer(
     let mut by_key = ByKey::new();
     head_lines(&rel, root, &mut by_key);
 
-    let mut target_lines: Vec<String> = Vec::new();
-    let mut target: Option<(String, PathBuf, Ctx<'_>, Checked)> = None;
+    // The target's context and its check, or the lines it gives when it could not be read.
+    let mut target: Result<(Ctx<'_>, Checked), Vec<String>> = Err(Vec::new());
     let written = root.get("uses").and_then(Value::as_str).unwrap_or_default();
     match remote_workflow_ref(written) {
         None => by_key
             .entry("uses".to_string())
             .or_default()
             .push(format!("{rel}: uses: {}", rule::WORKFLOW_REF)),
-        Some(r) => {
-            let mut lines = Vec::new();
-            let prefix = format!("{rel}: uses");
-            if let Some((tfile, mut tctx)) =
-                locate_remote(ctx.home, written, &r, &prefix, &mut ctx.lock, &mut lines)
-            {
-                match read_text_in(&tfile, None)
-                    .map_err(|e| {
-                        WorkflowError::Lines(vec![format!("{written}: cannot be read: {e}")])
-                    })
-                    .and_then(|text| parse_root(written, &text))
-                {
-                    // A target of another version gives its line, never the error of a v1 file of this home.
-                    Err(e) => target_lines = e.lines(),
-                    Ok(troot) => {
-                        let checked = check_workflow(&mut tctx, &troot);
-                        target_lines = checked.lines.clone();
-                        target = Some((written.to_string(), tfile, tctx, checked));
-                    }
-                }
+        Some(r) => match read_remote(ctx.home, written, &r, &format!("{rel}: uses"), ctx.lock) {
+            RemoteRead::Unlocated(lines) => {
+                by_key.entry("uses".to_string()).or_default().extend(lines);
             }
-            by_key.entry("uses".to_string()).or_default().extend(lines);
-        }
+            // A target of another version gives its line, never the error of a v1 file of this home.
+            RemoteRead::Unreadable(e) => target = Err(e.lines()),
+            RemoteRead::Checked(remote) => {
+                let Remote { ctx, checked, .. } = *remote;
+                target = Ok((ctx, checked));
+            }
+        },
     }
     for k in POINTER_REFUSED_KEYS {
         if root.has(k) {
@@ -517,7 +528,8 @@ fn resolve_pointer(
         root.get("with"),
         target
             .as_ref()
-            .map(|(uses, _, tctx, _)| (uses.as_str(), &tctx.inputs)),
+            .ok()
+            .map(|(tctx, _)| (written, &tctx.inputs)),
         &mut lines,
     );
     by_key.entry("with".to_string()).or_default().extend(lines);
@@ -529,49 +541,65 @@ fn resolve_pointer(
     if !errors.is_empty() {
         return Err(WorkflowError::Lines(errors));
     }
-    let Some((uses, _, mut tctx, checked)) = target else {
-        return Err(WorkflowError::Lines(target_lines));
-    };
+    let (mut tctx, checked) = target.map_err(WorkflowError::Lines)?;
     for (k, text) in presets {
         if let Some(decl) = tctx.inputs.get_mut(&k) {
             decl.input.default = Some(text);
             decl.input.required = false;
         }
     }
-    let mut errors = target_lines;
-    errors.extend(input_lines(&rel, &tctx.inputs, inputs));
+    resolved(
+        &rel,
+        tctx,
+        checked,
+        Head {
+            name: name.to_string(),
+            file,
+            uses: Some(written.to_string()),
+            root,
+        },
+        inputs,
+    )
+}
+
+/// The root fields of a resolved document that are not its target's: its name, its file, the ref it points to and
+/// the root map its `description` and `default` come from.
+struct Head<'r> {
+    name: String,
+    file: &'r Path,
+    uses: Option<String>,
+    root: &'r Value,
+}
+
+/// A checked workflow's lines, or its document: the check's lines, then the `--input` lines of the workflow `rel`
+/// names against the inputs of `ctx`; the document when there is none, with the folders the lock of `ctx` read.
+fn resolved(
+    rel: &str,
+    ctx: Ctx<'_>,
+    checked: Checked,
+    head: Head<'_>,
+    inputs: &IndexMap<String, String>,
+) -> Result<ResolvedWorkflow, WorkflowError> {
+    let mut errors = checked.lines;
+    errors.extend(input_lines(rel, &ctx.inputs, inputs));
     if !errors.is_empty() {
         return Err(WorkflowError::Lines(errors));
     }
     Ok(document(
-        Head {
-            name: name.to_string(),
-            file,
-            uses: Some(uses),
-            root,
-            folders: tctx.lock.folders.into_iter().collect(),
-        },
-        &tctx.inputs,
+        head,
+        ctx.lock.folders.into_iter().collect(),
+        &ctx.inputs,
         checked.runs_on,
         checked.steps,
         inputs,
     ))
 }
 
-/// The root fields of a resolved document that are not its target's: its name, its file, the ref it points to, the
-/// root map its `description` and `default` come from, and the lock entries that hold a folder its resolution read.
-struct Head<'r> {
-    name: String,
-    file: &'r Path,
-    uses: Option<String>,
-    root: &'r Value,
-    folders: Vec<(String, PathBuf)>,
-}
-
-/// The resolved document of a checked workflow: `decls` its inputs, `runs_on` and `steps` as checked (with no error
-/// line), `inputs` the `--input` values.
+/// The resolved document of a checked workflow: `folders` the lock entries that hold a folder its resolution read,
+/// `decls` its inputs, `runs_on` and `steps` as checked (with no error line), `inputs` the `--input` values.
 fn document(
     head: Head<'_>,
+    folders: Vec<(String, PathBuf)>,
     decls: &IndexMap<String, Decl>,
     runs_on: Option<RunsOn>,
     steps: Vec<Option<Step>>,
@@ -693,6 +721,6 @@ fn document(
         runs_on: runs_on.unwrap_or(RunsOn::Agents),
         resolved,
         steps: doc_steps,
-        folders: head.folders,
+        folders,
     }
 }
