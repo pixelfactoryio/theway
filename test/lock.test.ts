@@ -607,7 +607,7 @@ test(
 // ---- Two theway at once, and what an interrupted one left ----
 
 /** The tests that put a shell script first on the PATH as `git` run on Unix only. */
-const UNIX_ONLY = process.platform === "win32"
+const ON_WINDOWS = process.platform === "win32"
 
 /** The fixture environment of `home` with a `git` first on the PATH that sleeps 1 s before each process. */
 function slowEnv(fx: Fixtures, home: string): Record<string, string> {
@@ -626,7 +626,7 @@ const start = (home: string, args: string[], env: Record<string, string>): Promi
 const waitingLine = (home: string): string =>
   `theway: warning: waiting for the file lock on ${join(home, "cache", ".lock")}\n`
 
-test.skipIf(UNIX_ONLY)(
+test.skipIf(ON_WINDOWS)(
   "two theway lock at once keep both entries",
   async () => {
     const { home, fx } = setup()
@@ -645,7 +645,7 @@ test.skipIf(UNIX_ONLY)(
   SLOW,
 )
 
-test.skipIf(UNIX_ONLY)(
+test.skipIf(ON_WINDOWS)(
   "two theway lock of one new ref both succeed",
   async () => {
     const { home, fx } = setup()
@@ -666,7 +666,7 @@ test.skipIf(UNIX_ONLY)(
   SLOW,
 )
 
-test.skipIf(UNIX_ONLY || process.getuid?.() === 0)(
+test.skipIf(ON_WINDOWS || process.getuid?.() === 0)(
   "a commit folder a removal left in part is fetched again",
   () => {
     const { home, fx } = setup()

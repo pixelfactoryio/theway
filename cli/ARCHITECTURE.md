@@ -269,7 +269,7 @@ The cache folders `<home>/cache/<owner>/<repo>/<sha>/`, `<owner>` and `<repo>` i
 
 `HomeLock`, the exclusive file lock on `<home>/cache/.lock`, released when dropped: `try_lock` first; when another process holds it, one warning to the caller's sink, then a blocking `lock`. On a file system with no locking, and on Linux when the home is on NFS (`statfs`), no lock is taken and the command goes on.
 
-**Architecture Invariant:** the only caller of `File::try_lock` and `File::lock`, through `io::open_lock_file`; writes to no stream itself: its one warning goes to the caller's sink. `write_lock`, `Scratch::new` and `remove_commit` take a `HomeLock`, so nothing fetches, writes `lock.yaml` or removes a commit folder without it; the dashboard calls none of them.
+**Architecture Invariant:** the only caller of `File::try_lock` and `File::lock`, on the file `io::open_lock_file` opens; writes to no stream itself: its one warning goes to the caller's sink. `write_lock`, `Scratch::new` and `remove_commit` take a `HomeLock`, so nothing fetches, writes `lock.yaml` or removes a commit folder without it; the dashboard calls none of them.
 
 #### `lock::plain`
 
