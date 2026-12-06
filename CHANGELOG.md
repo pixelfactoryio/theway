@@ -1,5 +1,26 @@
 # Changelog
 
+## [0.30.0](https://github.com/pixelfactoryio/theway/compare/v0.29.0...v0.30.0) (2026-12-06)
+
+
+### Features
+
+* **cli:** add the workflow input keys pattern and each ([#233](https://github.com/pixelfactoryio/theway/issues/233)) ([53a6bb5](https://github.com/pixelfactoryio/theway/commit/53a6bb585f893b363ba414e5050150a2fb6540ea))
+* **cli:** add theway lock and theway unlock ([#234](https://github.com/pixelfactoryio/theway/issues/234)) ([ab1f4d5](https://github.com/pixelfactoryio/theway/commit/ab1f4d54c1382e0850e2d8bb2ab22b14a06a3d30))
+* **cli:** let a lock entry name a local folder in place of a commit ([#237](https://github.com/pixelfactoryio/theway/issues/237)) ([bbef5fa](https://github.com/pixelfactoryio/theway/commit/bbef5fa08d72991e0af8240ceef3d79eba80bbb0))
+* **cli:** let a step and a fix use a prompt of another repository by ref ([#235](https://github.com/pixelfactoryio/theway/issues/235)) ([e5d888e](https://github.com/pixelfactoryio/theway/commit/e5d888e76b3742997181409db2f682dfbe53bc7d))
+* **cli:** run a workflow of another repository by ref or through a local pointer ([#236](https://github.com/pixelfactoryio/theway/issues/236)) ([8598918](https://github.com/pixelfactoryio/theway/commit/8598918da49011f524c6c8042889a5f890efe011))
+* **dashboard:** show remote steps, remote fixes and pointers in the workflow editor ([#238](https://github.com/pixelfactoryio/theway/issues/238)) ([a21f9e0](https://github.com/pixelfactoryio/theway/commit/a21f9e07361337df16407a964383616bff8b6589))
+* **release:** ship glibc 2.17 linux builds beside the musl ones ([#242](https://github.com/pixelfactoryio/theway/issues/242)) ([e37aaad](https://github.com/pixelfactoryio/theway/commit/e37aaad51ecae3c56f37808dbd8f8b42d10cf455))
+
+
+### Bug Fixes
+
+* **cli:** serialize lock writes with a home file lock and fix the cache and input checks of remote uses ([#240](https://github.com/pixelfactoryio/theway/issues/240)) ([7e1e104](https://github.com/pixelfactoryio/theway/commit/7e1e10485f7339c4a125078fe94d5111df58ba13))
+* **site:** centre the home page hero and set the install command in a window ([#230](https://github.com/pixelfactoryio/theway/issues/230)) ([6b203b3](https://github.com/pixelfactoryio/theway/commit/6b203b3ea291192fcb05e7502092af242e03e110))
+* **site:** present the agents workflow's review as an example on the home page ([#231](https://github.com/pixelfactoryio/theway/issues/231)) ([86df7a6](https://github.com/pixelfactoryio/theway/commit/86df7a688c1c30c5cc847b8a64e1f84fad9dd116))
+* **site:** set the home page's inline code on a surface and fix its contrast, measures and layout ([#227](https://github.com/pixelfactoryio/theway/issues/227)) ([ecfc18b](https://github.com/pixelfactoryio/theway/commit/ecfc18ba4cf07e157fcbf67879e527d8e9d37690))
+
 ## [0.29.0](https://github.com/pixelfactoryio/theway/compare/v0.28.2...v0.29.0) (2026-12-04)
 
 
