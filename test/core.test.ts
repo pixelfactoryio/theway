@@ -2535,3 +2535,76 @@ test(
   },
   LOCKING,
 )
+
+// ---- A lock entry that holds a local folder, read in place ----
+
+/** A fixture home with `acme/tools@v1` locked by `theway lock --path` to a folder holding the release files. */
+function folderHome(): { dir: string; src: string } {
+  const dir = fixtureHome()
+  const src = home()
+  put(join(src, "prompts", "tag.md"), TAG_PROMPT)
+  put(join(src, "prompts", "fix-tag.md"), FIX_TAG_PROMPT)
+  put(join(src, "workflows", "release.yaml"), RELEASE_YAML)
+  const res = run(dir, "lock", "acme/tools@v1", "--path", src)
+  expect([res.status, res.stdout, res.stderr]).toEqual([0, `acme/tools@v1: uses ${src}\n`, ""])
+  return { dir, src }
+}
+
+const warned = (src: string): string => `theway: warning: acme/tools@v1 is read from ${src}\n`
+
+test("v1beta1: a step of a folder entry resolves from the folder as it is, with one warning", () => {
+  const { dir, src } = folderHome()
+  const text = `${REMOTE_HEAD}${REMOTE_STEP}    on-fail: acme/tools/prompts/fix-tag.md@v1\n    tries: 1\n${REMOTE_STEP}`
+  const res = tWorkflow(dir, text)
+  expect([res.status, res.stderr]).toEqual([0, warned(src)])
+  const doc = JSON.parse(res.stdout) as {
+    steps: (V1beta1Step & { root: string | null; on_fail: { file: string; root: string | null } | null })[]
+  }
+  expect([doc.steps[0]?.file, doc.steps[0]?.root, doc.steps[0]?.on_fail?.root]).toEqual([
+    join(src, "prompts", "tag.md"),
+    src,
+    src,
+  ])
+  put(join(src, "prompts", "tag.md"), TAG_PROMPT.replace("Tag ${{", "Edited ${{"))
+  const edited = JSON.parse(v1beta1(dir, "t").stdout) as { steps: V1beta1Step[] }
+  expect(edited.steps[0]?.runs[0]?.prompt).toBe("Edited v2.\n")
+})
+
+test("v1beta1: a workflow by ref and a pointer of a folder entry warn once, resolved or not", () => {
+  const { dir, src } = folderHome()
+  for (const args of [[RELEASE], [RELEASE, "--input", "version=v2", "--input", "channel=beta", "--compact"]]) {
+    const res = v1beta1(dir, ...args)
+    expect([res.status, res.stderr]).toEqual([0, warned(src)])
+    expect((JSON.parse(res.stdout) as { file: string }).file).toBe(join(src, "workflows", "release.yaml"))
+  }
+  put(join(dir, "workflows", "rel.yaml"), POINTER)
+  const res = v1beta1(dir, "rel")
+  expect([res.status, res.stderr]).toEqual([0, warned(src)])
+  expect((JSON.parse(res.stdout) as { resolved: boolean }).resolved).toBe(false)
+})
+
+test("v1beta1: a workflow that reads no folder prints no warning, nor does the default lookup", () => {
+  const { dir } = folderHome()
+  // Another workflow of the home reads the folder: neither the named nor the default workflow prints its warning.
+  put(join(dir, "workflows", "t.yaml"), `${REMOTE_HEAD}${REMOTE_STEP}`)
+  for (const args of [["agents"], [], ["--input", "change=add-foo"]]) {
+    const res = v1beta1(dir, ...args)
+    expect([res.status, res.stderr]).toEqual([0, ""])
+  }
+})
+
+test("v1beta1: a folder entry whose folder is gone gives its line, and a missing file names the folder", () => {
+  const { dir, src } = folderHome()
+  const missing = tWorkflow(dir, `${REMOTE_HEAD}  - uses: acme/tools/prompts/nope.md@v1\n`)
+  expect([missing.status, missing.stdout, missing.stderr]).toEqual([
+    1,
+    "",
+    `theway: workflows/t.yaml: steps[0].uses: prompts/nope.md not found in acme/tools@v1 (${src})\n`,
+  ])
+  rmSync(src, { recursive: true })
+  const gone = `acme/tools@v1 uses ${src}, which is not a folder`
+  const res = tWorkflow(dir, `${REMOTE_HEAD}${REMOTE_STEP}`)
+  expect([res.status, res.stdout, res.stderr]).toEqual([1, "", `theway: workflows/t.yaml: steps[0].uses: ${gone}\n`])
+  const byRef = v1beta1(dir, RELEASE)
+  expect([byRef.status, byRef.stdout, byRef.stderr]).toEqual([1, "", `theway: ${RELEASE}: ${gone}\n`])
+})
