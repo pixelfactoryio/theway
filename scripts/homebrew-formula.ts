@@ -1,6 +1,7 @@
 /**
  * Prints the Homebrew formula `theway.rb` of a release: `bun scripts/homebrew-formula.ts <version> <SHA256SUMS path>`.
- * The formula installs the prebuilt binary of the machine's platform, picked from the release's four Unix archives.
+ * The formula installs the prebuilt binary of the machine's platform, picked among the release's Unix archives, with
+ * the musl ones on Linux.
  */
 import { existsSync, readFileSync } from "node:fs"
 

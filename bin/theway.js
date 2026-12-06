@@ -10,12 +10,12 @@ import { dirname, join } from "node:path"
 import process from "node:process"
 import { fileURLToPath } from "node:url"
 
-/** The release target of each `<platform>-<arch>` of Node. */
+/** The release target of each `<platform>-<arch>` of Node; on Linux, without its libc, which `libc()` adds. */
 const TARGETS = {
   "darwin-arm64": "aarch64-apple-darwin",
   "darwin-x64": "x86_64-apple-darwin",
-  "linux-x64": "x86_64-unknown-linux-musl",
-  "linux-arm64": "aarch64-unknown-linux-musl",
+  "linux-x64": "x86_64-unknown-linux",
+  "linux-arm64": "aarch64-unknown-linux",
   "win32-x64": "x86_64-pc-windows-msvc",
   "win32-arm64": "aarch64-pc-windows-msvc",
 }
@@ -26,10 +26,20 @@ function fail(message) {
   process.exitCode = 1
 }
 
+/**
+ * The libc of this Linux machine, as rustup tells it: `musl` when `ldd --version` says so, `gnu` otherwise, also when
+ * `ldd` cannot run. musl's `ldd --version` exits 1, so its status is not read.
+ */
+function libc() {
+  const result = spawnSync("ldd", ["--version"], { encoding: "utf-8", shell: false })
+  return `${result.stdout ?? ""}${result.stderr ?? ""}`.includes("musl") ? "musl" : "gnu"
+}
+
 function main() {
   const platform = process.env.THEWAY_LAUNCHER_PLATFORM ?? `${process.platform}-${process.arch}`
-  const target = Object.hasOwn(TARGETS, platform) ? TARGETS[platform] : undefined
-  if (!target) return fail(`no binary for ${platform}`)
+  const base = Object.hasOwn(TARGETS, platform) ? TARGETS[platform] : undefined
+  if (!base) return fail(`no binary for ${platform}`)
+  const target = platform.startsWith("linux-") ? `${base}-${libc()}` : base
 
   const self = realpathSync(fileURLToPath(import.meta.url))
   // npx runs a package from `<npm cache>/_npx/<hash>/node_modules/<package>`.

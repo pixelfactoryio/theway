@@ -18,10 +18,20 @@ arch="$(uname -m)"
 case "$os $arch" in
   "Darwin arm64" | "Darwin aarch64") target=aarch64-apple-darwin ;;
   "Darwin x86_64") target=x86_64-apple-darwin ;;
-  "Linux x86_64" | "Linux amd64") target=x86_64-unknown-linux-musl ;;
-  "Linux aarch64" | "Linux arm64") target=aarch64-unknown-linux-musl ;;
+  "Linux x86_64" | "Linux amd64") target=x86_64-unknown-linux ;;
+  "Linux aarch64" | "Linux arm64") target=aarch64-unknown-linux ;;
   *) fail "no binary for $os $arch" ;;
 esac
+
+# On Linux, the libc picks the build as rustup does: musl when `ldd --version` says so, glibc otherwise, also when
+# there is no `ldd`. musl's `ldd --version` exits 1, so its status is not read.
+if [ "$os" = Linux ]; then
+  libc="$(ldd --version 2>&1)" || true
+  case "$libc" in
+    *musl*) target="$target-musl" ;;
+    *) target="$target-gnu" ;;
+  esac
+fi
 
 for tool in curl tar; do
   command -v "$tool" >/dev/null 2>&1 || fail "$tool is required"

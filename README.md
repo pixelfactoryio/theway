@@ -117,7 +117,7 @@ The whole run, with its spec, tasks and report: [The engineering and develop wor
 
 ## Requirements
 
-- macOS, Linux (x86_64, arm64) or Windows (x64, arm64)
+- macOS, Linux or Windows, on x86_64 or arm64; Linux needs glibc 2.17 or later, or musl
 - Claude Code
 - Node.js, for the npm channel only
 - git
