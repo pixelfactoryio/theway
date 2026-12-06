@@ -2109,6 +2109,70 @@ test("v1beta1: the default of a change input must be a valid change ID", () => {
   )
 })
 
+/** Writes `workflows/t.yaml` with `inputs` and one `prompts/ci.md` step, and runs `theway workflow t` with `args`. */
+function inputsWorkflow(dir: string, inputs: string, ...args: string[]) {
+  put(
+    join(dir, "workflows", "t.yaml"),
+    `version: theway.workflow/v1beta1\ndescription: t\ninputs:\n${inputs}runs-on: agents\nsteps:\n  - uses: prompts/ci.md\n`,
+  )
+  return v1beta1(dir, "t", ...args)
+}
+
+test("v1beta1: an input's pattern checks each --input value, and the document prints pattern and each before value", () => {
+  const dir = fixtureHome()
+  const x = "  x: {description: x, pattern: '^v[0-9]+$'}\n"
+  const ok = inputsWorkflow(dir, x, "--input", "x=v12")
+  expect([ok.status, ok.stderr]).toEqual([0, ""])
+  const input = (JSON.parse(ok.stdout) as { inputs: Record<string, Record<string, unknown>> }).inputs.x
+  expect(Object.keys(input ?? {})).toEqual(["description", "required", "default", "type", "pattern", "each", "value"])
+  expect([input?.pattern, input?.each, input?.value]).toEqual(["^v[0-9]+$", false, "v12"])
+  const compact = inputsWorkflow(dir, x, "--input", "x=v12", "--compact")
+  expect((JSON.parse(compact.stdout) as { inputs: unknown }).inputs).toEqual({ x: input })
+  expect(inputsWorkflow(dir, x, "--input", "x=12")).toMatchObject({
+    status: 1,
+    stdout: "",
+    stderr: "theway: --input x: must match ^v[0-9]+$\n",
+  })
+  expect(inputsWorkflow(dir, x, "--input", "x=").status).toBe(0)
+})
+
+test("v1beta1: pattern and each print their declaration lines, each for its case only", () => {
+  const dir = fixtureHome()
+  const cases: [string, string][] = [
+    ["  x: {description: x, pattern: ''}\n", "inputs.x: pattern must be a non-empty string"],
+    ["  x: {description: x, pattern: '('}\n", "inputs.x: pattern is not a valid regular expression"],
+    ["  x: {description: x, default: '1', pattern: '^v'}\n", "inputs.x: default must match pattern"],
+    ["  x: {description: x, each: yes}\n", "inputs.x: each must be true or false"],
+    [
+      "  a: {description: a, each: true}\n  b: {description: b, each: true}\n",
+      "inputs.b: each is already set by input a",
+    ],
+    [
+      "  x: {description: x, each: true}\n  c: {description: c, type: change}\n",
+      "inputs.x: each is refused beside the type: change input c",
+    ],
+  ]
+  for (const [inputs, line] of cases) {
+    expect([inputs, inputsWorkflow(dir, inputs)]).toMatchObject([
+      inputs,
+      { status: 1, stdout: "", stderr: `theway: workflows/t.yaml: ${line}\n` },
+    ])
+  }
+  const fine = inputsWorkflow(
+    dir,
+    "  c: {description: c, type: change, each: true, default: add-foo, pattern: '^add-'}\n  x: {description: x, default: v1, pattern: '^v'}\n",
+  )
+  expect([fine.status, fine.stderr]).toEqual([0, ""])
+  expect((JSON.parse(fine.stdout) as { inputs: Record<string, { each: boolean }> }).inputs.c?.each).toBe(true)
+})
+
+test("v1beta1: pattern on a prompt header's input stays an unknown key", () => {
+  const dir = fixtureHome()
+  editPrompt(dir, "ci", "model: sonnet\n", "model: sonnet\ninputs:\n  x:\n    description: x\n    pattern: '^a'\n")
+  const res = inputsWorkflow(dir, "  x: {description: x}\n")
+  expect([res.status, res.stderr]).toEqual([1, "theway: prompts/ci.md: inputs.x: unknown key pattern\n"])
+})
+
 test("v1beta1: a name or key with a newline stays on one error line", () => {
   const dir = fixtureHome()
   const input = v1beta1(dir, "agents", "--input", "no\npe=x")

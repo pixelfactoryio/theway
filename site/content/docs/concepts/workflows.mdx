@@ -81,6 +81,8 @@ Inputs are what you give a workflow when you run it, such as the file to test. T
 | `required` | `false` | Boolean |
 | `default` | none | String. Refused with `required: true`. |
 | `type` | `text` | `text` or `change`. A `change` value must be a valid [change ID](./changes.mdx#change-ids), and the workflow runs once per ID. |
+| `pattern` | none | A [regular expression](https://docs.rs/regex/latest/regex/#syntax) the value must match, checked before the run. It is searched in the value: write `^…$` to match the whole value. |
+| `each` | `false` | Boolean. `true` lets the input take several values: one run per value, in order. A run that does not succeed stops the values after it. One input per workflow. |
 
 | Rule | |
 |---|---|
