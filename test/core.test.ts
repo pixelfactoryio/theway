@@ -15,7 +15,7 @@ import { tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
 import { parse } from "yaml"
 import { matrixOf } from "../src/core/language-schema"
-import { escapeRegExp, fixtures, put, THEWAY_BIN } from "./helpers"
+import { escapeRegExp, type Fixtures, fixtures, put, THEWAY_BIN } from "./helpers"
 
 const homes: string[] = []
 
@@ -2308,18 +2308,14 @@ test(
 )
 
 test(
-  "v1beta1: a remote uses that is not locked, not cached, missing from its commit or not of the grammar gives its line",
+  "v1beta1: a remote uses missing from its commit, with a bad header or input, or not of the grammar gives its line",
   () => {
-    const { dir, root, sha } = lockedHome()
+    const { dir, root } = lockedHome()
     // A file of the same path in the home or the project folder is never read for a remote uses.
     put(join(dir, "prompts", "nope.md"), FIX_TAG_PROMPT)
     put(join(dir, "projects", "p", "prompts", "nope.md"), FIX_TAG_PROMPT)
     put(join(root, "prompts", "bad.md"), "no header\n")
     const cases: [string, string][] = [
-      [
-        "  - uses: acme/other/prompts/tag.md@v1\n",
-        "workflows/t.yaml: steps[0].uses: acme/other@v1 is not locked; run theway lock acme/other@v1",
-      ],
       [
         "  - uses: prompts/ci.md\n    on-fail: acme/tools/prompts/nope.md@v1\n    tries: 1\n",
         `workflows/t.yaml: steps[0].on-fail: prompts/nope.md not found in acme/tools@v1 (${root})`,
@@ -2341,15 +2337,174 @@ test(
       const res = tWorkflow(dir, `${REMOTE_HEAD}${steps}`)
       expect([res.status, res.stdout, res.stderr]).toEqual([1, "", `theway: ${line}\n`])
     }
-    rmSync(root, { recursive: true, force: true })
-    const missing = tWorkflow(
-      dir,
-      `${REMOTE_HEAD}  - uses: prompts/ci.md\n    on-fail:\n      uses: acme/tools/prompts/fix-tag.md@v1\n    tries: 1\n`,
-    )
-    expect([missing.status, missing.stderr]).toEqual([
-      1,
-      `theway: workflows/t.yaml: steps[0].on-fail.uses: acme/tools@v1 is locked to ${sha} and ${root} is missing; run theway lock acme/tools@v1\n`,
-    ])
+  },
+  LOCKING,
+)
+
+// ---- A ref locked on its first use ----
+
+type FirstUse = {
+  dir: string
+  fx: Fixtures
+  /** Runs `theway workflow --project p <args>` with the fixture repositories in place of GitHub. */
+  check: (...args: string[]) => { status: number | null; stdout: string; stderr: string }
+  /** What `theway lock` lists. */
+  listing: () => string
+}
+
+/** A fixture home with nothing locked and a fixture base to make repositories in; the caller removes the base. */
+function firstUse(): FirstUse {
+  const dir = fixtureHome()
+  const fx = fixtures()
+  const spawn = (args: string[]) => {
+    const res = spawnSync(THEWAY_BIN, args, { cwd: dir, encoding: "utf-8", env: fx.env(dir) })
+    return { status: res.status, stdout: res.stdout, stderr: res.stderr.replace(/\r\n/g, "\n") }
+  }
+  return {
+    dir,
+    fx,
+    check: (...args) => spawn(["workflow", "--project", "p", ...args]),
+    listing: () => spawn(["lock"]).stdout,
+  }
+}
+
+const lockedLine = (key: string, sha: string): string => `theway: warning: ${key}: locked to ${sha}\n`
+
+test(
+  "v1beta1: a ref that is not locked is locked on its first use with one warning, stays at its commit, and a commit the cache lost is fetched again",
+  () => {
+    const { dir, fx, check, listing } = firstUse()
+    try {
+      const repo = fx.repo("acme", "tools")
+      const sha = repo.commit("one", { "prompts/tag.md": TAG_PROMPT })
+      repo.git("tag", "v1")
+      const root = join(dir, "cache", "acme", "tools", sha)
+      put(join(dir, "workflows", "t.yaml"), `${REMOTE_HEAD}${REMOTE_STEP}${REMOTE_STEP}`)
+
+      const first = check("t", "--compact")
+      expect([first.status, first.stderr]).toEqual([0, lockedLine("acme/tools@v1", sha)])
+      const doc = JSON.parse(first.stdout) as { steps: { file: string; root: string | null }[] }
+      expect(doc.steps.map((s) => [s.file, s.root])).toEqual([
+        [join(root, "prompts", "tag.md"), root],
+        [join(root, "prompts", "tag.md"), root],
+      ])
+      expect(listing()).toBe(`acme/tools@v1  ${sha}  cached\n`)
+
+      // The tag moves: the entry does not, and a check with GitHub out of reach passes, as it fetches nothing.
+      const moved = repo.commit("two", { "prompts/tag.md": TAG_PROMPT.replace("Tag ", "Tag now ") })
+      repo.git("tag", "-f", "v1")
+      expect(moved).not.toBe(sha)
+      const again = v1beta1(dir, "t", "--compact")
+      expect([again.status, again.stderr, again.stdout]).toEqual([0, "", first.stdout])
+
+      rmSync(root, { recursive: true, force: true })
+      const restored = check("t", "--compact")
+      expect([restored.status, restored.stderr, restored.stdout]).toEqual([
+        0,
+        `theway: warning: acme/tools@v1: restored ${sha}\n`,
+        first.stdout,
+      ])
+      expect(listing()).toBe(`acme/tools@v1  ${sha}  cached\n`)
+    } finally {
+      fx.remove()
+    }
+  },
+  LOCKING,
+)
+
+test(
+  "v1beta1: finding the default workflow locks nothing",
+  () => {
+    const { dir, fx, check } = firstUse()
+    try {
+      const repo = fx.repo("acme", "tools")
+      repo.commit("one", { "prompts/tag.md": TAG_PROMPT })
+      repo.git("tag", "v1")
+      put(join(dir, "workflows", "t.yaml"), `${REMOTE_HEAD}${REMOTE_STEP}`)
+      // The default workflow is found among every workflow file, t.yaml included, and is the only one checked for a run.
+      const byDefault = check("--compact")
+      expect([byDefault.status, byDefault.stderr]).toEqual([0, ""])
+      expect((JSON.parse(byDefault.stdout) as { name: string }).name).toBe("develop")
+      expect([existsSync(join(dir, "lock.yaml")), existsSync(join(dir, "cache"))]).toEqual([false, false])
+    } finally {
+      fx.remove()
+    }
+  },
+  LOCKING,
+)
+
+test(
+  "v1beta1: a workflow by ref and a pointer lock on first use the repository they name and each one it uses, in the order read",
+  () => {
+    const { dir, fx, check, listing } = firstUse()
+    try {
+      const tools = fx.repo("acme", "tools")
+      const toolsSha = tools.commit("one", { "prompts/tag.md": TAG_PROMPT })
+      tools.git("tag", "v1")
+      const flows = fx.repo("acme", "flows")
+      const flowsSha = flows.commit("one", {
+        "workflows/release.yaml": `${REMOTE_HEAD}${REMOTE_STEP}`,
+      })
+      flows.git("tag", "v1")
+      const ref = "acme/flows/workflows/release.yaml@v1"
+      const lines = lockedLine("acme/flows@v1", flowsSha) + lockedLine("acme/tools@v1", toolsSha)
+      const listed = `acme/flows@v1  ${flowsSha}  cached\nacme/tools@v1  ${toolsSha}  cached\n`
+
+      const byRef = check(ref, "--compact")
+      expect([byRef.status, byRef.stderr]).toEqual([0, lines])
+      expect((JSON.parse(byRef.stdout) as { name: string }).name).toBe(ref)
+      expect(listing()).toBe(listed)
+
+      for (const key of ["acme/flows@v1", "acme/tools@v1"]) expect(run(dir, "unlock", key).status).toBe(0)
+      expect(listing()).toBe("No repository is locked.\n")
+      put(join(dir, "workflows", "rel.yaml"), `version: theway.workflow/v1beta1\ndescription: Release\nuses: ${ref}\n`)
+      const pointer = check("rel", "--compact")
+      expect([pointer.status, pointer.stderr]).toEqual([0, lines])
+      expect((JSON.parse(pointer.stdout) as { uses: string | null }).uses).toBe(ref)
+      expect(listing()).toBe(listed)
+    } finally {
+      fx.remove()
+    }
+  },
+  LOCKING,
+)
+
+test(
+  "v1beta1: a first use that cannot lock gives the line of theway lock under each use, tries a ref once, and keeps what it locked",
+  () => {
+    const { dir, fx, check, listing } = firstUse()
+    try {
+      const repo = fx.repo("acme", "tools")
+      const sha = repo.commit("one", { "prompts/tag.md": TAG_PROMPT })
+      repo.git("tag", "v1")
+      put(
+        join(dir, "workflows", "t.yaml"),
+        `${REMOTE_HEAD}${REMOTE_STEP}  - uses: acme/none/prompts/tag.md@v1\n  - uses: acme/none/prompts/tag.md@v1\n  - uses: acme/tools/prompts/tag.md@v9\n`,
+      )
+      const res = check("t")
+      expect([res.status, res.stdout]).toEqual([1, ""])
+      const head =
+        lockedLine("acme/tools@v1", sha) +
+        "theway: workflows/t.yaml: steps[1].uses: acme/none@v1: cannot read https://github.com/acme/none\n" +
+        "theway: workflows/t.yaml: steps[2].uses: acme/none@v1: cannot read https://github.com/acme/none\n" +
+        "theway: workflows/t.yaml: steps[3].uses: acme/tools@v9: https://github.com/acme/tools has no tag or branch v9\n"
+      expect(res.stderr.slice(0, head.length)).toBe(head)
+      // What git said of acme/none follows once: the ref was tried once for its two uses.
+      const details = res.stderr.slice(head.length)
+      expect(details).not.toBe("")
+      expect(details).not.toContain("theway:")
+      expect(details.split("\n").filter((l) => l.includes("acme/none")).length < 2).toBe(true)
+      expect(listing()).toBe(`acme/tools@v1  ${sha}  cached\n`)
+      // A workflow by ref has its ref as written as the place.
+      const byRef = check("acme/tools/workflows/release.yaml@v9")
+      expect([byRef.status, byRef.stdout, byRef.stderr]).toEqual([
+        1,
+        "",
+        "theway: acme/tools/workflows/release.yaml@v9: acme/tools@v9: https://github.com/acme/tools has no tag or branch v9\n",
+      ])
+    } finally {
+      fx.remove()
+    }
   },
   LOCKING,
 )
@@ -2500,10 +2655,6 @@ test(
       [
         "acme/tools/workflows/release.md@v1",
         "invalid workflow 'acme/tools/workflows/release.md@v1': must be a workflow name or <owner>/<repo>/<path>.yaml@<ref>",
-      ],
-      [
-        "acme/other/workflows/release.yaml@v1",
-        "acme/other/workflows/release.yaml@v1: acme/other@v1 is not locked; run theway lock acme/other@v1",
       ],
       [
         "acme/tools/workflows/nope.yaml@v1",

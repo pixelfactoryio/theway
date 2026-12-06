@@ -4,7 +4,7 @@ use serde_json::{Value as Json, json};
 
 use crate::dashboard::find_prompt::{PromptHead, find_prompt};
 use crate::ids::ProjectKey;
-use crate::language::schema::prompt_ref;
+use crate::language::schema::{prompt_ref, remote_prompt_ref};
 use crate::yaml::text::{Doc, Node, Value, key_text, scalar_text};
 
 /// The text of a map key: a scalar's text, an alias's value's, else the key's source (a key that is not a scalar
@@ -127,6 +127,7 @@ pub fn step_form(
             json!({
                 "value": value,
                 "prompt": found(prompts, project, raw),
+                "remote": remote_prompt_ref(raw).is_some(),
                 "with": with_form(doc, of),
                 "model": select_value(doc, of.get("model"), of.has("model")),
             })
@@ -139,6 +140,7 @@ pub fn step_form(
             json!({
                 "value": value,
                 "prompt": found(prompts, project, raw),
+                "remote": remote_prompt_ref(raw).is_some(),
                 "with": { "editable": true, "values": [] },
                 "model": null,
             })
@@ -160,6 +162,7 @@ pub fn step_form(
         "valid": true,
         "uses": uses,
         "prompt": found(prompts, project, uses_node.and_then(Node::scalar)),
+        "remote": remote_prompt_ref(uses_node.and_then(Node::scalar)).is_some(),
         "runsOn": select_value(doc, step.get("runs-on"), step.has("runs-on")),
         "model": select_value(doc, step.get("model"), step.has("model")),
         "with": with_form(doc, step),

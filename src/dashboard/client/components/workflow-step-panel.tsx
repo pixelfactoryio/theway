@@ -195,8 +195,10 @@ export function StepEditPanel({
   const prompt = row(form.prompt)
   const withPrompt = prompt !== null && prompt.inputs.length > 0 ? prompt : null
   const onFail = form.onFail
-  const onFailPrompt = row(onFail?.prompt ?? null)
-  const showOnFailModel = onFail !== null && (runsAgents || onFail.model !== null)
+  // A fix of another repository is read here and edited on the YAML tab: its `with` and its model are not shown.
+  const remoteFix = onFail !== null && onFail.remote
+  const onFailPrompt = remoteFix ? null : row(onFail?.prompt ?? null)
+  const showOnFailModel = onFail !== null && !remoteFix && (runsAgents || onFail.model !== null)
   const showTries = onFail !== null || form.tries !== null
   const shown = (field: string): boolean => {
     if (["uses", "runs-on", "matrix", "on-fail"].includes(field)) return true
@@ -267,13 +269,19 @@ export function StepEditPanel({
             id={id("on-fail")}
             value={onFail === null ? null : onFail.value}
             first="None"
-            options={stepPromptNames(prompts, project).map((p) => ({ value: p, label: p }))}
+            options={
+              remoteFix
+                ? [{ value: onFail.value, label: onFail.value }]
+                : stepPromptNames(prompts, project).map((p) => ({ value: p, label: p }))
+            }
+            disabled={remoteFix}
             onChange={(v) => {
               const p = v === null ? null : findPrompt(prompts, project, v)
               if (v !== null && (p === null || !p.header)) return
               void write({ kind: "on-fail", index, prompt: p === null ? null : { name: p.name, project: p.project } })
             }}
           />
+          {remoteFix ? <FieldNote>{ON_YAML}</FieldNote> : null}
         </PanelField>
         {onFail !== null && onFailPrompt !== null
           ? onFailPrompt.inputs.length > 0 && (

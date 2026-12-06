@@ -6,7 +6,7 @@ use crate::ids::{Kind, ProjectKey, StepFileName, WorkflowName};
 use crate::io::shown;
 use crate::language::resolve::WorkflowError;
 use crate::language::{
-    Scope, list_prompt_files, list_workflow_files, marked_path, resolve_workflow_file,
+    FirstUse, Scope, list_prompt_files, list_workflow_files, marked_path, resolve_workflow_file,
     resolve_workflow_ref,
 };
 use crate::step_files::{dirs_of, file_of, searched};
@@ -331,6 +331,7 @@ fn v1beta1_the_null_key_reads_the_global_folders_only_a_key_reads_as_before() {
             None,
             &WorkflowName::of("nope"),
             &IndexMap::new(),
+            None,
             None
         ),
         Err(WorkflowError::Lines(vec![format!(
@@ -370,9 +371,16 @@ fn tries_written_as_a_whole_float_resolves_as_that_integer_a_fraction_is_refused
                 "version: theway.workflow/v1beta1\ndescription: t\nruns-on: agents\nsteps:\n  - uses: prompts/ci.md\n    on-fail: prompts/fix-ci.md\n    tries: {raw}\n"
             ),
         );
-        resolve_workflow_file(&dir, None, &WorkflowName::of("t"), &IndexMap::new(), None)
-            .map(|w| w.steps[0].tries)
-            .map_err(WorkflowError::lines)
+        resolve_workflow_file(
+            &dir,
+            None,
+            &WorkflowName::of("t"),
+            &IndexMap::new(),
+            None,
+            None,
+        )
+        .map(|w| w.steps[0].tries)
+        .map_err(WorkflowError::lines)
     };
     assert_eq!(tries_of("2"), Ok(Some(2)));
     assert_eq!(tries_of("2.0"), Ok(Some(2)));
@@ -408,7 +416,7 @@ fn inputs_of(
         .iter()
         .map(|(n, v)| (n.to_string(), v.to_string()))
         .collect();
-    resolve_workflow_file(dir, None, &WorkflowName::of("t"), &given, None)
+    resolve_workflow_file(dir, None, &WorkflowName::of("t"), &given, None, None)
         .map(|w| {
             w.inputs
                 .into_iter()
@@ -649,8 +657,15 @@ fn pattern_and_each_on_a_prompt_header_input_stay_unknown_keys() {
 fn the_shipped_workflows_resolve_with_no_pattern_and_each_false_on_every_input() {
     let (_t, dir) = fixture_home();
     for name in ["agents", "develop", "engineering", "engineering-light"] {
-        let w = resolve_workflow_file(&dir, None, &WorkflowName::of(name), &IndexMap::new(), None)
-            .unwrap_or_else(|e| panic!("{name}: {:?}", e.lines()));
+        let w = resolve_workflow_file(
+            &dir,
+            None,
+            &WorkflowName::of(name),
+            &IndexMap::new(),
+            None,
+            None,
+        )
+        .unwrap_or_else(|e| panic!("{name}: {:?}", e.lines()));
         assert!(!w.inputs.is_empty(), "{name}");
         assert_eq!((name, w.uses), (name, None));
         for (n, i) in &w.inputs {
@@ -699,6 +714,7 @@ fn steps_of(
         &WorkflowName::of("t"),
         &IndexMap::new(),
         None,
+        None,
     )
     .map_err(WorkflowError::lines)
 }
@@ -728,6 +744,85 @@ fn a_locked_remote_step_resolves_from_the_cache_with_its_root_and_its_file_name_
     assert_eq!(s.runs[0].label, "2.tag");
     assert_eq!(s.runs[0].prompt, "Tag v2, see notes/tag.md.\n");
     assert_eq!(doc.steps[0].root, None);
+}
+
+/// `steps_of` with a `FirstUse`.
+fn steps_met(
+    dir: &Path,
+    steps: &str,
+    first_use: &FirstUse,
+) -> Result<crate::language::document::ResolvedWorkflow, Vec<String>> {
+    put(
+        &dir.join("workflows").join("t.yaml"),
+        &format!(
+            "version: theway.workflow/v1beta1\ndescription: t\nruns-on: agents\nsteps:\n{steps}"
+        ),
+    );
+    resolve_workflow_file(
+        dir,
+        Some(&ProjectKey::of("p")),
+        &WorkflowName::of("t"),
+        &IndexMap::new(),
+        None,
+        Some(first_use),
+    )
+    .map_err(WorkflowError::lines)
+}
+
+#[test]
+fn a_first_use_collects_each_ref_to_lock_once_and_the_check_writes_nothing() {
+    let (_t, dir, root) = remote_home();
+    let lock = fs::read_to_string(dir.join("lock.yaml")).expect("lock");
+    let first_use = FirstUse::default();
+    let keys = |f: &FirstUse| -> Vec<String> { f.take_wanting().iter().map(|r| r.key()).collect() };
+
+    // A ref the lock and the cache hold is not collected.
+    let doc = steps_met(&dir, REMOTE_STEP, &first_use).expect("resolves");
+    assert_eq!(doc.steps[0].root, Some(shown(&root)));
+    assert_eq!(keys(&first_use), Vec::<String>::new());
+
+    // A ref with no entry, used twice, and a locked commit the cache lost: each once, in the order read, with the
+    // lines of a check no lock follows.
+    fs::remove_dir_all(&root).expect("remove");
+    let other = "  - uses: acme/other/prompts/tag.md@v1\n";
+    let lines =
+        steps_met(&dir, &format!("{other}{other}{REMOTE_STEP}"), &first_use).expect_err("refused");
+    assert_eq!(
+        lines,
+        [
+            "workflows/t.yaml: steps[0].uses: acme/other@v1 is not locked; run theway lock acme/other@v1".to_string(),
+            "workflows/t.yaml: steps[1].uses: acme/other@v1 is not locked; run theway lock acme/other@v1".to_string(),
+            format!(
+                "workflows/t.yaml: steps[2].uses: acme/tools@v1 is locked to {SHA} and {} is missing; run theway lock acme/tools@v1",
+                shown(&root)
+            ),
+        ]
+    );
+    assert_eq!(keys(&first_use), ["acme/other@v1", "acme/tools@v1"]);
+    assert_eq!(keys(&first_use), Vec::<String>::new());
+
+    // A ref whose lock failed gives the lock's lines at each use and is not collected again.
+    let repo = crate::lock::refs::RepoRef::parse("acme/other@v1").expect("ref");
+    first_use.failed(
+        &repo,
+        vec!["acme/other@v1: cannot read https://github.com/acme/other".to_string()],
+    );
+    let lines = steps_met(&dir, &format!("{other}{other}"), &first_use).expect_err("refused");
+    assert_eq!(
+        lines,
+        [
+            "workflows/t.yaml: steps[0].uses: acme/other@v1: cannot read https://github.com/acme/other",
+            "workflows/t.yaml: steps[1].uses: acme/other@v1: cannot read https://github.com/acme/other",
+        ]
+    );
+    assert_eq!(keys(&first_use), Vec::<String>::new());
+
+    // Nothing was fetched or written.
+    assert_eq!(
+        fs::read_to_string(dir.join("lock.yaml")).expect("lock"),
+        lock
+    );
+    assert!(!dir.join("cache").join("acme").join("other").exists());
 }
 
 #[test]
@@ -937,7 +1032,7 @@ fn by_ref(
     written: &str,
     pairs: &[(&str, &str)],
 ) -> Result<crate::language::document::ResolvedWorkflow, Vec<String>> {
-    resolve_workflow_ref(dir, written, &given(pairs)).map_err(WorkflowError::lines)
+    resolve_workflow_ref(dir, written, &given(pairs), None).map_err(WorkflowError::lines)
 }
 
 /// Writes `workflows/rel.yaml` holding `text` and resolves it for the project `p` with the `--input` values `pairs`.
@@ -952,6 +1047,7 @@ fn pointer(
         Some(&ProjectKey::of("p")),
         &WorkflowName::of("rel"),
         &given(pairs),
+        None,
         None,
     )
     .map_err(WorkflowError::lines)
@@ -1265,7 +1361,7 @@ fn a_pointer_gives_each_of_its_lines_and_only_those_then_its_target_lines() {
         ])
     );
     // A pointer with no line of its own gives its target's lines, under the target's ref; a pointer to a pointer is
-    // refused there.
+    // refused there, on its `uses` alone.
     put(
         &root.join("workflows").join("ptr.yaml"),
         &format!("{POINTER}with:\n  version: x\n"),
@@ -1273,11 +1369,9 @@ fn a_pointer_gives_each_of_its_lines_and_only_those_then_its_target_lines() {
     let ptr = "acme/tools/workflows/ptr.yaml@v1";
     assert_eq!(
         pointer(&dir, &format!("{head}uses: {ptr}\n"), &[]),
-        Err(vec![
-            format!("{ptr}: uses: a workflow of a repository cannot use another workflow"),
-            format!("{ptr}: runs-on: must be agents or session"),
-            format!("{ptr}: steps: must be a non-empty list"),
-        ])
+        Err(vec![format!(
+            "{ptr}: uses: a workflow of a repository cannot use another workflow"
+        )])
     );
     // A broken lock file gives its own lines in place of the not-locked line.
     put(&dir.join("lock.yaml"), "version: nope\nrepositories: {}\n");

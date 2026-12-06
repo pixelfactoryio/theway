@@ -150,7 +150,7 @@ pub fn list_workflow_files(
             let default = root.as_ref().is_some_and(|r| {
                 r.is_map() && is_default_workflow(r.get("version"), r.get("default"))
             });
-            let result = resolve_workflow_file(home, key, &name, &IndexMap::new(), overlay);
+            let result = resolve_workflow_file(home, key, &name, &IndexMap::new(), overlay, None);
             let v1 = matches!(result, Err(WorkflowError::V1(_)));
             let (doc, errors) = match result {
                 Ok(doc) => (Some(doc), Vec::new()),

@@ -68,12 +68,12 @@ theway workflow tests --input file=src/rate-limit.js   # print resolved
 | `steps` | yes, unless `uses` is set | Non-empty list of [steps](./steps.mdx#steps) |
 | `inputs` | no | Map of input name to declaration. See [Inputs](#inputs). |
 | `default` | no | `true` makes this the workflow that runs without `--workflow`. Only one workflow, across the project and the home, sets it. The shipped `develop` does. |
-| `uses` | no | A workflow of another repository, `<owner>/<repo>/<path>.yaml@<ref>`, that this workflow runs: its inputs, `runs-on` and steps. Refused with `runs-on`, `steps` and `inputs`, and in a workflow of a repository. |
-| `with` | no | Only with `uses`. Map of an input of that workflow to a value, a non-empty string, a number or a boolean, with no reference. The value becomes the input's default, and the input is no longer required. |
+| `uses` | no | A workflow of another repository, `<owner>/<repo>/<path>.yaml@<ref>`, whose inputs, `runs-on` and steps this workflow runs. Refused with `runs-on`, `steps` and `inputs`, and in a workflow of a repository. See [Repositories](./repositories.mdx#workflows-by-ref). |
+| `with` | no | Only with `uses`. Map of an input of that workflow to a non-empty string, a number or a boolean, with no `${{ … }}` reference. The value becomes the input's default, and the input is no longer required. |
 
 Any other key is an error.
 
-A workflow of another repository also runs by ref, `<owner>/<repo>/<path>.yaml@<ref>` in place of a name, once its repository is locked: its `prompts/<name>.md` are files of that repository.
+A workflow of another repository runs by its ref, `<owner>/<repo>/<path>.yaml@<ref>`, instead of a name. See [Workflows by ref](./repositories.mdx#workflows-by-ref).
 
 ## Inputs
 
@@ -85,8 +85,8 @@ Inputs are what you give a workflow when you run it, such as the file to test. T
 | `required` | `false` | Boolean |
 | `default` | none | String. Refused with `required: true`. |
 | `type` | `text` | `text` or `change`. A `change` value must be a valid [change ID](./changes.mdx#change-ids), and the workflow runs once per ID. |
-| `pattern` | none | A [regular expression](https://docs.rs/regex/latest/regex/#syntax) the value must match, checked before the run. It is searched in the value: write `^…$` to match the whole value. |
-| `each` | `false` | Boolean. `true` lets the input take several values: one run per value, in order. A run that does not succeed stops the values after it. One input per workflow. |
+| `pattern` | none | A [regular expression](https://docs.rs/regex/latest/regex/#syntax) the value must match, checked before the run. It matches anywhere in the value. Write `^…$` to match the whole value. |
+| `each` | `false` | Boolean. `true` lets the input take several values: one run per value, in order. A blocked or failed run stops the values after it. Only one input of a workflow sets it, and none beside another input of `type: change`. |
 
 | Rule | |
 |---|---|
@@ -110,8 +110,8 @@ theway reads the workflow and every prompt it uses, and refuses to start a run w
 | | |
 |---|---|
 | When | Before the first step of [`/theway:workflow`](../commands/workflow.mdx), with [`theway workflow`](../cli.mdx#workflow), and in the [workflow editor](../dashboard.mdx) while you edit. |
-| Catches | A prompt that does not exist. A value the prompt does not declare, or a required one that is missing. A fix with no `tries`, or `tries` with no fix. An agent step with no model. An unknown key. A repository that is not locked, or whose commit is missing from the cache. |
-| Says | The file, the place in it and the problem, in one line. |
+| Catches | A prompt that does not exist. A value the prompt does not declare, or a required one that is missing. A fix with no `tries`, or `tries` with no fix. An agent step with no model. An unknown key. A ref that cannot be locked on its first use. In the workflow editor, a ref that is not locked or whose commit is missing from the cache. |
+| Says | The file, the place in it and the problem, in one line, followed by git's lines for a failed fetch. |
 | Settles | The file used for each workflow and prompt, the label of each step and the value of each input. The run executes that resolved form. |
 
 ```text
@@ -165,4 +165,4 @@ theway: workflows/<name>.yaml: theway.workflow/v1 is no longer read: rewrite it 
 
 ## See also
 
-[Steps and prompts](./steps.mdx), [Results and failure handling](./results.mdx), [`/theway:workflow`](../commands/workflow.mdx), [A workflow of your own](../examples/own-workflow.mdx).
+[Steps and prompts](./steps.mdx), [Results and failure handling](./results.mdx), [Repositories](./repositories.mdx), [`/theway:workflow`](../commands/workflow.mdx), [A workflow of your own](../examples/own-workflow.mdx).

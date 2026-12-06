@@ -133,7 +133,7 @@ The single-file command modules: `archive`, `context`, `list`, `lock`, `next_id`
 
 #### `commands::lock`
 
-`theway lock`: each ref locked to a commit and its commit written into the cache, a locked commit the cache lost restored, an entry moved only with `--update` (with the file list of the move), or the entries listed.
+`theway lock`: each ref locked to a commit and its commit written into the cache, or with `--path` to a local folder, a locked commit the cache lost restored, an entry moved only with `--update` (with the file list of the move), or the entries listed.
 
 **Architecture Invariant:** writes only `<home>/lock.yaml` and under `<home>/cache/`, through `lock`; the lock file is written after each ref that changed it, never before the ref's cache folder is in place.
 
@@ -169,9 +169,9 @@ The single-file command modules: `archive`, `context`, `list`, `lock`, `next_id`
 
 #### `commands::workflow`
 
-`theway workflow`: one workflow, checked and resolved, as JSON.
+`theway workflow`: one workflow, checked and resolved, as JSON. Each ref the check found not locked is locked on this first use, and each locked commit the cache lost is fetched again, through `lock::plain`; the workflow is then resolved again, until no ref is left to lock.
 
-**Architecture Invariant:** reads only.
+**Architecture Invariant:** writes only `<home>/lock.yaml` and under `<home>/cache/`, through `lock`, and only for a ref on its first use or a locked commit the cache lost.
 
 #### `commands::init`
 
@@ -221,7 +221,7 @@ A prompt file: its header, its declared inputs and their kinds, and its body, pa
 
 #### `language::step`
 
-One step of a workflow file checked by `check_step`: its prompt, its `with` inputs, its matrix, its runs and its `on-fail`.
+One step of a workflow file checked by `check_step`: its prompt, its `with` inputs, its matrix, its runs and its `on-fail`. `FirstUse` collects the refs a check found not locked, for its caller to lock, and holds the error lines of the locks that failed.
 
 #### `language::resolve`
 
@@ -264,6 +264,12 @@ The cache folders `<home>/cache/<owner>/<repo>/<sha>/`: whether a commit is in t
 `Scratch`, the `.tmp-` folder under `<home>/cache` where the `git` processes of one ref run, removed when dropped: `resolve` (one `git ls-remote`, a tag over a branch) and `write_commit` (a fetch of one commit by SHA into a bare repository, a checkout into a folder without `.git`, one rename into place).
 
 **Architecture Invariant:** every `git` process gets stdin null, `GIT_TERMINAL_PROMPT=0`, `GIT_LFS_SKIP_SMUDGE=1`, `submodule.recurse=false` and an empty `core.hooksPath`; no shell, no other program, no timeout.
+
+#### `lock::plain`
+
+`lock_plain`, one ref locked with no option, as `theway lock <owner>/<repo>@<ref>` and the first use of a ref by `theway workflow` do: a ref with no entry is locked to the commit it names, and a locked commit the cache lost is fetched again.
+
+**Architecture Invariant:** never moves an entry to another commit; the lock file is written only for a new entry, after its commit is in the cache.
 
 ### `install`
 

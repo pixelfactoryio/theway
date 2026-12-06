@@ -9,20 +9,20 @@ A step is one job in the process, with a clear end, such as "implement the tasks
 
 | Key | Value |
 |---|---|
-| `uses` | Required. The [prompt](#prompts) the step runs: `prompts/<name>.md`, or a prompt of another repository by ref, `<owner>/<repo>/<path>.md@<ref>`, locked with `theway lock`. |
+| `uses` | Required. The [prompt](#prompts) the step runs, `prompts/<name>.md`, or a prompt of [another repository](./repositories.mdx) by ref, `<owner>/<repo>/<path>.md@<ref>`. |
 | `with` | Values for the prompt's inputs. Each key is declared by the prompt. Each value is a string, a number or a boolean. |
 | `runs-on` | `agents` or `session`. Overrides the workflow's. See [Session or agents](#session-or-agents). |
 | `model` | `opus`, `sonnet` or `haiku`. Overrides the prompt's. |
 | `matrix` | One key with a non-empty list of strings. See [Matrix](#matrix). |
-| `on-fail` | The fix that runs when the step fails. Either a prompt, `prompts/<name>.md` or `<owner>/<repo>/<path>.md@<ref>`, or a map of `uses`, `with` and `model`. See [Failure handling](./results.mdx#failure-handling). |
+| `on-fail` | The fix that runs when the step fails. Either a prompt (`prompts/<name>.md` or `<owner>/<repo>/<path>.md@<ref>`) or a map of `uses`, `with` and `model`. See [Failure handling](./results.mdx#failure-handling). |
 | `tries` | How many times `on-fail` runs, at most. 1 to 10. Required with `on-fail`, refused without it. |
 
 | Rule | |
 |---|---|
 | Order | Steps run in file order. A step does not choose the next step. |
 | Given to a step | Its prompt, the values of `with`, and the [reports](./results.mdx#reports) of the steps before it. |
-| Label | `<n>.<prompt>`, by position. The third step, which uses `prompts/review.md`, is `3.review`. Its matrix runs are `3.review[<value>]`. A prompt of another repository is named by its file: `acme/tools/prompts/tag.md@v2` gives `<n>.tag`. |
-| A prompt of another repository | Read from the commit `<home>/lock.yaml` records for its ref, in `<home>/cache/`. A relative path in it is read from that repository only, never from the project folder or the theway home. |
+| Label | `<n>.<prompt>`, by position. The third step, which uses `prompts/review.md`, is `3.review`. Its matrix runs are `3.review[<value>]`. For a prompt of another repository, `<prompt>` is its file name: `acme/tools/prompts/tag.md@v2` gives `<n>.tag`. |
+| A prompt of another repository | Read from the commit `<home>/lock.yaml` records for its ref, in `<home>/cache/`. For its relative paths, see [Paths in a prompt of another repository](./repositories.mdx#paths-in-a-prompt-of-another-repository). |
 
 ## Prompts
 
@@ -70,4 +70,4 @@ A matrix runs one step several times, once per value in its list. Some jobs are 
 
 ## See also
 
-[Workflows](./workflows.mdx), [Results and failure handling](./results.mdx), examples: [a workflow of your own](../examples/own-workflow.mdx), [a failed step and its fix](../examples/workflow.mdx).
+[Workflows](./workflows.mdx), [Results and failure handling](./results.mdx), [Repositories](./repositories.mdx), examples: [a workflow of your own](../examples/own-workflow.mdx), [a failed step and its fix](../examples/workflow.mdx).

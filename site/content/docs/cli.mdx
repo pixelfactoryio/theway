@@ -18,6 +18,7 @@ theway standards <engineering|develop|document> [--project <key>]
 theway context <engineering|develop|document> [<change-id>] [--project <key>]
 theway workflow [<name>] [--input <name>=<value>]... [--compact] [--project <key>]
 theway lock [--update] [<owner>/<repo>@<ref>...]
+theway lock <owner>/<repo>@<ref> --path <dir>
 theway unlock <owner>/<repo>@<ref>...
 theway dashboard [--port <n>]
 theway authority
@@ -58,12 +59,12 @@ Other variables are under [Other locations](./installation.mdx#other-locations).
 
 A project's files are in `<home>/projects/<key>/`. [`theway project`](#project) prints the key.
 
-The home also holds the lock of other repositories, written by [`theway lock`](#lock) and [`theway unlock`](#unlock):
+The home holds the lock of other repositories, written by [`theway lock`](#lock), [`theway unlock`](#unlock) and [`theway workflow`](#workflow) on a ref's first use or for a commit missing from the cache:
 
 | Path | Holds |
 |---|---|
-| `<home>/lock.yaml` | Each `<owner>/<repo>@<ref>` locked to one commit SHA, for the whole home |
-| `<home>/cache/<owner>/<repo>/<sha>/` | The files of a locked commit, without `.git`. Disposable: `theway lock` writes it again from the lock |
+| `<home>/lock.yaml` | Each `<owner>/<repo>@<ref>` locked to one commit SHA or a local folder, for the whole home |
+| `<home>/cache/<owner>/<repo>/<sha>/` | The files of a locked commit, without `.git`. `theway lock <owner>/<repo>@<ref>`, or the next `theway workflow` that uses the ref, writes it again from the lock |
 
 ## install
 
@@ -409,7 +410,10 @@ Checks a [workflow](./concepts/workflows.mdx) and the prompts of its steps, and 
 | `--compact` | Leaves out the prompt text, the descriptions and `with` as written |
 
 - A step's `prompts/<name>.md` is read from the project folder first, then from the home. `*.default.yaml` and `*.default.md` files are never read.
-- A step's `<owner>/<repo>/<path>.md@<ref>` is read from `<home>/cache/`, at the commit `<home>/lock.yaml` records for `<owner>/<repo>@<ref>`. Nothing is fetched: run [`theway lock`](#lock) first.
+- A step's `<owner>/<repo>/<path>.md@<ref>` is read from `<home>/cache/`, at the commit `<home>/lock.yaml` records for `<owner>/<repo>@<ref>`.
+- A ref that is not locked is locked on this first use, as [`theway lock <owner>/<repo>@<ref>`](#lock) does: the entry is added at the commit the ref names and that commit is written to the cache. A locked commit missing from the cache is fetched again at the locked SHA. An entry never moves.
+- This applies to every ref of the printed workflow: its steps and fixes, the workflow a ref `<name>` or a pointer names, and that workflow's steps and fixes. Finding the workflow with `default: true` fetches nothing.
+- Each ref locked or fetched again prints one warning on stderr, whether the check then passes or not: `theway: warning: {key}: locked to {sha}` or `theway: warning: {key}: restored {sha}`.
 - In a workflow of a repository, a step's `prompts/<name>.md` is read from that repository only.
 - Each step and each `on_fail` has `root`: the folder of its prompt's repository in the cache, or `null` for a prompt of the project or the home.
 - A workflow whose root has `uses` prints the steps, inputs and `runs_on` of the workflow it points to, its `with` values as the inputs' defaults. Its `name`, `file`, `description` and `default` are its own.
@@ -463,19 +467,17 @@ theway: workflows/agents.yaml and workflows/develop.yaml both set default: true
 theway: workflows/w.yaml: not found in <home>/projects/<key>/workflows or <home>/workflows
 theway: workflows/w.yaml: steps[0].uses: prompts/nope.md not found in <home>/projects/<key>/prompts or <home>/prompts
 theway: prompts/open-pr.md: body: ${{ inputs.nope }} names no input of this prompt
-theway: workflows/w.yaml: steps[0].uses: acme/tools@v2 is not locked; run theway lock acme/tools@v2
-theway: workflows/w.yaml: steps[0].uses: acme/tools@v2 is locked to <sha> and <home>/cache/acme/tools/<sha> is missing; run theway lock acme/tools@v2
+theway: workflows/w.yaml: steps[0].uses: acme/tools@v2: cannot read https://github.com/acme/tools
+theway: workflows/w.yaml: steps[0].uses: acme/tools@v2: https://github.com/acme/tools has no tag or branch v2
 theway: workflows/w.yaml: steps[0].uses: prompts/tag.md not found in acme/tools@v2 (<home>/cache/acme/tools/<sha>)
 theway: invalid workflow 'acme/tools/x.md@v2': must be a workflow name or <owner>/<repo>/<path>.yaml@<ref>
-theway: acme/tools/workflows/release.yaml@v2: acme/tools@v2 is not locked; run theway lock acme/tools@v2
-theway: acme/tools/workflows/release.yaml@v2: acme/tools@v2 is locked to <sha> and <home>/cache/acme/tools/<sha> is missing; run theway lock acme/tools@v2
+theway: acme/tools/workflows/release.yaml@v2: acme/tools@v2: cannot read https://github.com/acme/tools
 theway: acme/tools/workflows/release.yaml@v2: workflows/release.yaml not found in acme/tools@v2 (<home>/cache/acme/tools/<sha>)
 theway: acme/tools/workflows/release.yaml@v2: uses: a workflow of a repository cannot use another workflow
 theway: acme/tools/workflows/release.yaml@v2: steps[0].uses: prompts/tag.md not found in <home>/cache/acme/tools/<sha>/prompts
 theway: workflows/w.yaml: uses: must be <owner>/<repo>/<path>.yaml@<ref>
 theway: workflows/w.yaml: steps: refused together with uses
 theway: workflows/w.yaml: with: needs uses
-theway: workflows/w.yaml: uses: acme/tools@v2 is not locked; run theway lock acme/tools@v2
 theway: workflows/w.yaml: with: must be a map of input name to a value
 theway: workflows/w.yaml: with: acme/tools/workflows/release.yaml@v2 declares no input nope
 theway: workflows/w.yaml: with.x: must be a non-empty string, a number or a boolean
@@ -495,6 +497,8 @@ theway: --input change: required input is not given
 theway: workflows/w.yaml: theway.workflow/v1 is no longer read: rewrite it as theway.workflow/v1beta1
 ```
 
+A ref that cannot be locked on its first use prints the error line of [`theway lock`](#lock) after the file and the place of the ref. Git's own error lines follow the error lines.
+
 To fix the last error, rewrite the file as [Moving from v1](./concepts/workflows.mdx#moving-from-v1) says. Without `<name>`, a `.yaml` file whose name is invalid is skipped with a warning.
 
 ```text
@@ -508,7 +512,7 @@ theway lock [--update] [<owner>/<repo>@<ref>...]
 theway lock <owner>/<repo>@<ref> --path <dir>
 ```
 
-Locks a ref of a GitHub repository to one commit and fetches that commit's files into the cache. `<owner>/<repo>@<ref>` names `https://github.com/<owner>/<repo>` at a tag, a branch or a full commit SHA.
+Locks a ref of a GitHub repository to one commit and fetches that commit's files into the cache. `<owner>/<repo>@<ref>` names `https://github.com/<owner>/<repo>` at a ref. See [Repositories](./concepts/repositories.mdx).
 
 | Part | Rule |
 |---|---|
@@ -516,11 +520,11 @@ Locks a ref of a GitHub repository to one commit and fetches that commit's files
 | `<repo>` | Letters, digits, `.`, `-` and `_`; not `.` or `..`; does not start with `-` |
 | `<ref>` | Letters, digits, `.`, `_`, `-`, `/` and `+`; starts with a letter or a digit; no `..`, no `//`; does not end with `/` or `.` |
 
-A `<ref>` of 40 lowercase hexadecimal digits is a commit SHA. Any other `<ref>` is a tag or a branch; a tag wins over a branch of the same name. Every argument is checked first. The refs are then handled in order, and the lock file is written after each ref that changed it. The first failure stops the command with exit 1; what was done before it stays.
+A `<ref>` of 40 lowercase hexadecimal digits is a commit SHA. Any other `<ref>` is a tag or a branch, and a tag wins over a branch of the same name. Every argument is checked first. The refs are then handled in order, and the lock file is written after each ref that changed it. The first failure stops the command with exit 1 and keeps what was done before it.
 
 | Entry | `--update` | State | Does | Prints |
 |---|---|---|---|---|
-| Absent | Either | | Resolves the ref, writes the cache, adds the entry | `{key}: locked to {sha}` |
+| Absent | Either | | Adds the entry at the commit the ref names and writes that commit to the cache | `{key}: locked to {sha}` |
 | Present | No | Commit in the cache | Nothing | `{key}: already locked to {sha}` |
 | Present | No | Commit not in the cache | Writes the cache from the locked SHA, without resolving the ref | `{key}: restored {sha}` |
 | Present | Yes | Resolves to the locked SHA, in the cache | Nothing | `{key}: already at {sha}` |
@@ -528,6 +532,7 @@ A `<ref>` of 40 lowercase hexadecimal digits is a commit SHA. Any other `<ref>` 
 | Present | Yes | Resolves to another SHA | Writes the new commit's cache, replaces the entry, removes the old commit's folder when no entry names it | `{key}: {old} -> {new}`, then the file list |
 
 - Without `--update`, an entry never moves, even when its tag or branch has moved.
+- [`theway workflow`](#workflow) adds an absent entry and restores a commit missing from the cache, as `theway lock` without `--update` does, for the refs of the workflow it checks.
 - With no ref, lists the entries sorted by key, as `{key}  {sha}  cached` or `{key}  {sha}  missing`. With `--update` and no ref, updates every entry in key order. With no entry, both print `No repository is locked.`
 - The file list compares the old and the new commit file by file. It prints the added files, then the changed ones, then the removed ones, each group sorted by path. When no file differs it prints `  no file changed`. When the old commit is not in the cache it prints `  no file list: {old} is not in the cache`.
 
@@ -538,9 +543,9 @@ acme/release-tools@v2: 41d0a7c9e25b8f1364a0d7e9b2c5f8a1d3e6b790 -> 9c1e2f3a4b5c6
   removed  workflows/old.yaml
 ```
 
-The fetch runs `git` on your machine, with your git configuration and credentials: a repository your `git` can read is one theway can lock. theway turns your hooks off and never prompts. Symlinks are written as regular files, holding their target. Submodule and LFS content is not fetched. A `git` process runs until it ends: interrupt a hung network call yourself. Nothing runs this command for you: `/theway:workflow` and the dashboard never do.
+The fetch runs your `git`, with your git configuration and credentials, your hooks turned off and no prompt. A hung `git` process has no timeout: interrupt it. `/theway:workflow` never runs this command: its check runs the same fetch on a ref's first use. The dashboard fetches nothing. Symlinks, submodules and LFS: see [The cache](./concepts/repositories.mdx#the-cache).
 
-`lock.yaml`, written whole, entries sorted by key. A comment written in it by hand is not kept.
+`lock.yaml` is written whole, with entries sorted by key. A comment added by hand is not kept.
 
 ```yaml
 version: theway.lock/v1beta1
@@ -562,7 +567,7 @@ theway: {key}: cannot write <home>/cache/<owner>/<repo>/<sha>
 
 ### A local folder in place of a commit
 
-`--path <dir>` locks one ref to a folder of your machine instead of a commit, to try prompts and workflows before they are pushed, or before the repository exists on GitHub. Workflows keep their real refs: every `uses` of that `<owner>/<repo>@<ref>` reads the folder in place, as it is at that moment. Nothing is fetched, nothing is copied into the cache, and `git` is not run.
+`--path <dir>` locks one ref to a folder on your machine instead of a commit, to try prompts and workflows before they are pushed or before the repository exists on GitHub. Workflows keep their refs, and every ref to that `<owner>/<repo>@<ref>` is read from the folder as it is at that moment. `git` is not run and the cache is not written.
 
 ```yaml
 version: theway.lock/v1beta1
@@ -571,7 +576,7 @@ repositories:
     path: /Users/you/code/release-tools
 ```
 
-- `<dir>` is made absolute against the current directory and must be an existing folder. The repository need not exist on GitHub, and the ref need not exist in it.
+- `<dir>` is made absolute against the current directory and must be an existing folder. The ref need not exist on GitHub.
 - An entry holds `sha` or `path`, never both. `path` is an absolute path.
 - When the entry held a commit, that commit's folder in the cache is removed unless another entry names it.
 - The folder is the repository's root: `root` in the resolved workflow is the folder. A symlink inside it is followed.
@@ -585,7 +590,7 @@ repositories:
 | `theway lock` | Lists the entry | `{key}  {dir}  folder`, or `{key}  {dir}  missing` when the folder is gone |
 | `theway unlock {key}` | Removes the entry, never the folder | `{key}: unlocked` |
 
-`theway workflow` prints a warning for each such repository the printed workflow reads, so a run on unpublished files is never silent. The exit code does not change. The lookup of the default workflow and the dashboard print none.
+`theway workflow` prints a warning for each such repository the printed workflow reads. The exit code does not change. The dashboard prints none.
 
 ```text
 theway: warning: acme/release-tools@v2 is read from /Users/you/code/release-tools
@@ -599,16 +604,16 @@ theway: --path and --update are refused together
 theway: {dir} is not a folder
 ```
 
-`theway workflow` gives these lines with exit 1. A file missing from the folder gives the `not found in {key} ({root})` line of a commit, with the folder as `{root}`.
+`theway workflow` exits 1 with these lines:
 
 ```text
 theway: workflows/w.yaml: steps[0].uses: acme/release-tools@v2 uses {dir}, which is not a folder
 theway: workflows/w.yaml: steps[0].uses: prompts/tag.md not found in acme/release-tools@v2 ({dir})
 ```
 
-### The lock file's lines
+### Errors in `lock.yaml`
 
-A `lock.yaml` with any of these lines stops `lock` and `unlock` with all of them, and nothing changes:
+When `lock.yaml` has any of these errors, `lock`, `unlock` and `theway workflow` print all of them and exit 1, and nothing changes:
 
 ```text
 theway: lock.yaml: cannot be read: <error>
@@ -630,7 +635,7 @@ theway: lock.yaml: repositories.<key>.path: must be an absolute path
 theway unlock <owner>/<repo>@<ref>...
 ```
 
-Removes refs from the lock. Every argument is checked against the grammar of [`lock`](#lock) and against the lock before anything changes. For each, the entry is removed and the line `{key}: unlocked` printed. Its commit's folder is removed when no remaining entry names the same owner and repository, compared ignoring case, and the same SHA. `<home>/cache/<owner>/<repo>` and `<home>/cache/<owner>` go when they are left empty.
+Removes refs from the lock. Every argument is checked against the grammar of [`lock`](#lock) and against the lock before anything changes. For each, the entry is removed and `{key}: unlocked` printed. Its commit's folder in the cache is removed when no remaining entry names that commit of the repository.
 
 Exit 1, with the lines of `lock.yaml` under [`lock`](#lock):
 

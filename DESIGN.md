@@ -689,7 +689,7 @@ The public site (`site/`, a static Next.js export on GitHub Pages with Fumadocs 
 - Every file edited whole in one Geist Mono 14/20 source editor over a 28px status bar (a Markdown file's `Source | Preview` switch in it); Discard and Save ⌘S always at the tab row's right, disabled while there is nothing to do.
 - Documents at 17/24 in a 36rem column; a 22/28 title only over a workflow's Editor and History, never above a file.
 - A root that grows with the window: 16px up to 1280px wide, 17px at 1920, 18px from 2560; every size grows with it.
-- Facts in stacked property cards at the right: hairline, 8px corners, a 40px header on a half-strength band tint.
+- Facts in stacked property cards at the right: hairline, 8px corners, a 40px header on a half-strength band tint; a long meta after the title (a step's ref) is cut with an ellipsis, the title is not.
 - Flat panels; shadows only on the work area, cards and what floats.
 - The site: one 1344px column on the ground, a 52px headline (36px on a phone), the workflow demo across the column, panels with 10px corners and shadow sm; the docs' page on one inset panel beside the sidebar on the ground; a fixed 16px root.
 
@@ -986,6 +986,13 @@ Built on React Flow (`@xyflow/react`), its base styles in their own CSS layer.
 - **Add a step:** a round 20px "+" on `--card`, shadow xs, shown at rest on every line and under the last card.
 - **Minimap:** 160 × 100px, `--card`, a hairline, 8px corners, shadow md; nodes in `--border` (the selected one in `--ring`) with 3px corners, the area outside the view masked by `--canvas` at 70%.
 - **Fade and attribution:** cards and lines fade out over the canvas's last 40px (clear under 24px); React Flow's attribution sits there on the 16px gutter in `text-xs` secondary ink, on no background.
+- **Read on the YAML tab:** what the Editor tab cannot edit is read there under an `info` notice strip (`StateNotice`), the body `Edit it on the YAML tab.`, and edited on the YAML tab.
+  - A file with YAML anchors: `This file uses YAML anchors`; the canvas has no "+" and no step menu, the panel is the read-only Workflow or Step card.
+  - A selected step that uses a prompt of another repository: `This step uses a prompt of another repository`; its panel is the read-only Step card, its name the ref in mono; its card keeps its menu, which moves and removes it.
+- **No canvas:** when the Editor tab draws nothing, a page-size state block (`StateBlock`) stands in place of the canvas: a title, one line in mono `text-xs`, and an `Open YAML` outline button.
+  - A file that cannot be drawn: `This file cannot be drawn`, with the reason.
+  - A workflow that points to a workflow of another repository: `This workflow runs a workflow of another repository`, with its ref. The steps, where they run and the inputs are that workflow's: the read-only Workflow card has a `Uses` row with the ref in mono `text-xs` and no `Runs on` or `Inputs` row, and Details has no `Steps` or `Runs on` row.
+- **A fix of another repository** on a step the panel edits: the On fail select is disabled and shows the ref, with no `(invalid)` suffix, and `Edit this value on the YAML tab.` under it in `text-xs` secondary ink (`ON_YAML`, the note of every control that cannot show its value); the fix's `with` fields and model are not shown, and Tries stays editable.
 
 ### Documents
 
