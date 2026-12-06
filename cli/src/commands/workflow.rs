@@ -114,6 +114,14 @@ fn resolve_locking<T, E>(
     }
 }
 
+/// The workflow `theway workflow` prints.
+enum Wanted<'w> {
+    /// A workflow file of the project or the home: the project and the workflow's name.
+    File(ProjectKey, WorkflowName),
+    /// A workflow of a repository, by its ref as written.
+    Ref(&'w str),
+}
+
 /// `theway workflow [<name>] [--project <key>] [--input <name>=<value>]… [--compact]`: one
 /// `theway.workflow/v1beta1` workflow, checked and resolved, as JSON; the one that sets `default: true` when no name
 /// is given. A name holding a `/` is a workflow of a repository by ref, `<owner>/<repo>/<path>.yaml@<ref>`.
@@ -130,30 +138,31 @@ pub fn cmd_workflow(
     given: &[String],
     compact: bool,
 ) -> Result<(), CliError> {
-    let remote = wanted.filter(|w| w.contains('/'));
-    let key = match remote {
-        Some(_) => None,
-        None => Some(project_key(env, over, &mut warning)?),
-    };
-    let wanted = match remote {
-        Some(_) => None,
-        None => wanted.map(parse_workflow_name).transpose()?,
-    };
     let home = &env.home;
-    let inputs = parse_inputs(given)?;
     let lines = |errors: Vec<String>| CliError::Lines {
         errors,
         details: Vec::new(),
     };
-    let name = match (&key, wanted) {
-        (None, _) => None,
-        (Some(_), Some(name)) => Some(name),
-        (Some(key), None) => Some(default_name(home, key).map_err(lines)?),
+    // The project key, then the name, then the `--input` options, then the default workflow: the first that fails
+    // gives the error.
+    let (wanted, inputs) = match wanted {
+        Some(written) if written.contains('/') => (Wanted::Ref(written), parse_inputs(given)?),
+        named => {
+            let key = project_key(env, over, &mut warning)?;
+            let named = named.map(parse_workflow_name).transpose()?;
+            let inputs = parse_inputs(given)?;
+            let name = match named {
+                Some(name) => name,
+                None => default_name(home, &key).map_err(lines)?,
+            };
+            (Wanted::File(key, name), inputs)
+        }
     };
-    // A workflow of the project or the home has a name and a key here; a workflow by ref has neither.
-    let resolve = |first_use: Option<&FirstUse>| match &name {
-        Some(name) => resolve_workflow_file(home, key.as_ref(), name, &inputs, None, first_use),
-        None => resolve_workflow_ref(home, remote.unwrap_or_default(), &inputs, first_use),
+    let resolve = |first_use: Option<&FirstUse>| match &wanted {
+        Wanted::File(key, name) => {
+            resolve_workflow_file(home, Some(key), name, &inputs, None, first_use)
+        }
+        Wanted::Ref(written) => resolve_workflow_ref(home, written, &inputs, first_use),
     };
     let (resolved, details) = resolve_locking(home, &resolve)?;
     let doc = resolved.map_err(|e| CliError::Lines {

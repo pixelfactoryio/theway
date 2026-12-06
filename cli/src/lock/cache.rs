@@ -8,6 +8,7 @@ use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::file::Lock;
 use super::guard::HomeLock;
 use super::refs::RepoRef;
 use crate::error::CliError;
@@ -52,12 +53,7 @@ pub fn is_cached(home: &Path, repo: &RepoRef, sha: &str) -> bool {
 /// Removes the folder of the commit `sha` of `repo`, then `<home>/cache/<owner>/<repo>` and `<home>/cache/<owner>`
 /// when they are left empty. The folder is first moved to a `.tmp-` name under `<home>/cache` with one rename, then
 /// deleted: a removal that stops part-way leaves the commit whole, or out of the cache.
-pub fn remove_commit(
-    home: &Path,
-    _held: &HomeLock,
-    repo: &RepoRef,
-    sha: &str,
-) -> Result<(), CliError> {
+fn remove_commit(home: &Path, _held: &HomeLock, repo: &RepoRef, sha: &str) -> Result<(), CliError> {
     let dir = commit_dir(home, repo, sha);
     if is_dir(&dir) {
         let gone = temp_dir(home)?;
@@ -71,6 +67,21 @@ pub fn remove_commit(
         remove_if_empty(owner);
     }
     Ok(())
+}
+
+/// Removes the folder of the commit `sha` of `repo`, as `remove_commit` does, unless an entry of `lock` still names
+/// it (owner and repository compared ignoring ASCII case). Called once `lock` is written.
+pub fn drop_unnamed(
+    home: &Path,
+    held: &HomeLock,
+    lock: &Lock,
+    repo: &RepoRef,
+    sha: &str,
+) -> Result<(), CliError> {
+    if lock.names_commit(repo, sha) {
+        return Ok(());
+    }
+    remove_commit(home, held, repo, sha)
 }
 
 /// How a file differs between two commits.
