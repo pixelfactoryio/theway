@@ -2,6 +2,7 @@
 
 use super::{Lock, Pin, check_lock, lock_text, read_lock, write_lock};
 use crate::error::CliError;
+use crate::lock::guard::HomeLock;
 use crate::lock::refs::RepoRef;
 
 const A: &str = "41d0a7c9e25b8f1364a0d7e9b2c5f8a1d3e6b790";
@@ -95,6 +96,36 @@ fn every_entry_line() {
 }
 
 #[test]
+fn a_sha_ref_locked_to_another_sha_is_an_error() {
+    let entry = |sha: &str| {
+        format!("version: theway.lock/v1beta1\nrepositories:\n  acme/other@{A}:\n    sha: {sha}\n")
+    };
+    assert_eq!(
+        lines(&format!("{}  b/c@main:\n    sha: x\n", entry(B))),
+        vec![
+            format!(
+                "lock.yaml: repositories.acme/other@{A}.sha: must be {A}, the commit its ref names"
+            ),
+            "lock.yaml: repositories.b/c@main.sha: must be a full commit SHA (40 lowercase hexadecimal digits)"
+                .to_string(),
+        ]
+    );
+    // The commit its ref names, and a folder, are accepted.
+    assert!(
+        check_lock(&entry(A))
+            .unwrap()
+            .get(&format!("acme/other@{A}"))
+            .is_some()
+    );
+    let abs = std::env::temp_dir();
+    let folder = format!(
+        "version: theway.lock/v1beta1\nrepositories:\n  acme/other@{A}:\n    path: \"{}\"\n",
+        abs.to_string_lossy().replace('\\', "\\\\")
+    );
+    assert!(check_lock(&folder).is_ok());
+}
+
+#[test]
 fn every_path_line() {
     let abs = std::env::temp_dir();
     let abs = abs.to_string_lossy();
@@ -129,7 +160,8 @@ fn a_path_entry_is_read_and_written_back() {
     assert!(text.contains("  acme/tools@v1:\n    path: "), "{text}");
     assert_eq!(check_lock(&text).unwrap(), lock);
     let home = tempfile::tempdir().unwrap();
-    write_lock(home.path(), &lock).unwrap();
+    let held = HomeLock::acquire(home.path(), &mut |_| {}).unwrap();
+    write_lock(home.path(), &held, &lock).unwrap();
     assert_eq!(read_lock(home.path()).unwrap(), lock);
     // Only a commit counts for the still-used check.
     assert!(!lock.names_commit(
@@ -210,7 +242,8 @@ fn read_lock_reads_the_home() {
         RepoRef::parse("acme/tools@v2").unwrap(),
         Pin::Sha(A.to_string()),
     );
-    write_lock(home.path(), &lock).unwrap();
+    let held = HomeLock::acquire(home.path(), &mut |_| {}).unwrap();
+    write_lock(home.path(), &held, &lock).unwrap();
     assert_eq!(read_lock(home.path()).unwrap(), lock);
     std::fs::write(home.path().join("lock.yaml"), "x: 1\n").unwrap();
     match read_lock(home.path()) {

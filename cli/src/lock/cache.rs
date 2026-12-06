@@ -1,22 +1,42 @@
-//! The cache of locked commits: `<home>/cache/<owner>/<repo>/<sha>/` holds the files of a commit and no `.git`. A
-//! commit is in the cache when its folder exists; a folder once written is never changed. Two cached commits compare
-//! file by file.
+//! The cache of locked commits: `<home>/cache/<owner>/<repo>/<sha>/` holds the files of a commit and no `.git`,
+//! `<owner>` and `<repo>` in ASCII lower case whatever case the ref was written in, as GitHub names are. A commit is in
+//! the cache when its folder exists; a folder is whole or gone: it is written under a `.tmp-` name and moved into
+//! place with one rename, and moved out with one rename before it is deleted. A folder once written is never changed.
+//! Two cached commits compare file by file.
 
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use super::guard::HomeLock;
 use super::refs::RepoRef;
-use crate::io::{PathError, is_dir, remove_dir_all, remove_if_empty};
+use crate::error::CliError;
+use crate::io::{PathError, is_dir, remove_dir_all, remove_if_empty, rename};
 
 /// `<home>/cache`.
 pub fn cache_root(home: &Path) -> PathBuf {
     home.join("cache")
 }
 
-/// `<home>/cache/<owner>/<repo>`.
+/// `n` random bytes as lowercase hex.
+fn random_hex(n: usize) -> Result<String, CliError> {
+    let mut bytes = vec![0u8; n];
+    getrandom::fill(&mut bytes)
+        .map_err(|e| CliError::Message(format!("cannot make a temporary folder name: {e}")))?;
+    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
+}
+
+/// A new path `<home>/cache/.tmp-<pid>-<random>`, for a folder being written or removed; nothing is made.
+pub fn temp_dir(home: &Path) -> Result<PathBuf, CliError> {
+    let name = format!(".tmp-{}-{}", std::process::id(), random_hex(8)?);
+    Ok(cache_root(home).join(name))
+}
+
+/// `<home>/cache/<owner>/<repo>`, both in ASCII lower case.
 fn repo_dir(home: &Path, repo: &RepoRef) -> PathBuf {
-    cache_root(home).join(repo.owner()).join(repo.repo())
+    cache_root(home)
+        .join(repo.owner().to_ascii_lowercase())
+        .join(repo.repo().to_ascii_lowercase())
 }
 
 /// `<home>/cache/<owner>/<repo>/<sha>`, the folder of a commit.
@@ -30,11 +50,19 @@ pub fn is_cached(home: &Path, repo: &RepoRef, sha: &str) -> bool {
 }
 
 /// Removes the folder of the commit `sha` of `repo`, then `<home>/cache/<owner>/<repo>` and `<home>/cache/<owner>`
-/// when they are left empty.
-pub fn remove_commit(home: &Path, repo: &RepoRef, sha: &str) -> Result<(), PathError> {
+/// when they are left empty. The folder is first moved to a `.tmp-` name under `<home>/cache` with one rename, then
+/// deleted: a removal that stops part-way leaves the commit whole, or out of the cache.
+pub fn remove_commit(
+    home: &Path,
+    _held: &HomeLock,
+    repo: &RepoRef,
+    sha: &str,
+) -> Result<(), CliError> {
     let dir = commit_dir(home, repo, sha);
     if is_dir(&dir) {
-        remove_dir_all(&dir)?;
+        let gone = temp_dir(home)?;
+        rename(&dir, &gone)?;
+        remove_dir_all(&gone)?;
     }
     let parent = repo_dir(home, repo);
     if remove_if_empty(&parent)
@@ -59,6 +87,21 @@ impl FileChange {
             FileChange::Added => "added",
             FileChange::Changed => "changed",
             FileChange::Removed => "removed",
+        }
+    }
+}
+
+/// Removes every `.tmp-` folder under `<home>/cache`, the ones an interrupted fetch or removal left. Only under a lock
+/// held: no other process can be fetching or removing then. A folder that cannot be removed is left.
+pub fn sweep(home: &Path, held: &HomeLock) {
+    if !held.is_locked() {
+        return;
+    }
+    let root = cache_root(home);
+    for name in crate::io::read_names(&root).unwrap_or_default() {
+        let path = root.join(&name);
+        if name.starts_with(".tmp-") && is_dir(&path) {
+            let _ = remove_dir_all(&path);
         }
     }
 }

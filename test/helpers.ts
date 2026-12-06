@@ -1,6 +1,6 @@
 /** Helpers shared by the test files. */
 import { spawn, spawnSync } from "node:child_process"
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -274,5 +274,51 @@ export function fixtures(): Fixtures {
     remove() {
       rmSync(base, { recursive: true, force: true })
     },
+  }
+}
+
+/**
+ * A fresh folder holding a `git` shell script that sleeps 1 s, then runs the real `git` with the same arguments: first
+ * on a process's PATH, it makes each `git` process of that process slow. Unix only; the caller removes the folder.
+ */
+export function slowGitDir(): string {
+  const real = spawnSync("sh", ["-c", "command -v git"], { encoding: "utf-8" }).stdout.trim()
+  if (real === "") throw new Error("git is not on the PATH")
+  const dir = mkdtempSync(join(tmpdir(), "theway-slowgit-"))
+  writeFileSync(join(dir, "git"), `#!/bin/sh\nsleep 1\nexec '${real}' "$@"\n`)
+  chmodSync(join(dir, "git"), 0o755)
+  return dir
+}
+
+/** What a process printed and its exit status. */
+export type Ran = { status: number | null; stdout: string; stderr: string }
+
+/** Runs `bin` with `args` in the background; resolves with its exit status and output once it exits. */
+export function runAsync(
+  bin: string,
+  args: string[],
+  opts: { cwd: string; env: Record<string, string> },
+): Promise<Ran> {
+  return new Promise((done, fail) => {
+    const child = spawn(bin, args, { cwd: opts.cwd, env: opts.env })
+    let stdout = ""
+    let stderr = ""
+    child.stdout.on("data", (d: Buffer) => {
+      stdout += d.toString()
+    })
+    child.stderr.on("data", (d: Buffer) => {
+      stderr += d.toString()
+    })
+    child.on("error", fail)
+    child.on("close", (status) => done({ status, stdout, stderr }))
+  })
+}
+
+/** Waits until `holds()` is true, checking every 10 ms; fails after `ms` milliseconds. */
+export async function until(holds: () => boolean, ms = 30_000): Promise<void> {
+  const end = Date.now() + ms
+  while (!holds()) {
+    if (Date.now() > end) throw new Error("the awaited state never came")
+    await new Promise((r) => setTimeout(r, 10))
   }
 }

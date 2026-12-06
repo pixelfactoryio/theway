@@ -7,6 +7,7 @@ use super::{Plain, lock_plain};
 use crate::io::shown;
 use crate::lock::cache::commit_dir;
 use crate::lock::file::{Lock, Pin};
+use crate::lock::guard::HomeLock;
 use crate::lock::refs::RepoRef;
 
 const A: &str = "41d0a7c9e25b8f1364a0d7e9b2c5f8a1d3e6b790";
@@ -25,22 +26,24 @@ fn a_ref_locked_to_a_cached_commit_or_to_a_folder_is_left_as_it_is() {
     lock.insert(tools.clone(), Pin::Sha(A.to_string()));
     lock.insert(local.clone(), Pin::Path(dir.path().to_path_buf()));
     let before = lock.clone();
+    let held = HomeLock::acquire(home.path(), &mut |_| {}).unwrap();
     assert_eq!(
-        lock_plain(home.path(), &mut lock, &tools).unwrap(),
+        lock_plain(home.path(), &held, &mut lock, &tools).unwrap(),
         Plain::Already(A.to_string())
     );
     assert_eq!(
-        lock_plain(home.path(), &mut lock, &local).unwrap(),
+        lock_plain(home.path(), &held, &mut lock, &local).unwrap(),
         Plain::Folder(dir.path().to_path_buf())
     );
     assert_eq!(lock, before);
     // Nothing was written: no lock file, and no scratch folder beside the commit.
     assert!(!home.path().join("lock.yaml").exists());
-    let cache: Vec<_> = fs::read_dir(home.path().join("cache"))
+    let mut cache: Vec<_> = fs::read_dir(home.path().join("cache"))
         .unwrap()
         .map(|e| e.unwrap().file_name())
         .collect();
-    assert_eq!(cache, ["acme"]);
+    cache.sort();
+    assert_eq!(cache, [".lock", "acme"]);
 }
 
 #[test]

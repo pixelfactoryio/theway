@@ -69,7 +69,7 @@ See [`lock`](../cli.mdx#lock) and [`unlock`](../cli.mdx#unlock) for every option
 
 | Property | Value |
 |---|---|
-| Where | `<home>/cache/<owner>/<repo>/<sha>/`, one folder per commit. |
+| Where | `<home>/cache/<owner>/<repo>/<sha>/`, one folder per commit. `<owner>` and `<repo>` are in lower case, as GitHub names ignore case: `ACME/Tools@v1` and `acme/tools@v1` stay two entries in `lock.yaml`, and share one folder when they are locked to the same commit. |
 | Written | By `theway lock`, or by the check before a run on a ref's first use or when its commit is missing. A run only reads it. |
 | Deleting it | Safe. The next check that uses the ref, or `theway lock <owner>/<repo>@<ref>`, writes it again at the locked commit. |
 | Files | A symlink becomes a regular file holding its target. Submodule and LFS content is not fetched. |

@@ -1415,7 +1415,8 @@ fn folder_home() -> (tempfile::TempDir, tempfile::TempDir, PathBuf, PathBuf) {
         crate::lock::refs::RepoRef::parse("acme/tools@v1").expect("ref"),
         crate::lock::file::Pin::Path(root.clone()),
     );
-    crate::lock::file::write_lock(&dir, &lock).expect("lock");
+    let held = crate::lock::guard::HomeLock::acquire(&dir, &mut |_| {}).expect("held");
+    crate::lock::file::write_lock(&dir, &held, &lock).expect("lock");
     (t, src, dir, root)
 }
 

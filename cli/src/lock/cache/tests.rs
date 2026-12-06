@@ -3,6 +3,7 @@
 use std::fs;
 
 use super::{FileChange, commit_dir, compare, is_cached, remove_commit};
+use crate::lock::guard::HomeLock;
 use crate::lock::refs::RepoRef;
 
 #[test]
@@ -58,10 +59,53 @@ fn remove_commit_removes_the_folder_and_its_empty_parents() {
         fs::create_dir_all(commit_dir(home.path(), &r, sha).join("x")).unwrap();
     }
     assert!(is_cached(home.path(), &r, &a));
-    remove_commit(home.path(), &r, &a).unwrap();
+    let held = HomeLock::acquire(home.path(), &mut |_| {}).unwrap();
+    remove_commit(home.path(), &held, &r, &a).unwrap();
     assert!(!is_cached(home.path(), &r, &a));
     assert!(is_cached(home.path(), &r, &b));
-    remove_commit(home.path(), &r, &b).unwrap();
+    remove_commit(home.path(), &held, &r, &b).unwrap();
     assert!(!home.path().join("cache").join("acme").exists());
-    assert!(home.path().join("cache").exists());
+    // Nothing is left but the lock file: the folder was moved to a `.tmp-` name, then deleted.
+    let left: Vec<_> = fs::read_dir(home.path().join("cache"))
+        .unwrap()
+        .map(|e| e.unwrap().file_name())
+        .collect();
+    assert_eq!(left, [".lock"]);
+}
+
+#[test]
+fn a_commit_folder_is_named_in_lower_case() {
+    let home = tempfile::tempdir().unwrap();
+    let sha = "a".repeat(40);
+    let dir = commit_dir(home.path(), &RepoRef::parse("ACME/Tools@v1").unwrap(), &sha);
+    assert_eq!(
+        dir,
+        home.path()
+            .join("cache")
+            .join("acme")
+            .join("tools")
+            .join(&sha)
+    );
+    assert_eq!(
+        dir,
+        commit_dir(home.path(), &RepoRef::parse("acme/tools@v2").unwrap(), &sha)
+    );
+}
+
+#[test]
+fn sweep_removes_the_tmp_folders_under_a_held_lock_only() {
+    let home = tempfile::tempdir().unwrap();
+    let cache = home.path().join("cache");
+    let held = HomeLock::acquire(home.path(), &mut |_| {}).unwrap();
+    for name in [".tmp-1-aa", ".tmp-2-bb", "acme"] {
+        fs::create_dir_all(cache.join(name).join("x")).unwrap();
+    }
+    fs::write(cache.join(".tmp-file"), "f").unwrap();
+    super::sweep(home.path(), &held);
+    let mut left: Vec<_> = fs::read_dir(&cache)
+        .unwrap()
+        .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
+        .collect();
+    left.sort();
+    assert_eq!(left, [".lock", ".tmp-file", "acme"]);
 }

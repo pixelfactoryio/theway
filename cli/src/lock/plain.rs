@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use super::cache::is_cached;
 use super::fetch::Scratch;
 use super::file::{Lock, Pin, write_lock};
+use super::guard::HomeLock;
 use super::refs::RepoRef;
 use crate::error::CliError;
 use crate::io::shown;
@@ -60,27 +61,32 @@ pub fn ensure_cached(
 
 /// The commit the ref names, written into the cache unless its folder exists; the `git` folder is removed before it
 /// returns.
-pub fn fetch(home: &Path, repo: &RepoRef) -> Result<String, CliError> {
-    let scratch = Scratch::new(home)?;
+pub fn fetch(home: &Path, held: &HomeLock, repo: &RepoRef) -> Result<String, CliError> {
+    let scratch = Scratch::new(home, held)?;
     let sha = commit_of(&scratch, repo)?;
     ensure_cached(&scratch, home, repo, &sha)?;
     Ok(sha)
 }
 
-/// Locks `repo` with no option; the lock file is written when the entry is new. `git` runs only for a ref that is
-/// not locked and for a locked commit the cache lost.
-pub fn lock_plain(home: &Path, lock: &mut Lock, repo: &RepoRef) -> Result<Plain, CliError> {
+/// Locks `repo` with no option, `lock` read under `held`; the lock file is written when the entry is new. `git` runs
+/// only for a ref that is not locked and for a locked commit the cache lost.
+pub fn lock_plain(
+    home: &Path,
+    held: &HomeLock,
+    lock: &mut Lock,
+    repo: &RepoRef,
+) -> Result<Plain, CliError> {
     match lock.get(&repo.key()).map(|e| e.pin.clone()) {
         None => {
-            let sha = fetch(home, repo)?;
+            let sha = fetch(home, held, repo)?;
             lock.insert(repo.clone(), Pin::Sha(sha.clone()));
-            write_lock(home, lock)?;
+            write_lock(home, held, lock)?;
             Ok(Plain::Locked(sha))
         }
         Some(Pin::Path(dir)) => Ok(Plain::Folder(dir)),
         Some(Pin::Sha(sha)) if is_cached(home, repo, &sha) => Ok(Plain::Already(sha)),
         Some(Pin::Sha(sha)) => {
-            Scratch::new(home)?.write_commit(home, repo, &sha)?;
+            Scratch::new(home, held)?.write_commit(home, repo, &sha)?;
             Ok(Plain::Restored(sha))
         }
     }

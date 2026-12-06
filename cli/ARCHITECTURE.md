@@ -135,13 +135,13 @@ The single-file command modules: `archive`, `context`, `list`, `lock`, `next_id`
 
 `theway lock`: each ref locked to a commit and its commit written into the cache, or with `--path` to a local folder, a locked commit the cache lost restored, an entry moved only with `--update` (with the file list of the move), or the entries listed.
 
-**Architecture Invariant:** writes only `<home>/lock.yaml` and under `<home>/cache/`, through `lock`; the lock file is written after each ref that changed it, never before the ref's cache folder is in place.
+**Architecture Invariant:** writes only `<home>/lock.yaml` and under `<home>/cache/`, through `lock`; every form but the bare listing holds the `lock::guard` lock from before it reads `lock.yaml` until it returns; `lock.yaml` is written after each ref that changed it, never before the ref's cache folder is in place.
 
 #### `commands::unlock`
 
 `theway unlock`: every argument checked against the grammar and the lock first, then each entry removed and the cache folder no remaining entry names.
 
-**Architecture Invariant:** runs no process; writes only `<home>/lock.yaml` and under `<home>/cache/`.
+**Architecture Invariant:** runs no process; writes only `<home>/lock.yaml` and under `<home>/cache/`, holding the `lock::guard` lock from before it reads `lock.yaml` until it returns.
 
 #### `commands::next_id`
 
@@ -171,7 +171,7 @@ The single-file command modules: `archive`, `context`, `list`, `lock`, `next_id`
 
 `theway workflow`: one workflow, checked and resolved, as JSON. Each ref the check found not locked is locked on this first use, and each locked commit the cache lost is fetched again, through `lock::plain`; the workflow is then resolved again, until no ref is left to lock.
 
-**Architecture Invariant:** writes only `<home>/lock.yaml` and under `<home>/cache/`, through `lock`, and only for a ref on its first use or a locked commit the cache lost.
+**Architecture Invariant:** writes only `<home>/lock.yaml` and under `<home>/cache/`, through `lock`, and only for a ref on its first use or a locked commit the cache lost; each round of locking holds the `lock::guard` lock from before it reads `lock.yaml` until its refs are done, and releases it before the workflow is resolved again. A workflow by ref resolves no project key: it runs no `git rev-parse` and writes nothing under `<home>/projects/`.
 
 #### `commands::init`
 
@@ -237,7 +237,7 @@ The workflow and prompt files of the home and of a project by `Scope`, their nam
 
 ### `lock`
 
-The lock of remote repositories: the `<owner>/<repo>@<ref>` grammar, `<home>/lock.yaml`, the cache of locked commits under `<home>/cache/`, and the `git` processes that fill it. The grammar and the reading of the lock are what the workflow language calls.
+The lock of remote repositories: the `<owner>/<repo>@<ref>` grammar, `<home>/lock.yaml`, the cache of locked commits under `<home>/cache/`, the `git` processes that fill it, and the file lock on `<home>/cache/.lock` that every command changing them holds. The grammar and the reading of the lock are what the workflow language calls.
 
 **Architecture Invariant:** writes through `io` only; the only module besides `project` that starts a process, and it starts only `git`.
 
@@ -251,19 +251,25 @@ The `<owner>/<repo>@<ref>` grammar: `RepoRef`, built only by `parse` or `from_pa
 
 `<home>/lock.yaml`: `check_lock` gives the lock or every error line, `read_lock` reads it (no file is an empty lock), `write_lock` writes it whole with its entries sorted by key; and `Lock::names_commit`, the still-used check of a cache folder.
 
-**Architecture Invariant:** `check_lock` does no I/O; the file is written whole, through `io::write_atomic`.
+**Architecture Invariant:** `check_lock` does no I/O, and refuses an entry whose ref is a full commit SHA and whose `sha` is another commit; the file is written whole, through `io::write_atomic`, by `write_lock`, which takes a `HomeLock`.
 
 #### `lock::cache`
 
-The cache folders `<home>/cache/<owner>/<repo>/<sha>/`: whether a commit is in the cache, the removal of a folder with its emptied parents, and the file-by-file comparison of two commits.
+The cache folders `<home>/cache/<owner>/<repo>/<sha>/`, `<owner>` and `<repo>` in ASCII lower case: whether a commit is in the cache, the removal of a folder with its emptied parents, the sweep of the `.tmp-` folders an interrupted process left, and the file-by-file comparison of two commits.
 
-**Architecture Invariant:** never changes a commit's folder once written: it only removes it.
+**Architecture Invariant:** a commit's folder is whole or gone: it is never changed once written, and is moved to a `.tmp-` name with one rename before it is deleted; `remove_commit` takes a `HomeLock`, and the sweep runs only while a `HomeLock` holds a lock.
 
 #### `lock::fetch`
 
-`Scratch`, the `.tmp-` folder under `<home>/cache` where the `git` processes of one ref run, removed when dropped: `resolve` (one `git ls-remote`, a tag over a branch) and `write_commit` (a fetch of one commit by SHA into a bare repository, a checkout into a folder without `.git`, one rename into place).
+`Scratch`, the `.tmp-` folder under `<home>/cache` where the `git` processes of one ref run, made by `Scratch::new`, which takes a `HomeLock` and first sweeps the `.tmp-` folders left behind, and removed when dropped: `resolve` (one `git ls-remote`, a tag over a branch) and `write_commit` (a fetch of one commit by SHA into a bare repository, a checkout into a folder without `.git`, one rename into place).
 
 **Architecture Invariant:** every `git` process gets stdin null, `GIT_TERMINAL_PROMPT=0`, `GIT_LFS_SKIP_SMUDGE=1`, `submodule.recurse=false` and an empty `core.hooksPath`; no shell, no other program, no timeout.
+
+#### `lock::guard`
+
+`HomeLock`, the exclusive file lock on `<home>/cache/.lock`, released when dropped: `try_lock` first; when another process holds it, one warning to the caller's sink, then a blocking `lock`. On a file system with no locking, and on Linux when the home is on NFS (`statfs`), no lock is taken and the command goes on.
+
+**Architecture Invariant:** the only caller of `File::try_lock` and `File::lock`, through `io::open_lock_file`; writes to no stream itself: its one warning goes to the caller's sink. `write_lock`, `Scratch::new` and `remove_commit` take a `HomeLock`, so nothing fetches, writes `lock.yaml` or removes a commit folder without it; the dashboard calls none of them.
 
 #### `lock::plain`
 

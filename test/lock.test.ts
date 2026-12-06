@@ -1,6 +1,7 @@
 import { afterEach, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import {
+  chmodSync,
   existsSync,
   lstatSync,
   mkdirSync,
@@ -13,7 +14,7 @@ import {
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { parse } from "yaml"
-import { type Fixtures, fixtures, physical, put, THEWAY_BIN } from "./helpers"
+import { type Fixtures, fixtures, physical, put, type Ran, runAsync, slowGitDir, THEWAY_BIN, until } from "./helpers"
 
 /** Each test's git work can be slow on Windows. */
 const SLOW = 60_000
@@ -71,6 +72,9 @@ function tree(dir: string, prefix = ""): Record<string, string> {
 const tmpLeft = (home: string): string[] =>
   existsSync(join(home, "cache")) ? readdirSync(join(home, "cache")).filter((n) => n.startsWith(".tmp-")) : []
 
+/** The names under `<home>/cache`, sorted: a listing has no set order. */
+const cacheNames = (home: string): string[] => readdirSync(join(home, "cache")).sort()
+
 /** `acme/tools` with an annotated tag v1 on its first commit, and main one commit further. */
 function acmeTools(fx: Fixtures) {
   const r = fx.repo("acme", "tools")
@@ -90,7 +94,7 @@ test(
     const dir = cacheOf(home, "acme", "tools", first)
     expect(tree(dir)).toEqual({ "prompts/review.md": "review v1\n", "workflows/old.yaml": "old\n" })
     expect(existsSync(join(dir, ".git"))).toBe(false)
-    expect(readdirSync(join(home, "cache"))).toEqual(["acme"])
+    expect(cacheNames(home)).toEqual([".lock", "acme"])
   },
   SLOW,
 )
@@ -292,7 +296,7 @@ test(
       stderr: "",
     })
     expect(readLock(home)).toBe(lockText({}))
-    expect(readdirSync(join(home, "cache"))).toEqual([])
+    expect(cacheNames(home)).toEqual([".lock"])
   },
   SLOW,
 )
@@ -412,7 +416,7 @@ test(
     const res = run(fx, home, ["lock"])
     expect([res.status, res.stdout]).toEqual([1, ""])
     expect(res.stderr).toMatch(/^theway: lock\.yaml: cannot be read: .+\n$/)
-    expect(existsSync(join(home, "cache"))).toBe(false)
+    expect(cacheNames(home)).toEqual([".lock"])
   },
   SLOW,
 )
@@ -494,7 +498,7 @@ test(
     })
     expect([res.status, res.stdout, res.stderr]).toEqual([0, `acme/tools@v1: uses ${src}\n`, ""])
     expect(entriesOf(home)).toEqual({ "acme/tools@v1": { path: src } })
-    expect(existsSync(join(home, "cache"))).toBe(false)
+    expect(cacheNames(home)).toEqual([".lock"])
     // The folder is read in place: its files stay where they are.
     expect(tree(src)).toEqual({ "prompts/tag.md": "tag\n" })
   },
@@ -565,15 +569,13 @@ test(
     const src = sourceFolder()
     run(fx, home, ["lock", "acme/tools@v1"])
     writeFileSync(lockFile(home), lockText({ "acme/tools@v1": first, "ACME/Tools@pin": first }))
-    // Each key's cache folder is spelt as the key: two folders on a case-sensitive file system, one otherwise.
-    mkdirSync(cacheOf(home, "ACME", "Tools", first), { recursive: true })
+    // Both keys share the one cache folder, named in lower case.
     expect(run(fx, home, ["lock", "acme/tools@v1", "--path", src]).status).toBe(0)
     expect(existsSync(cacheOf(home, "acme", "tools", first))).toBe(true)
-    expect(existsSync(cacheOf(home, "ACME", "Tools", first))).toBe(true)
     expect(entriesOf(home)).toEqual({ "ACME/Tools@pin": { sha: first }, "acme/tools@v1": { path: src } })
     expect(run(fx, home, ["lock", "ACME/Tools@pin", "--path", src]).status).toBe(0)
-    expect(existsSync(cacheOf(home, "ACME", "Tools", first))).toBe(false)
-    expect(existsSync(join(home, "cache", "ACME"))).toBe(false)
+    expect(existsSync(cacheOf(home, "acme", "tools", first))).toBe(false)
+    expect(cacheNames(home)).toEqual([".lock"])
     expect(entriesOf(home)).toEqual({ "ACME/Tools@pin": { path: src }, "acme/tools@v1": { path: src } })
   },
   SLOW,
@@ -598,6 +600,170 @@ test(
       expect(run(fx, home, args)).toEqual({ status: 1, stdout: "", stderr: `theway: ${line}\n` })
     }
     expect(existsSync(lockFile(home))).toBe(false)
+  },
+  SLOW,
+)
+
+// ---- Two theway at once, and what an interrupted one left ----
+
+/** The tests that put a shell script first on the PATH as `git` run on Unix only. */
+const UNIX_ONLY = process.platform === "win32"
+
+/** The fixture environment of `home` with a `git` first on the PATH that sleeps 1 s before each process. */
+function slowEnv(fx: Fixtures, home: string): Record<string, string> {
+  const dir = slowGitDir()
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }))
+  const env = fx.env(home)
+  env.PATH = `${dir}:${env.PATH ?? ""}`
+  return env
+}
+
+/** Runs the binary in the background in `env`. */
+const start = (home: string, args: string[], env: Record<string, string>): Promise<Ran> =>
+  runAsync(THEWAY_BIN, args, { cwd: home, env })
+
+/** The line a theway prints while another holds the lock of `home`. */
+const waitingLine = (home: string): string =>
+  `theway: warning: waiting for the file lock on ${join(home, "cache", ".lock")}\n`
+
+test.skipIf(UNIX_ONLY)(
+  "two theway lock at once keep both entries",
+  async () => {
+    const { home, fx } = setup()
+    const { first } = acmeTools(fx)
+    const slow = fx.repo("acme", "slow")
+    const slowSha = slow.commit("one", { "a.md": "a\n" })
+    slow.git("tag", "v1")
+    const a = start(home, ["lock", "acme/slow@v1"], slowEnv(fx, home))
+    await until(() => tmpLeft(home).length > 0)
+    const b = await start(home, ["lock", "acme/tools@v1"], fx.env(home))
+    const doneA = await a
+    expect([doneA.status, b.status]).toEqual([0, 0])
+    expect(readLock(home)).toBe(lockText({ "acme/slow@v1": slowSha, "acme/tools@v1": first }))
+    expect(b).toEqual({ status: 0, stdout: `acme/tools@v1: locked to ${first}\n`, stderr: waitingLine(home) })
+  },
+  SLOW,
+)
+
+test.skipIf(UNIX_ONLY)(
+  "two theway lock of one new ref both succeed",
+  async () => {
+    const { home, fx } = setup()
+    const { first } = acmeTools(fx)
+    const [a, b] = await Promise.all([
+      start(home, ["lock", "acme/tools@v1"], slowEnv(fx, home)),
+      start(home, ["lock", "acme/tools@v1"], slowEnv(fx, home)),
+    ])
+    expect([a.status, b.status]).toEqual([0, 0])
+    expect([a.stdout, b.stdout].sort()).toEqual([
+      `acme/tools@v1: already locked to ${first}\n`,
+      `acme/tools@v1: locked to ${first}\n`,
+    ])
+    expect([a.stderr, b.stderr].sort()).toEqual(["", waitingLine(home)])
+    expect(readLock(home)).toBe(lockText({ "acme/tools@v1": first }))
+    expect(tmpLeft(home)).toEqual([])
+  },
+  SLOW,
+)
+
+test.skipIf(UNIX_ONLY || process.getuid?.() === 0)(
+  "a commit folder a removal left in part is fetched again",
+  () => {
+    const { home, fx } = setup()
+    const { first } = acmeTools(fx)
+    expect(run(fx, home, ["lock", "acme/tools@v1"]).status).toBe(0)
+    // A read-only folder in the commit's folder makes the removal stop part-way.
+    const ro = join(cacheOf(home, "acme", "tools", first), "ro")
+    put(join(ro, "f"), "f\n")
+    chmodSync(ro, 0o555)
+    try {
+      expect(run(fx, home, ["unlock", "acme/tools@v1"]).status).toBe(1)
+      expect(run(fx, home, ["lock", "acme/tools@v1"])).toEqual({
+        status: 0,
+        stdout: `acme/tools@v1: locked to ${first}\n`,
+        stderr: "",
+      })
+      expect(tree(cacheOf(home, "acme", "tools", first))).toEqual({
+        "prompts/review.md": "review v1\n",
+        "workflows/old.yaml": "old\n",
+      })
+    } finally {
+      spawnSync("chmod", ["-R", "u+w", home])
+    }
+  },
+  SLOW,
+)
+
+test(
+  "a fetch removes the scratch folders an interrupted one left",
+  () => {
+    const { home, fx } = setup()
+    const { first } = acmeTools(fx)
+    put(join(home, "cache", ".tmp-999-deadbeef", "x"), "x\n")
+    expect(run(fx, home, ["lock", "acme/tools@v1"])).toEqual({
+      status: 0,
+      stdout: `acme/tools@v1: locked to ${first}\n`,
+      stderr: "",
+    })
+    expect(tmpLeft(home)).toEqual([])
+  },
+  SLOW,
+)
+
+test(
+  "a cache folder is named in lower case",
+  () => {
+    const { home, fx } = setup()
+    const r = fx.repo("ACME", "Tools")
+    const sha = r.commit("one", { "a.md": "a\n" })
+    r.git("tag", "v1")
+    expect(run(fx, home, ["lock", "ACME/Tools@v1"])).toEqual({
+      status: 0,
+      stdout: `ACME/Tools@v1: locked to ${sha}\n`,
+      stderr: "",
+    })
+    expect(readdirSync(join(home, "cache")).filter((n) => !n.startsWith("."))).toEqual(["acme"])
+    expect(readdirSync(join(home, "cache", "acme"))).toEqual(["tools"])
+    expect(readdirSync(join(home, "cache", "acme", "tools"))).toEqual([sha])
+    expect(readLock(home)).toBe(lockText({ "ACME/Tools@v1": sha }))
+  },
+  SLOW,
+)
+
+test(
+  "the lock file is created empty by the commands that take it, and never by the listing",
+  () => {
+    const { home, fx } = setup()
+    acmeTools(fx)
+    expect(run(fx, home, ["lock"]).status).toBe(0)
+    expect(existsSync(join(home, "cache"))).toBe(false)
+    expect(run(fx, home, ["lock", "acme/tools@v1"]).status).toBe(0)
+    expect(readFileSync(join(home, "cache", ".lock"), "utf-8")).toBe("")
+    expect(cacheNames(home)).toEqual([".lock", "acme"])
+  },
+  SLOW,
+)
+
+test(
+  "the same repository locked under two letter cases has one commit folder, kept until its last entry goes",
+  () => {
+    const { home, fx } = setup()
+    const { first } = acmeTools(fx)
+    run(fx, home, ["lock", "acme/tools@v1"])
+    writeFileSync(lockFile(home), lockText({ "acme/tools@v1": first, "ACME/Tools@pin": first }))
+    // The folder of acme/tools holds the commit of ACME/Tools: nothing is fetched.
+    expect(run(fx, home, ["lock", "ACME/Tools@pin"])).toEqual({
+      status: 0,
+      stdout: `ACME/Tools@pin: already locked to ${first}\n`,
+      stderr: "",
+    })
+    expect(run(fx, home, ["lock"]).stdout).toBe(`ACME/Tools@pin  ${first}  cached\nacme/tools@v1  ${first}  cached\n`)
+    expect(cacheNames(home)).toEqual([".lock", "acme"])
+    expect(readdirSync(join(home, "cache", "acme", "tools"))).toEqual([first])
+    expect(run(fx, home, ["unlock", "acme/tools@v1"]).status).toBe(0)
+    expect(existsSync(cacheOf(home, "acme", "tools", first))).toBe(true)
+    expect(run(fx, home, ["unlock", "ACME/Tools@pin"]).status).toBe(0)
+    expect(cacheNames(home)).toEqual([".lock"])
   },
   SLOW,
 )
