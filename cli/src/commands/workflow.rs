@@ -11,7 +11,8 @@ use crate::language::{
     FirstUse, list_workflow_files, marked_path, resolve_workflow_file, resolve_workflow_ref,
 };
 use crate::lock::file::read_lock;
-use crate::lock::plain::lock_plain;
+use crate::lock::guard::HomeLock;
+use crate::lock::plain::{Plain, lock_plain};
 use crate::output::{print, warn_loud, warning};
 use crate::project::project_key;
 use crate::text::{escaped, join_and};
@@ -68,13 +69,15 @@ fn default_name(home: &Path, key: &ProjectKey) -> Result<WorkflowName, Vec<Strin
 
 /// Resolves with `resolve` until no ref is left to lock: each ref the check found not locked is locked, and each
 /// locked commit the cache lost fetched again, as `theway lock <owner>/<repo>@<ref>` does, with a warning that
-/// gives its line; then the workflow is resolved again, as a workflow of a repository can name refs of its own. A
-/// ref whose lock failed is not tried again: its error lines come back at each of its uses, and the lines `git`
-/// printed are returned beside the result.
+/// gives its line; a ref another process locked meanwhile, or that holds a folder, gives none. Then the workflow is
+/// resolved again, as a workflow of a repository can name refs of its own. Each round of locking holds the lock of
+/// the home from before it reads `lock.yaml` until its refs are done. A ref whose lock failed is not tried again: its
+/// error lines come back at each of its uses, and the lines `git` printed are returned beside the result. The error
+/// when the lock of the home cannot be taken.
 fn resolve_locking<T, E>(
     home: &Path,
     resolve: &dyn Fn(Option<&FirstUse>) -> Result<T, E>,
-) -> (Result<T, E>, Vec<String>) {
+) -> Result<(Result<T, E>, Vec<String>), CliError> {
     let first_use = FirstUse::default();
     let mut details = Vec::new();
     let mut done = HashSet::new();
@@ -87,16 +90,20 @@ fn resolve_locking<T, E>(
             .filter(|repo| done.insert(repo.key()))
             .collect();
         if wanting.is_empty() {
-            return (resolved, details);
+            return Ok((resolved, details));
         }
+        let held = HomeLock::acquire(home, &mut warning)?;
         // The check read this lock file whole: it has no error line here.
         let mut lock = match read_lock(home) {
             Ok(lock) => lock,
-            Err(_) => return (resolved, details),
+            Err(_) => return Ok((resolved, details)),
         };
         for repo in &wanting {
-            match lock_plain(home, &mut lock, repo) {
-                Ok(done) => warning(&done.line(&repo.key())),
+            match lock_plain(home, &held, &mut lock, repo) {
+                Ok(done @ (Plain::Locked(_) | Plain::Restored(_))) => {
+                    warning(&done.line(&repo.key()));
+                }
+                Ok(Plain::Already(_) | Plain::Folder(_)) => {}
                 Err(CliError::Lines { errors, details: d }) => {
                     first_use.failed(repo, errors);
                     details.extend(d);
@@ -114,7 +121,8 @@ fn resolve_locking<T, E>(
 /// use, and a locked commit the cache lost is fetched again, as `theway lock <owner>/<repo>@<ref>` does: a warning
 /// gives the line of each, whether the check then passes or not. Only the refs of the workflow printed are locked:
 /// finding the one that sets `default: true` fetches nothing. A warning names each lock entry that holds a folder the
-/// printed workflow reads.
+/// printed workflow reads. A workflow by ref reads nothing of the project: no project key is resolved or claimed, and
+/// `--project` is not read.
 pub fn cmd_workflow(
     env: &Env,
     wanted: Option<&str>,
@@ -122,8 +130,11 @@ pub fn cmd_workflow(
     given: &[String],
     compact: bool,
 ) -> Result<(), CliError> {
-    let key = project_key(env, over, &mut warning)?;
     let remote = wanted.filter(|w| w.contains('/'));
+    let key = match remote {
+        Some(_) => None,
+        None => Some(project_key(env, over, &mut warning)?),
+    };
     let wanted = match remote {
         Some(_) => None,
         None => wanted.map(parse_workflow_name).transpose()?,
@@ -134,17 +145,17 @@ pub fn cmd_workflow(
         errors,
         details: Vec::new(),
     };
-    let name = match (remote, wanted) {
-        (Some(_), _) => None,
-        (None, Some(name)) => Some(name),
-        (None, None) => Some(default_name(home, &key).map_err(lines)?),
+    let name = match (&key, wanted) {
+        (None, _) => None,
+        (Some(_), Some(name)) => Some(name),
+        (Some(key), None) => Some(default_name(home, key).map_err(lines)?),
     };
-    // A workflow of the project or the home has a name here; a workflow by ref has none.
+    // A workflow of the project or the home has a name and a key here; a workflow by ref has neither.
     let resolve = |first_use: Option<&FirstUse>| match &name {
-        Some(name) => resolve_workflow_file(home, Some(&key), name, &inputs, None, first_use),
+        Some(name) => resolve_workflow_file(home, key.as_ref(), name, &inputs, None, first_use),
         None => resolve_workflow_ref(home, remote.unwrap_or_default(), &inputs, first_use),
     };
-    let (resolved, details) = resolve_locking(home, &resolve);
+    let (resolved, details) = resolve_locking(home, &resolve)?;
     let doc = resolved.map_err(|e| CliError::Lines {
         errors: e.lines(),
         details,

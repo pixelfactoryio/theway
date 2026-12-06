@@ -455,6 +455,22 @@ pub fn probe_write(path: &Path) -> Result<(), PathError> {
         .map_err(|e| PathError::new(path, e))
 }
 
+/// Opens the file at `path` for reading and writing, created empty when missing and never truncated: the file a lock
+/// is taken on, which is opened for writing and not for appending, as locking on Windows needs.
+#[expect(
+    clippy::disallowed_methods,
+    reason = "io.rs's write helpers are where the crate writes the filesystem"
+)]
+pub fn open_lock_file(path: &Path) -> Result<fs::File, PathError> {
+    fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path)
+        .map_err(|e| PathError::new(path, e))
+}
+
 /// Removes the file at `path`; nothing there is not an error, a folder is.
 #[expect(
     clippy::disallowed_methods,

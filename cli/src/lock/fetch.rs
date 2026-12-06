@@ -1,5 +1,6 @@
 //! The `git` processes that resolve a ref to its commit and write a commit into the cache. Each runs in a `.tmp-`
-//! folder under `<home>/cache`, made before its first process and removed when the work is done or has failed; each
+//! folder under `<home>/cache`, made before its first process and removed when the work is done or has failed, or by
+//! the next fetch under the lock of the home when the process was killed; each
 //! gets stdin null, `GIT_TERMINAL_PROMPT=0`, `GIT_LFS_SKIP_SMUDGE=1`, `submodule.recurse=false` and an empty hooks
 //! folder as `core.hooksPath`, so it never prompts and no hook of the user runs. The user's git configuration is
 //! otherwise in force: its credential helper and URL rewrites apply.
@@ -8,7 +9,8 @@ use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 
-use super::cache::{cache_root, commit_dir};
+use super::cache::{commit_dir, sweep, temp_dir};
+use super::guard::HomeLock;
 use super::refs::RepoRef;
 use crate::error::CliError;
 use crate::io::{create_dir_all, read_text, remove_dir_all, rename, shown};
@@ -24,14 +26,6 @@ const LOCATION_VARS: [&str; 7] = [
     "GIT_COMMON_DIR",
     "GIT_NAMESPACE",
 ];
-
-/// `n` random bytes as lowercase hex.
-fn random_hex(n: usize) -> Result<String, CliError> {
-    let mut bytes = vec![0u8; n];
-    getrandom::fill(&mut bytes)
-        .map_err(|e| CliError::Message(format!("cannot make a temporary folder name: {e}")))?;
-    Ok(bytes.iter().map(|b| format!("{b:02x}")).collect())
-}
 
 /// `name=<path>` as one `-c` value.
 fn config_value(name: &str, path: &Path) -> OsString {
@@ -65,10 +59,11 @@ pub struct Scratch {
 }
 
 impl Scratch {
-    /// Makes `<home>/cache/.tmp-<pid>-<random>` and its empty `hooks` folder.
-    pub fn new(home: &Path) -> Result<Scratch, CliError> {
-        let name = format!(".tmp-{}-{}", std::process::id(), random_hex(8)?);
-        let dir = cache_root(home).join(name);
+    /// Makes `<home>/cache/.tmp-<pid>-<random>` and its empty `hooks` folder, after removing the `.tmp-` folders an
+    /// interrupted fetch or removal left when the lock of the home is held.
+    pub fn new(home: &Path, held: &HomeLock) -> Result<Scratch, CliError> {
+        sweep(home, held);
+        let dir = temp_dir(home)?;
         let hooks = dir.join("hooks");
         let scratch = Scratch { dir, hooks };
         create_dir_all(&scratch.hooks)?;

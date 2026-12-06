@@ -219,6 +219,7 @@ fn check_workflow(ctx: &mut Ctx<'_>, root: &Value) -> Checked {
 
 /// The `--input` lines of a workflow whose inputs are `decls`, `rel` naming it: an input it does not declare, a
 /// value that fails the change-ID rule or the pattern, and, when any input is given, each required input not given.
+/// An empty value is an input not given: no rule checks it.
 fn input_lines(
     rel: &str,
     decls: &IndexMap<String, Decl>,
@@ -234,15 +235,14 @@ fn input_lines(
                 "--input {}: {rel} declares no such input",
                 escaped(n)
             )),
+            Some(_) if v.is_empty() => {}
             Some(decl) => {
-                // The change-ID check first; the pattern only on a given value that passed it.
+                // The change-ID check first; the pattern only on a value that passed it.
                 if decl.kind == InputKind::Change
-                    && !missing(n, decl)
                     && let Err(reason) = ChangeId::parse(v)
                 {
                     errors.push(format!("--input {n}: {reason}"));
-                } else if !v.is_empty()
-                    && let Some(re) = &decl.pattern
+                } else if let Some(re) = &decl.pattern
                     && !re.is_match(v)
                 {
                     errors.push(format!("--input {n}: must match {}", escaped(re.as_str())));
@@ -456,8 +456,9 @@ fn preset_lines(
 }
 
 /// A workflow whose root holds `uses`, checked and resolved as the workflow of a repository it names: its own lines
-/// when it has any, else the lines of its target; then the `--input` lines against the target's inputs with the
-/// presets of `with` as their defaults. Its `name`, `file`, `description` and `default` are its own.
+/// when it has any; else the lines of its target, then the `--input` lines against the target's inputs with the
+/// presets of `with` as their defaults, named with its own file; a target that could not be read or parsed gives
+/// only its lines. Its `name`, `file`, `description` and `default` are its own.
 fn resolve_pointer(
     mut ctx: Ctx<'_>,
     name: &WorkflowName,
@@ -528,7 +529,7 @@ fn resolve_pointer(
     if !errors.is_empty() {
         return Err(WorkflowError::Lines(errors));
     }
-    let Some((uses, _, mut tctx, checked)) = target.filter(|_| target_lines.is_empty()) else {
+    let Some((uses, _, mut tctx, checked)) = target else {
         return Err(WorkflowError::Lines(target_lines));
     };
     for (k, text) in presets {
@@ -537,7 +538,8 @@ fn resolve_pointer(
             decl.input.required = false;
         }
     }
-    let errors = input_lines(&rel, &tctx.inputs, inputs);
+    let mut errors = target_lines;
+    errors.extend(input_lines(&rel, &tctx.inputs, inputs));
     if !errors.is_empty() {
         return Err(WorkflowError::Lines(errors));
     }
@@ -579,8 +581,10 @@ fn document(
     let mut values: IndexMap<String, String> = IndexMap::new();
     let mut doc_inputs: IndexMap<String, ResolvedInput> = IndexMap::new();
     for (n, d) in decls {
+        // An empty `--input` value is an input not given: the default stands.
         let value = inputs
             .get(n)
+            .filter(|v| !v.is_empty())
             .cloned()
             .or_else(|| d.input.default.clone())
             .unwrap_or_default();

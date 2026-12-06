@@ -91,8 +91,8 @@ impl RepoRef {
         format!("https://github.com/{}/{}", self.owner, self.repo)
     }
 
-    /// Whether `other` names the same repository with owner and repository compared ignoring ASCII case, as cache
-    /// folders may share one folder on a case-insensitive file system.
+    /// Whether `other` names the same repository with owner and repository compared ignoring ASCII case, as both
+    /// are cached in one folder named in lower case.
     pub fn same_repo_any_case(&self, other: &RepoRef) -> bool {
         self.owner.eq_ignore_ascii_case(&other.owner) && self.repo.eq_ignore_ascii_case(&other.repo)
     }

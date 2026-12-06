@@ -15,7 +15,7 @@ import { tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
 import { parse } from "yaml"
 import { matrixOf } from "../src/core/language-schema"
-import { escapeRegExp, type Fixtures, fixtures, put, THEWAY_BIN } from "./helpers"
+import { escapeRegExp, type Fixtures, fixtures, put, runAsync, slowGitDir, THEWAY_BIN, until } from "./helpers"
 
 const homes: string[] = []
 
@@ -2139,6 +2139,24 @@ test("v1beta1: an input's pattern checks each --input value, and the document pr
   expect(inputsWorkflow(dir, x, "--input", "x=").status).toBe(0)
 })
 
+test("v1beta1: an empty --input value is an input not given", () => {
+  const dir = fixtureHome()
+  const x = "  x: {description: a version, default: v1, pattern: '^v[0-9]+$'}\n"
+  const res = inputsWorkflow(dir, x, "--input", "x=", "--compact")
+  expect([res.status, res.stderr]).toEqual([0, ""])
+  expect((JSON.parse(res.stdout) as V1beta1Doc).inputs.x?.value).toBe("v1")
+  const c = "  c: {description: c, type: change, default: add-thing}\n"
+  const change = inputsWorkflow(dir, c, "--input", "c=", "--compact")
+  expect([change.status, change.stderr]).toEqual([0, ""])
+  expect((JSON.parse(change.stdout) as V1beta1Doc).inputs.c?.value).toBe("add-thing")
+  // With no default, the value is empty and no rule checks it.
+  const bare = "  b: {description: b, type: change}\n  p: {description: p, pattern: '^v$'}\n"
+  const none = inputsWorkflow(dir, bare, "--input", "b=", "--input", "p=", "--compact")
+  expect([none.status, none.stderr]).toEqual([0, ""])
+  const inputs = (JSON.parse(none.stdout) as V1beta1Doc).inputs
+  expect([inputs.b?.value, inputs.p?.value]).toEqual(["", ""])
+})
+
 test("v1beta1: pattern and each print their declaration lines, each for its case only", () => {
   const dir = fixtureHome()
   const cases: [string, string][] = [
@@ -2509,6 +2527,38 @@ test(
   LOCKING,
 )
 
+test.skipIf(process.platform === "win32")(
+  "v1beta1: a ref another process locked meanwhile gives no warning",
+  async () => {
+    const { dir, fx } = firstUse()
+    const slow = slowGitDir()
+    try {
+      const repo = fx.repo("acme", "tools")
+      const sha = repo.commit("one", { "prompts/tag.md": TAG_PROMPT })
+      repo.git("tag", "v1")
+      put(join(dir, "workflows", "t.yaml"), `${REMOTE_HEAD}${REMOTE_STEP}`)
+      const slowEnv = fx.env(dir)
+      slowEnv.PATH = `${slow}:${slowEnv.PATH ?? ""}`
+      const a = runAsync(THEWAY_BIN, ["lock", "acme/tools@v1"], { cwd: dir, env: slowEnv })
+      const cache = join(dir, "cache")
+      await until(() => existsSync(cache) && readdirSync(cache).some((n) => n.startsWith(".tmp-")))
+      const b = await runAsync(THEWAY_BIN, ["workflow", "--project", "p", "t", "--compact"], {
+        cwd: dir,
+        env: fx.env(dir),
+      })
+      expect((await a).stdout).toBe(`acme/tools@v1: locked to ${sha}\n`)
+      expect([b.status, b.stderr]).toEqual([
+        0,
+        `theway: warning: waiting for the file lock on ${join(cache, ".lock")}\n`,
+      ])
+    } finally {
+      rmSync(slow, { recursive: true, force: true })
+      fx.remove()
+    }
+  },
+  LOCKING,
+)
+
 test(
   "v1beta1: a broken lock file gives its own lines once, and a workflow with no remote uses resolves as before",
   () => {
@@ -2683,6 +2733,67 @@ test(
       const res = v1beta1(dir, "rel")
       expect([res.status, res.stdout, res.stderr]).toEqual([1, "", lines.map((l) => `theway: ${l}\n`).join("")])
     }
+  },
+  LOCKING,
+)
+
+test(
+  "v1beta1: a workflow by ref reads no project",
+  () => {
+    const { dir } = lockedReleaseHome()
+    const cwd = physical(home())
+    const key = keyFor(cwd)
+    const args = ["workflow", RELEASE, "--input", "version=v2", "--input", "channel=beta", "--compact"]
+    // The project folder of the current directory records another root.
+    put(join(dir, "projects", key, "root"), "/somewhere/else\n")
+    const taken = runIn(cwd, dir, ...args)
+    expect([taken.status, taken.stderr]).toEqual([0, ""])
+    expect((JSON.parse(taken.stdout) as { name: string }).name).toBe(RELEASE)
+    rmSync(join(dir, "projects", key, "root"))
+    const free = runIn(cwd, dir, ...args)
+    expect([free.status, free.stderr, free.stdout]).toEqual([0, "", taken.stdout])
+    expect(readdirSync(join(dir, "projects", key))).toEqual([])
+    // --project is not read: a key off its grammar is no error.
+    expect(runIn(cwd, dir, ...args, "--project", "Not A Key").status).toBe(0)
+    if (process.platform !== "win32") {
+      // No git process runs: a git that leaves a mark is first on the PATH.
+      const bin = home()
+      const mark = join(bin, "ran")
+      put(join(bin, "git"), `#!/bin/sh\necho "$@" >> '${mark}'\nexit 1\n`)
+      chmodSync(join(bin, "git"), 0o755)
+      const env = { ...gitFreeEnv(dir), PATH: `${bin}:${process.env.PATH ?? ""}` }
+      const noGit = spawnSync(THEWAY_BIN, args, { cwd, encoding: "utf-8", env })
+      expect([noGit.status, noGit.stderr, existsSync(mark)]).toEqual([0, "", false])
+    }
+  },
+  LOCKING,
+)
+
+test(
+  "v1beta1: a pointer gives its target's lines, then the --input lines",
+  () => {
+    const { dir, root } = lockedReleaseHome()
+    const bad = "acme/tools/workflows/bad.yaml@v1"
+    put(
+      join(root, "workflows", "bad.yaml"),
+      "version: theway.workflow/v1beta1\nruns-on: agents\nsteps:\n  - uses: prompts/fix-tag.md\n",
+    )
+    const target = `theway: ${bad}: description: must be a non-empty string\n`
+    const byRef = v1beta1(dir, bad, "--input", "nope=1")
+    expect([byRef.status, byRef.stdout, byRef.stderr]).toEqual([
+      1,
+      "",
+      `${target}theway: --input nope: ${bad} declares no such input\n`,
+    ])
+    put(join(dir, "workflows", "p.yaml"), `version: theway.workflow/v1beta1\ndescription: P\nuses: ${bad}\n`)
+    const pointer = v1beta1(dir, "p", "--input", "nope=1")
+    expect([pointer.status, pointer.stdout, pointer.stderr]).toEqual([
+      1,
+      "",
+      `${target}theway: --input nope: workflows/p.yaml declares no such input\n`,
+    ])
+    // With no --input, only the target's line.
+    expect(v1beta1(dir, "p").stderr).toBe(target)
   },
   LOCKING,
 )

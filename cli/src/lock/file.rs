@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
+use super::guard::HomeLock;
 use super::refs::{RepoRef, is_sha};
 use crate::error::CliError;
 use crate::io::{PathError, read_text, shown, write_atomic};
@@ -148,7 +149,16 @@ pub fn check_lock(text: &str) -> Result<Lock, Vec<String>> {
                 }
                 let entry = entry_lines(&k, v);
                 match (repo, pin_of(v)) {
-                    (Some(repo), Some(pin)) if entry.is_empty() => lock.insert(repo, pin),
+                    (Some(repo), Some(pin)) if entry.is_empty() => {
+                        // A ref that is a commit SHA names its commit: an entry locked to another is refused.
+                        let named = repo.sha().map(str::to_string);
+                        match (named, &pin) {
+                            (Some(named), Pin::Sha(sha)) if named != *sha => lines.push(format!(
+                                "repositories.{k}.sha: must be {named}, the commit its ref names"
+                            )),
+                            _ => lock.insert(repo, pin),
+                        }
+                    }
                     _ => lines.extend(entry),
                 }
             }
@@ -202,8 +212,8 @@ pub fn lock_text(lock: &Lock) -> String {
     ]))
 }
 
-/// Writes `<home>/lock.yaml` whole, through a temp file.
-pub fn write_lock(home: &Path, lock: &Lock) -> Result<(), PathError> {
+/// Writes `<home>/lock.yaml` whole, through a temp file, under the lock of the home.
+pub fn write_lock(home: &Path, _held: &HomeLock, lock: &Lock) -> Result<(), PathError> {
     write_atomic(&lock_path(home), lock_text(lock).as_bytes(), None)
 }
 

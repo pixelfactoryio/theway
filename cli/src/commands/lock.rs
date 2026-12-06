@@ -1,5 +1,6 @@
 //! `theway lock`: lock a repository's ref to a commit and fetch the commit into the cache, or to a local folder with
-//! `--path`; restore a locked commit the cache lost, move an entry with `--update`, or list the entries.
+//! `--path`; restore a locked commit the cache lost, move an entry with `--update`, or list the entries. Every form but
+//! the bare listing holds the lock of the home from before it reads `lock.yaml` until it returns.
 
 use std::path::Path;
 
@@ -8,9 +9,10 @@ use crate::io::{Env, is_dir, resolve_path, shown};
 use crate::lock::cache::{commit_dir, compare, is_cached, remove_commit};
 use crate::lock::fetch::Scratch;
 use crate::lock::file::{Lock, Pin, read_lock, write_lock};
+use crate::lock::guard::HomeLock;
 use crate::lock::plain::{commit_of, ensure_cached, fetch, lock_plain};
 use crate::lock::refs::{RepoRef, invalid_repository};
-use crate::output::print;
+use crate::output::{print, warning};
 
 /// Every argument parsed against the `<owner>/<repo>@<ref>` grammar; the error of the first one off it.
 pub fn parse_refs(args: &[String]) -> Result<Vec<RepoRef>, CliError> {
@@ -58,10 +60,11 @@ fn file_list(home: &Path, repo: &RepoRef, old: &str, new: &str) -> Result<String
         .collect())
 }
 
-/// Locks one ref, as the table of `theway lock` says, and returns its output; the lock file is written when the
-/// entry changed.
+/// Locks one ref, as the table of `theway lock` says, and returns its output; `lock` was read under `held`, and the
+/// lock file is written when the entry changed.
 fn lock_one(
     home: &Path,
+    held: &HomeLock,
     lock: &mut Lock,
     repo: &RepoRef,
     update: bool,
@@ -70,16 +73,21 @@ fn lock_one(
     let old = match lock.get(&key).map(|e| e.pin.clone()) {
         Some(Pin::Path(dir)) if update => {
             // The folder gives way to the commit the ref names; there is no old commit to list files against.
-            let sha = fetch(home, repo)?;
+            let sha = fetch(home, held, repo)?;
             lock.insert(repo.clone(), Pin::Sha(sha.clone()));
-            write_lock(home, lock)?;
+            write_lock(home, held, lock)?;
             return Ok(format!("{key}: {} -> {sha}\n", shown(&dir)));
         }
         Some(Pin::Sha(old)) if update => old,
-        _ => return Ok(format!("{}\n", lock_plain(home, lock, repo)?.line(&key))),
+        _ => {
+            return Ok(format!(
+                "{}\n",
+                lock_plain(home, held, lock, repo)?.line(&key)
+            ));
+        }
     };
     let new = {
-        let scratch = Scratch::new(home)?;
+        let scratch = Scratch::new(home, held)?;
         let new = commit_of(&scratch, repo)?;
         if new == old {
             if is_cached(home, repo, &old) {
@@ -93,27 +101,34 @@ fn lock_one(
     };
     let files = file_list(home, repo, &old, &new)?;
     lock.insert(repo.clone(), Pin::Sha(new.clone()));
-    write_lock(home, lock)?;
+    write_lock(home, held, lock)?;
     if !lock.names_commit(repo, &old) {
-        remove_commit(home, repo, &old)?;
+        remove_commit(home, held, repo, &old)?;
     }
     Ok(format!("{key}: {old} -> {new}\n{files}"))
 }
 
 /// Locks `repo` to the folder `dir`, an absolute path, replacing what its entry held, and returns its line; the
-/// commit it held loses its cache folder when no other entry names it. Nothing is fetched and `git` is not run.
-fn lock_folder(home: &Path, repo: &RepoRef, dir: &Path) -> Result<String, CliError> {
+/// commit it held loses its cache folder when no other entry names it. Nothing is fetched and `git` is not run. The
+/// lock of the home is taken before `lock.yaml` is read, `warn` getting its waiting line, and held until it returns.
+fn lock_folder(
+    home: &Path,
+    repo: &RepoRef,
+    dir: &Path,
+    warn: &mut dyn FnMut(&str),
+) -> Result<String, CliError> {
     if !is_dir(dir) {
         return Err(CliError::Message(format!("{} is not a folder", shown(dir))));
     }
+    let held = HomeLock::acquire(home, warn)?;
     let mut lock = read_lock(home)?;
     let old = lock.get(&repo.key()).map(|e| e.pin.clone());
     lock.insert(repo.clone(), Pin::Path(dir.to_path_buf()));
-    write_lock(home, &lock)?;
+    write_lock(home, &held, &lock)?;
     if let Some(Pin::Sha(sha)) = old
         && !lock.names_commit(repo, &sha)
     {
-        remove_commit(home, repo, &sha)?;
+        remove_commit(home, &held, repo, &sha)?;
     }
     Ok(uses_line(repo, dir))
 }
@@ -133,7 +148,7 @@ fn lock_path(env: &Env, args: &[String], dir: &str, update: bool) -> Result<(), 
     };
     let repo = parse_refs(std::slice::from_ref(arg))?.remove(0);
     let dir = resolve_path(Path::new(dir), Some(env.cwd()?));
-    print(&lock_folder(env.home.as_path(), &repo, &dir)?);
+    print(&lock_folder(env.home.as_path(), &repo, &dir, &mut warning)?);
     Ok(())
 }
 
@@ -152,14 +167,19 @@ pub fn cmd_lock(
     }
     let refs = parse_refs(args)?;
     let home = env.home.as_path();
+    if refs.is_empty() && !update {
+        print(&listing(home, &read_lock(home)?));
+        return Ok(());
+    }
+    let held = HomeLock::acquire(home, &mut warning)?;
     let mut lock = read_lock(home)?;
-    if refs.is_empty() && (!update || lock.is_empty()) {
+    if refs.is_empty() && lock.is_empty() {
         print(&listing(home, &lock));
         return Ok(());
     }
     if !refs.is_empty() {
         for repo in &refs {
-            print(&lock_one(home, &mut lock, repo, update)?);
+            print(&lock_one(home, &held, &mut lock, repo, update)?);
         }
         return Ok(());
     }
@@ -170,7 +190,7 @@ pub fn cmd_lock(
     for (repo, pin) in &entries {
         match pin {
             Pin::Path(dir) => print(&uses_line(repo, dir)),
-            Pin::Sha(_) => print(&lock_one(home, &mut lock, repo, true)?),
+            Pin::Sha(_) => print(&lock_one(home, &held, &mut lock, repo, true)?),
         }
     }
     Ok(())
