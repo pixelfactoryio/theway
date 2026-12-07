@@ -6,7 +6,7 @@ allowed-tools: Bash(theway:*)
 
 # theway: Workflow
 
-Run one workflow: a flat list of steps that `theway workflow` resolves from `<home>/projects/<key>/workflows/` or `<home>/workflows/`, or from another repository by ref. Each step uses a prompt, `prompts/<name>.md` or a prompt of another repository by ref, `<owner>/<repo>/<path>.md@<ref>`, and each run of it answers `pass`, `fail` or `blocked` with a report. A step whose `runs_on` is `agents` runs through agents in the plugin workflow `theway:run-pipeline`; a step whose `runs_on` is `session` is done by you, in this session. The prompts say what each step does, commits and pushes. The default workflow, the shipped `develop`, does a change's tasks in this session, on the working tree, and commits nothing.
+Run one workflow: a flat list of steps that `theway workflow` resolves from `<home>/projects/<key>/workflows/` or `<home>/workflows/`, or from another repository by ref. Each step uses a prompt, `prompts/<name>.md` or a prompt of another repository by ref, `<owner>/<repo>/<path>.md@<ref>`, and each run of it answers `pass`, `fail` or `blocked` with a report. A step whose `runs_on` is `agents` runs through agents in the plugin workflow `theway:run-pipeline`; a step whose `runs_on` is `session` is done by you, in this session. The prompts say what each step does, commits and pushes.
 
 ## Locate the home
 
@@ -14,44 +14,40 @@ Run `theway path` and use the folder it prints as `<home>`, never a path from el
 
 - If `theway` is not found, tell the user to add the folder theway is installed in (`~/.local/bin` by default) to their `PATH`, or to run `npx --yes @pixelfactoryio/theway@latest install` then `/reload-plugins`, and stop.
 - If any `theway` subcommand fails with `error: unknown command '<name>'`, the installed `theway` is older than these commands: tell the user to update it the way it was installed, `brew upgrade theway` then `theway install` (Homebrew), `npm install -g @pixelfactoryio/theway@latest` then `theway install` (global npm install), run the install script again, `curl -fsSL https://github.com/pixelfactoryio/theway/releases/latest/download/install.sh | sh` (macOS, Linux) or `irm https://github.com/pixelfactoryio/theway/releases/latest/download/install.ps1 | iex` (Windows), or `npx --yes @pixelfactoryio/theway@latest install` (npx), then `/reload-plugins`, and stop.
-- If a `theway` subcommand exits 1 otherwise, quote the error line it wrote to stderr and stop, unless the step that runs it says what to do instead. The steps that do are `validate-id` (fix the ID), `next-id` (fix the series ID) and `archive` (open tasks or an invalid `change.yaml`: show the lines it printed; `--force` only on the user's explicit acceptance).
+- If a `theway` subcommand exits 1 otherwise, quote the error line it wrote to stderr and stop.
 - Quote every `theway: warning:` line in your report.
-- Do not check for files under `<home>` before reading them. If a file under `<home>/standards/` or `<home>/templates/` does not exist, theway is not set up: tell the user to run `theway install` then `/reload-plugins` and stop.
 
 ## Invocation
 
 ```
-/theway:workflow [--workflow <name>] <arguments>
+/theway:workflow --workflow <name> <arguments>
 ```
 
-- `--workflow <name>` or `--workflow=<name>` may stand anywhere in the arguments and picks the workflow `<name>`; without it, the run uses the workflow that sets `default: true`.
+- `--workflow <name>` or `--workflow=<name>` may stand anywhere in the arguments and names the workflow to run. Without it: stop and ask which workflow to run.
 - `<name>` is a workflow of the project or the home, or a workflow of another repository by ref, `<owner>/<repo>/<path>.yaml@<ref>`. A local workflow may itself point to one: `theway workflow` then prints the steps of the workflow it points to.
 - `--workflow` with no name after it, or given twice: stop and say so.
 
-The other arguments give the workflow's inputs. First run the check with no `--input`: `theway workflow <name>` when `--workflow <name>` was given, `theway workflow` otherwise. The name is a plain argument there: `theway workflow` has no `--workflow` option. It prints the workflow's `inputs`, each with its `description`, `required`, `default`, `type`, `pattern` and `each`. On exit 1, quote the lines it wrote to stderr and stop. Then:
+The other arguments give the workflow's inputs. First run the check with no `--input`: `theway workflow <name>`. The name is a plain argument there: `theway workflow` has no `--workflow` option. It prints the workflow's `inputs`, each with its `description`, `required`, `default`, `pattern` and `each`. On exit 1, quote the lines it wrote to stderr and stop. Then:
 
-- **A workflow with an input of `type: change`:** every argument is a change ID; no change ID: stop and ask for one. The workflow runs once per ID, in the order given, with that ID as the input's value. Any other input it declares must have a default; otherwise stop and say so.
-- **Any other workflow with an input that sets `each: true`:** every argument is one value of that input. No argument: the input's default is its only value; with no default, stop and ask for a value. The workflow runs once per value, in the order given, with that value as the input's value. Any other input it declares must have a default; otherwise stop and say so.
+- **A workflow with an input that sets `each: true`:** every argument is one value of that input. No argument: the input's default is its only value; with no default, stop and ask for a value. The workflow runs once per value, in the order given, with that value as the input's value. Any other input it declares must have a default; otherwise stop and say so.
 - **Any other workflow with exactly one required input:** the arguments, joined with spaces, are its value; empty: stop and ask for it.
 - **Any other workflow:** each argument is `<name>=<value>`. None is needed when the workflow declares no required input: its optional inputs take their defaults. A required input not given: stop and ask for it.
 
-**A series** is several change IDs. Between two changes, ask the user whether to merge the PR the run opened, named in its reports. On an explicit yes, merge as "Merge" in `standards/git-host.md` says (never bypass required reviews or checks) and sync the default branch ("Sync the default branch"), then start the next change; any other answer stops the series. When a run opened no PR, stop the series after that change and say: `a series needs a workflow that opens a PR`.
+**Several values of an `each: true` input:** ask nothing between two runs. Before the first run, run `theway workflow <name> --input <name>=<value>` once per value; on exit 1, quote the lines it wrote to stderr and stop: no run starts. A run that is `blocked` or `failed` stops the values after it.
 
-**Several values of an `each: true` input** are not a series: ask nothing between two runs. Before the first run, run `theway workflow [<name>] --input <name>=<value>` once per value; on exit 1, quote the lines it wrote to stderr and stop: no run starts. A run that is `blocked` or `failed` stops the values after it.
-
-**Authorization boundary:** invoking this command authorizes what the workflow's prompts say to do for this run: editing the repository, committing on the change's own feature branch, pushing that branch (never with force, never the default branch) and opening its PR, writing change folders and directories created with `mktemp -d`; and the Workflow tool. Nothing more. Merging needs the user's explicit yes, asked between the changes of a series, as `standards/git-host.md` says: never bypass required reviews or checks. Do not ask for permission mid-run for what it grants; do not perform outward actions it does not. Never create or edit workflow or prompt files, or initialize a repository, to work around a missing remote or another failed step: stop and report. Never run `theway lock` or `theway unlock`: `theway workflow` locks a ref on its first use and names the commit in a `theway: warning:` line, which you quote in your report.
+**Authorization boundary:** invoking this command authorizes what the workflow's prompts say to do for this run, and the Workflow tool. Nothing more, and Claude Code's permission rules still apply. Do not ask for permission mid-run for what the prompts say to do; do not perform outward actions they do not. Never create or edit workflow or prompt files, or initialize a repository, to work around a missing remote or another failed step: stop and report. Never run `theway lock` or `theway unlock`: `theway workflow` locks a ref on its first use and names the commit in a `theway: warning:` line, which you quote in your report.
 
 ## Workflow Steps
 
-> Follow `<home>/standards/interaction.md` (exploration and reporting) and the text `theway authority` prints.
+> Follow the text `theway authority` prints. Explore the codebase with the `Glob`, `Grep` and `Read` tools: do not use Bash (`find`, `ls`, `grep`, `cat`) to find or read files. Read-only Bash the file tools cannot cover (`git log`, `git diff`, `wc`, `tree`, `stat`) is fine.
 
-Run Steps 1-3 once per run: once per change ID for a workflow with a `type: change` input, once per value for a workflow with an `each: true` input, else once.
+Run Steps 1-3 once per run: once per value for a workflow with an `each: true` input, else once.
 
 ### Step 1: Load
 
-- Run `theway workflow [<name>] --input <name>=<value> --compact`, one `--input` per input given. It prints the resolved workflow as JSON, without the prompt text: its `name`, `file`, `uses` (the ref of the workflow a local workflow points to, or `null`), `inputs` (each with its `value`), `resolved` and its `steps`, each with its `index`, `uses`, `file` (the prompt file's absolute path), `root` (the folder of the prompt's repository, `null` for a prompt of the project or the home), `runs_on`, `model`, `matrix`, its `runs` (each a `label` and its `with`, every input of the prompt with its final value), its `on_fail` (`uses`, `file`, `root`, `model`, `label` and `with`, or `null`) and its `tries`. On exit 1, quote the lines it wrote to stderr and stop. A document with `"resolved": false` is never run: stop and ask for the required inputs.
+- Run `theway workflow <name> --input <name>=<value> --compact`, one `--input` per input given. It prints the resolved workflow as JSON, without the prompt text: its `name`, `file`, `uses` (the ref of the workflow a local workflow points to, or `null`), `inputs` (each with its `value`), `resolved` and its `steps`, each with its `index`, `uses`, `file` (the prompt file's absolute path), `root` (the folder of the prompt's repository, `null` for a prompt of the project or the home), `runs_on`, `model`, `matrix`, its `runs` (each a `label` and its `with`, every input of the prompt with its final value), its `on_fail` (`uses`, `file`, `root`, `model`, `label` and `with`, or `null`) and its `tries`. On exit 1, quote the lines it wrote to stderr and stop. A document with `"resolved": false` is never run: stop and ask for the required inputs.
 - Parse that output as JSON and keep the parsed object: it is the `workflow` of every Workflow call, passed as an object, never as a string, never retyped or abridged.
-- Run `theway authority`: it prints the authority, `<home>/standards/authority.md`, or the shipped `<home>/standards/authority.default.md` when that file is empty or is your own standard that `.shipped.json` does not list; every agent of the run gets it verbatim.
+- Run `theway authority`: it prints the authority text; every agent of the run gets it verbatim.
 - Run `theway project`: its `dir` is the project folder.
 
 ### Step 2: Run
@@ -91,9 +87,9 @@ The first `blocked` or `failed` stops the run: the later steps do not run.
 
 ### Step 3: Gate
 
-- **`succeeded`:** report it. In a series, ask the merge question, or stop the series when the run opened no PR (Invocation, "A series"). With an `each: true` input, start the next value.
-- **`blocked`:** bring the error to the user, with its options when the report gives them. In a series, no later change starts. With an `each: true` input, no later value starts.
-- **`failed`:** report the error. Never merge. In a series, no later change starts. With an `each: true` input, no later value starts.
+- **`succeeded`:** report it. With an `each: true` input, start the next value.
+- **`blocked`:** bring the error to the user, with its options when the report gives them. With an `each: true` input, no later value starts.
+- **`failed`:** report the error. With an `each: true` input, no later value starts.
 
 ## Exit
 
@@ -104,5 +100,4 @@ Report:
 3. the full report of the last step, and of every `blocked` or `failed` one, verbatim;
 4. every line of every report starting `Authority report:`;
 5. every `theway: warning:` line;
-6. for a series, where it stopped and why, when it did not complete;
-7. for the values of an `each: true` input, where it stopped and why, when it did not complete.
+6. for the values of an `each: true` input, where it stopped and why, when it did not complete.

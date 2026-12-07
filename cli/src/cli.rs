@@ -273,7 +273,7 @@ impl Command {
                 lock::cmd_lock(&env?, update, path.as_deref(), &refs)
             }
             Command::Unlock { refs } => unlock::cmd_unlock(&env?, &refs),
-            Command::Authority => authority::cmd_authority(&env?),
+            Command::Authority => authority::cmd_authority(),
             Command::Install { home, standards } => {
                 install::cmd_install(&env?, home.as_deref(), standards.as_deref())
             }

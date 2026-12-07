@@ -20,7 +20,7 @@ import {
 } from "node:fs"
 import { tmpdir } from "node:os"
 import { basename, delimiter, dirname, join, parse, resolve } from "node:path"
-import { escapeRegExp, put, THEWAY_BIN } from "./helpers"
+import { AUTHORITY, escapeRegExp, put, THEWAY_BIN } from "./helpers"
 
 const REPO = join(import.meta.dirname, "..")
 const SHIPPED = join(REPO, "plugin", "home")
@@ -120,7 +120,7 @@ test("install copies the plugin into CLAUDE_CONFIG_DIR/skills/theway and initial
   const res = run(env, "install")
   expect(res.status).toBe(0)
   expect(existsSync(join(env.claude, "skills", "theway", ".claude-plugin", "plugin.json"))).toBe(true)
-  expect(existsSync(join(env.claude, "skills", "theway", "commands", "engineering.md"))).toBe(true)
+  expect(readdirSync(join(env.claude, "skills", "theway", "commands"))).toEqual(["workflow.md"])
   expect(readFileSync(join(env.claude, "skills", "theway", "workflows", "run-pipeline.js"), "utf-8")).toBe(
     readFileSync(join(REPO, "plugin", "workflows", "run-pipeline.js"), "utf-8"),
   )
@@ -641,7 +641,7 @@ test("install removes an unedited prompts/tasks-template.md and keeps an edited 
   )
 })
 
-test("install keeps a user's own authority.md unrecorded, and theway authority prints the shipped one", () => {
+test("install keeps a user's own authority.md unrecorded, and theway authority prints the built-in rule", () => {
   const env = setup()
   expect(run(env, "install").status).toBe(0)
   const manifestPath = join(env.theway, ".shipped.json")
@@ -657,7 +657,7 @@ test("install keeps a user's own authority.md unrecorded, and theway authority p
   put(file, own)
   const upgrade = run(env, "install")
   expect(upgrade.stdout).toContain(kept)
-  expect(run(env, "authority").stdout).toBe(text)
+  expect(run(env, "authority").stdout).toBe(AUTHORITY)
   expect(run(env, "standards", "engineering", "--project", "p").stdout).toContain(`${file}\n`)
 
   rmSync(manifestPath)
@@ -672,7 +672,7 @@ test("install keeps a user's own authority.md unrecorded, and theway authority p
     expect(Object.hasOwn(after, rel)).toBe(true)
   expect(readFileSync(file, "utf-8")).toBe(own)
   expect(readFileSync(join(env.theway, "standards", "authority.default.md"), "utf-8")).toBe(text)
-  expect(run(env, "authority").stdout).toBe(text)
+  expect(run(env, "authority").stdout).toBe(AUTHORITY)
 })
 
 test("install names a kept edited standard or prompt that still names tasks.md", () => {

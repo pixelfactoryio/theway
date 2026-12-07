@@ -17,7 +17,6 @@ type Entry = { term: string; flags: string; files: string[]; allow: Allow[] }
 const REPOSITORY = [""]
 const PIPELINE = "plugin/workflows/run-pipeline.js"
 const WORKFLOW = "plugin/commands/workflow.md"
-const ENGINEERING = "plugin/commands/engineering.md"
 
 /** Each term's literal is built by concatenation, so this file never matches itself. */
 const ENTRIES: Entry[] = [
@@ -86,14 +85,6 @@ const ENTRIES: Entry[] = [
     files: ["plugin/commands/", "plugin/home/standards/develop.md"],
     allow: [],
   },
-  {
-    term: ["core-principles", "sre", "web-development", "quality"]
-      .map((n) => escapeRegExp("<home>/" + "standards/" + n + ".md"))
-      .join("|"),
-    flags: "",
-    files: [ENGINEERING, "plugin/commands/document.md"],
-    allow: [],
-  },
   { term: escapeRegExp("<home>/" + "config.yaml"), flags: "", files: ["plugin/commands/"], allow: [] },
   { term: "\\bworkflow" + "\\.[a-z_]", flags: "", files: [WORKFLOW], allow: [] },
   {
@@ -110,16 +101,6 @@ const ENTRIES: Entry[] = [
     allow: [{ file: "test/core.test.ts" }],
   },
   { term: "Esti" + "mated|Target " + "Completion", flags: "", files: ["plugin/home/templates/"], allow: [] },
-  {
-    term: [
-      escapeRegExp("changes/" + "archive/*-"),
-      escapeRegExp("validate-id <change-id> " + "--series"),
-      escapeRegExp("min" + "("),
-    ].join("|"),
-    flags: "",
-    files: [ENGINEERING],
-    allow: [],
-  },
   {
     term: [escapeRegExp("min" + "("), escapeRegExp("light `" + "fix-`"), escapeRegExp("phases" + ":")].join("|"),
     flags: "",
