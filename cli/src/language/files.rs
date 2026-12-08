@@ -170,9 +170,9 @@ pub fn list_workflow_files(
         .collect()
 }
 
-/// Every `.md` file of the project's and the home's `prompts/` folders, `.default.md` copies left out, a project
-/// file hiding the global one, sorted by name: its header's description (else `None`), `step`: whether it has a
-/// header that passes the header rules, and `error`: the first header rule error.
+/// Every `.md` file of the project's and the home's `prompts/` folders, a project file hiding the global one, sorted
+/// by name: its header's description (else `None`), `step`: whether it has a header that passes the header rules, and
+/// `error`: the first header rule error.
 pub fn list_prompt_files(
     home: &Path,
     key: Option<&ProjectKey>,

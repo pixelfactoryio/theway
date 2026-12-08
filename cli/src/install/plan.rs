@@ -1,9 +1,8 @@
 //! What install writes, decided before the first write: the request, the chosen data home, and the `Plan`.
 
-use std::fs;
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
-use crate::config::opt_in_keys;
+use crate::install::apply::HOME_DIRS;
 use crate::install::disk::{
     cannot_write, dirname, folders_in, identity, nearest_existing, occupied, write_check,
 };
@@ -67,34 +66,6 @@ pub(super) fn expand_home(value: &str, user: &Path, cwd: Option<&Path>) -> Resul
     Err("must be an absolute path or start with ~/".to_string())
 }
 
-/// The opt-in keys `--standards` names, none for `none`, or the line install fails with.
-fn parse_standards(value: &str) -> Result<Vec<String>, String> {
-    if value == "none" {
-        return Ok(vec![]);
-    }
-    let keys = opt_in_keys();
-    let elements: Vec<&str> = value.split(',').collect();
-    let unknown = |element: &str| {
-        format!(
-            "unknown standard '{element}' in --standards; valid: {}, or none",
-            keys.join(", ")
-        )
-    };
-    if let Some(e) = elements
-        .iter()
-        .find(|e| **e != "none" && !keys.iter().any(|k| k == *e))
-    {
-        return Err(unknown(e));
-    }
-    if !elements.contains(&"none") {
-        return Ok(elements.iter().map(|e| e.to_string()).collect());
-    }
-    if elements.iter().any(|e| *e != "none") {
-        return Err("--standards none cannot be combined with other standards".to_string());
-    }
-    Err(unknown("none"))
-}
-
 /// The folders and files install writes into directly, each of which must be writable before its first write;
 /// `install_dir` when install writes into the install dir.
 fn install_targets(
@@ -114,27 +85,12 @@ fn install_targets(
     if install_dir {
         targets.push(nearest_existing(&ienv.install_dir));
     }
+    // The home step creates the home and its folders when missing; it writes no file there.
     targets.push(nearest_existing(home));
-    if is_dir(home) {
-        // An unreadable home: init's failure is reported once the writes run.
-        let mut names: Vec<String> = fs::read_dir(home)
-            .map(|entries| {
-                entries
-                    .flatten()
-                    .map(|e| e.file_name().to_string_lossy().into_owned())
-                    .collect()
-            })
-            .unwrap_or_default();
-        names.sort();
-        for name in names {
-            let sub = home.join(&name);
-            if is_dir(&sub) {
-                targets.push(sub);
-            }
-        }
-        let defaults = home.join("config.default.yaml");
-        if defaults.exists() {
-            targets.push(defaults);
+    for dir in HOME_DIRS {
+        let sub = home.join(dir);
+        if is_dir(&sub) {
+            targets.push(sub);
         }
     }
     if custom {
@@ -150,22 +106,20 @@ fn install_targets(
     targets
 }
 
-/// What the command line asks of install: `--home`, `--standards`, and the home the user answered when asked.
+/// What the command line asks of install: `--home`, and the home the user answered when asked.
 #[derive(Default)]
 pub(super) struct Request<'a> {
     pub(super) home: Option<&'a str>,
-    pub(super) standards: Option<&'a str>,
     pub(super) asked_home: Option<PathBuf>,
 }
 
-/// True when install asks where to keep the data home: a first install from a terminal with neither `--home` nor
-/// `THEWAY_HOME` nor a pointer, and a valid `--standards` if any.
+/// True when install asks where to keep the data home: a first install (the default home is not a folder) from a
+/// terminal with neither `--home` nor `THEWAY_HOME` nor a pointer.
 pub(super) fn asks_home(ienv: &InstallEnv, req: &Request) -> bool {
     req.home.is_none()
-        && req.standards.is_none_or(|v| parse_standards(v).is_ok())
         && ienv.interactive
         && ienv.source == HomeSource::Default
-        && !ienv.user.default_home.join("config.yaml").exists()
+        && !is_dir(&ienv.user.default_home)
 }
 
 /// The data home install writes to, or the refusal.
@@ -202,13 +156,6 @@ pub(super) struct Plan {
     /// The data home, and whether it is a custom one (not `~/.theway`).
     pub(super) home: PathBuf,
     pub(super) custom: bool,
-    /// The opt-in standards a new `config.yaml` turns on.
-    pub(super) enabled: Vec<String>,
-    /// Whether to ask which opt-in standards to enable, and whether to say they are off: a first install without
-    /// `--standards`, from a terminal or not.
-    pub(super) ask_standards: bool,
-    pub(super) opt_in_note: bool,
-    pub(super) config: PathBuf,
     pub(super) dir: PathBuf,
     pub(super) dest: PathBuf,
     /// The binary to copy, and whether to copy it: not when it is already the one at `dest`.
@@ -226,10 +173,6 @@ pub(super) struct Plan {
 /// Decides what install writes, or why it must not: every refusal comes before the first write. Reads the disk,
 /// never writes, prompts or prints.
 pub(super) fn plan(ienv: &InstallEnv, req: &Request) -> Result<Plan, InstallError> {
-    let enabled = match req.standards {
-        Some(value) => parse_standards(value).map_err(InstallError::Refused)?,
-        None => vec![],
-    };
     let home = chosen_home(ienv, req)?;
     let custom = home != ienv.user.default_home;
     if let Err(reason) = unsafe_home_reason(&home, custom, &ienv.user, ienv.cwd.as_deref()) {
@@ -252,16 +195,6 @@ pub(super) fn plan(ienv: &InstallEnv, req: &Request) -> Result<Plan, InstallErro
             shown(&dest)
         )));
     }
-
-    let config = home.join("config.yaml");
-    let first_install = !config.exists();
-    if req.standards.is_some() && !first_install {
-        return Err(InstallError::Refused(format!(
-            "--standards applies only to a first install; {} exists, so set standards.<key>.enabled there instead; nothing was changed",
-            shown(&config)
-        )));
-    }
-    let ask_standards = first_install && req.standards.is_none() && ienv.interactive;
 
     let node_era: Vec<PathBuf> = installed_files(&dir, WINDOWS)
         .into_iter()
@@ -290,10 +223,6 @@ pub(super) fn plan(ienv: &InstallEnv, req: &Request) -> Result<Plan, InstallErro
         channel: ienv.channel,
         another_copy,
         custom,
-        enabled,
-        ask_standards,
-        opt_in_note: first_install && req.standards.is_none() && !ask_standards,
-        config,
         source: ienv.exe.clone(),
         write_binary,
         node_era,

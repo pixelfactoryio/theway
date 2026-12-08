@@ -73,18 +73,8 @@ const ENTRIES: Entry[] = [
     allow: [],
   },
   { term: escapeRegExp("architecture" + "-principles"), flags: "", files: ["plugin/"], allow: [] },
-  {
-    term: escapeRegExp("interaction" + ".default.md"),
-    flags: "",
-    files: ["plugin/commands/", "plugin/home/standards/"],
-    allow: [],
-  },
-  {
-    term: escapeRegExp("user " + "standard"),
-    flags: "",
-    files: ["plugin/commands/", "plugin/home/standards/develop.md"],
-    allow: [],
-  },
+  { term: escapeRegExp("interaction" + ".default.md"), flags: "", files: ["plugin/commands/"], allow: [] },
+  { term: escapeRegExp("user " + "standard"), flags: "", files: ["plugin/commands/"], allow: [] },
   { term: escapeRegExp("<home>/" + "config.yaml"), flags: "", files: ["plugin/commands/"], allow: [] },
   { term: "\\bworkflow" + "\\.[a-z_]", flags: "", files: [WORKFLOW], allow: [] },
   {
@@ -100,7 +90,6 @@ const ENTRIES: Entry[] = [
     // The removed-key warning tests name the keys they warn about.
     allow: [{ file: "test/core.test.ts" }],
   },
-  { term: "Esti" + "mated|Target " + "Completion", flags: "", files: ["plugin/home/templates/"], allow: [] },
   {
     term: [escapeRegExp("min" + "("), escapeRegExp("light `" + "fix-`"), escapeRegExp("phases" + ":")].join("|"),
     flags: "",

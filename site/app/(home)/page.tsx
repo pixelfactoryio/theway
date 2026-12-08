@@ -59,7 +59,7 @@ const results: [string, string][] = [
 ];
 
 /* The shipped agents workflow, read at build time from the repository, so the crop is the real file. */
-const agentsWorkflow: Line[] = readFileSync(join(process.cwd(), '..', 'plugin', 'home', 'workflows', 'agents.yaml'), 'utf-8')
+const agentsWorkflow: Line[] = readFileSync(join(process.cwd(), '..', 'test', 'fixtures', 'home', 'workflows', 'agents.yaml'), 'utf-8')
   .trimEnd()
   .split('\n')
   .map((line) => {
@@ -78,7 +78,7 @@ const stepKeys: [string, string][] = [
   ['tries', 'how many times on-fail runs, at most'],
 ];
 
-/* The review loop of the agents workflow (plugin/home/workflows/agents.yaml), on the full-change example. */
+/* The review loop of the agents workflow (test/fixtures/home/workflows/agents.yaml), on the full-change example. */
 type LoopStep = { who: string; text: string; repeat?: string; crop: Crop };
 
 const loop: LoopStep[] = [

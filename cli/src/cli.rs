@@ -7,10 +7,10 @@ use serde_json::Value as Json;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::commands::{archive, context, list, lock, next_id, path, unlock, validate_id, workflow};
+use crate::commands::{archive, list, lock, next_id, path, unlock, validate_id, workflow};
 use crate::error::CliError;
 use crate::io::{Env, read_bytes, shown};
-use crate::{authority, change, config, dashboard, install, output, project, standards};
+use crate::{authority, change, dashboard, install, output, project};
 
 /// A `<change-id>` or `--home` value: any text but the empty one.
 fn non_empty(value: &str) -> Result<String, String> {
@@ -107,30 +107,6 @@ enum Command {
         #[arg(long, value_name = "key", allow_hyphen_values = true)]
         project: Option<String>,
     },
-    /// Print the project's effective config
-    #[command(args_override_self = true)]
-    Config {
-        #[arg(long, value_name = "key", allow_hyphen_values = true)]
-        project: Option<String>,
-    },
-    /// Print the standards that apply to a phase
-    #[command(args_override_self = true)]
-    Standards {
-        #[arg(value_name = "phase")]
-        phase: String,
-        #[arg(long, value_name = "key", allow_hyphen_values = true)]
-        project: Option<String>,
-    },
-    /// Print what a phase loads first, as YAML
-    #[command(args_override_self = true)]
-    Context {
-        #[arg(value_name = "phase")]
-        phase: String,
-        #[arg(value_name = "change-id")]
-        change_id: Option<String>,
-        #[arg(long, value_name = "key", allow_hyphen_values = true)]
-        project: Option<String>,
-    },
     /// Check and resolve a workflow, and print it as JSON
     #[command(args_override_self = true)]
     Workflow {
@@ -167,8 +143,6 @@ enum Command {
     Install {
         #[arg(long, value_name = "path", allow_hyphen_values = true, value_parser = non_empty)]
         home: Option<String>,
-        #[arg(long, value_name = "keys", allow_hyphen_values = true)]
-        standards: Option<String>,
     },
     /// Remove the plugin, the binary and the rules, keeping the data home
     #[command(args_override_self = true)]
@@ -252,15 +226,6 @@ impl Command {
                 verbose,
             } => path::cmd_path(&env?, change_id.as_deref(), project.as_deref(), verbose),
             Command::Project { project } => project::cmd_project(&env?, project.as_deref()),
-            Command::Config { project } => config::cmd_config(&env?, project.as_deref()),
-            Command::Standards { phase, project } => {
-                standards::cmd_standards(&env?, &phase, project.as_deref())
-            }
-            Command::Context {
-                phase,
-                change_id,
-                project,
-            } => context::cmd_context(&env?, &phase, change_id.as_deref(), project.as_deref()),
             Command::Workflow {
                 name,
                 project,
@@ -274,9 +239,7 @@ impl Command {
             }
             Command::Unlock { refs } => unlock::cmd_unlock(&env?, &refs),
             Command::Authority => authority::cmd_authority(),
-            Command::Install { home, standards } => {
-                install::cmd_install(&env?, home.as_deref(), standards.as_deref())
-            }
+            Command::Install { home } => install::cmd_install(&env?, home.as_deref()),
             Command::Uninstall => install::cmd_uninstall(&env?),
             Command::Dashboard { port } => dashboard::run(&env?, port),
             Command::NextId {
