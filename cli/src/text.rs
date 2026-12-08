@@ -1,5 +1,12 @@
 //! Text helpers with no import of the file system, the process or its environment.
 
+use crate::yaml::text::Value;
+
+/// Whether `v` is a string with more than white space.
+pub fn non_empty(v: Option<&Value>) -> bool {
+    matches!(v, Some(Value::Str(s)) if !s.trim().is_empty())
+}
+
 /// `s` with its newlines and carriage returns written as `\n` and `\r`, for an error line.
 pub fn escaped(s: &str) -> String {
     s.replace('\n', "\\n").replace('\r', "\\r")

@@ -2,7 +2,6 @@
 
 mod assets;
 mod authority;
-mod change;
 mod cli;
 mod commands;
 mod dashboard;
@@ -15,7 +14,6 @@ mod lock;
 mod output;
 mod project;
 mod step_files;
-mod store;
 mod text;
 mod yaml;
 

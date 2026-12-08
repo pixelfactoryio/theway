@@ -3,13 +3,13 @@
 use indexmap::IndexMap;
 use std::path::{Path, PathBuf};
 
-use crate::change::text::non_empty;
 use crate::ids::{Kind, ProjectKey, PromptName, StepFileName, WorkflowName};
 use crate::io::{Overlay, read_text_in, shown};
 use crate::language::document::ResolvedWorkflow;
 use crate::language::prompt::parse_prompt_file;
 use crate::language::resolve::{WorkflowError, resolve_workflow_file};
 use crate::step_files::{dirs_of, names_in};
+use crate::text::non_empty;
 use crate::yaml::text::{parse_yaml, scalar_text};
 
 /// Whether a file is a project's own or a global one.

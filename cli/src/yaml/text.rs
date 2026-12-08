@@ -183,11 +183,6 @@ impl Node {
         matches!(self.kind, NodeKind::Alias(_))
     }
 
-    /// Whether the node carries an anchor or is an alias.
-    pub fn anchored(&self) -> bool {
-        self.anchor > 0 || self.is_alias()
-    }
-
     /// The value of a scalar node, `None` for any other.
     pub fn scalar(&self) -> Option<&Value> {
         match &self.kind {

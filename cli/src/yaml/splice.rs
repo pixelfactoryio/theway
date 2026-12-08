@@ -1,5 +1,5 @@
 //! Moving and removing the items of a block list as lines of text, so every comment and blank line around them keeps
-//! its place: what `change.yaml`'s task edits and a workflow's step edits share.
+//! its place: what a workflow's step edits use.
 
 use yaml_edit::{Sequence, YamlFile};
 

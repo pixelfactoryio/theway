@@ -80,8 +80,8 @@ test("only output.rs and main.rs write to stdout or stderr in cli/src", () => {
   expect(writers).toEqual([])
 })
 
-test("the change text modules of cli/src read no file, stream or environment", () => {
-  const readers = ["change/text.rs", "yaml/text.rs", "text.rs", "change/names.rs"]
+test("the text modules of cli/src read no file, stream or environment", () => {
+  const readers = ["yaml/text.rs", "text.rs"]
     .map((f) => join(REPO, "cli", "src", f))
     .filter((f) => /std::(?:fs|io|env)\b/.test(read(f)))
     .map((f) => relative(REPO, f))
