@@ -1,29 +1,19 @@
 import type { ReactNode } from "react"
 import { Link } from "wouter"
 
-import { ID_LEAD, IdName, RowChip, RowId } from "@/components/list-kit"
+import { ID_LEAD, IdName, RowId } from "@/components/list-kit"
 import { ErrorsBadge, StatusMark } from "@/components/status"
 import { errorCount } from "@/lib/files"
 import { StateBlock } from "@/shell/state"
 
 /**
  * A file's name cell, as a list's row reads (`list-kit`): on one line, what the file does (its description) in the ink,
- * then its name as the ID chip (`RowId`), and a `default` chip for the default workflow; a file
- * with no description leads with its name's chip (`IdName`). The lead is the row's link (`data-nav-item`, walked by
- * J/K and the arrows, Cmd/Ctrl and a click opening a new tab); the row's whole surface opens it too. In a narrow
- * column the lead gives way first, then the name's chip, never under 10 characters.
+ * then its name as the ID chip (`RowId`); a file with no description leads with its name's chip (`IdName`). The lead is
+ * the row's link (`data-nav-item`, walked by J/K and the arrows, Cmd/Ctrl and a click opening a new tab); the row's
+ * whole surface opens it too. In a narrow column the lead gives way first, then the name's chip, never under 10
+ * characters.
  */
-export function NameCell({
-  href,
-  name,
-  description,
-  isDefault = false,
-}: {
-  href: string
-  name: string
-  description: string | null
-  isDefault?: boolean
-}) {
+export function NameCell({ href, name, description }: { href: string; name: string; description: string | null }) {
   return (
     <div className="flex min-w-0 items-center gap-2">
       <Link
@@ -35,7 +25,6 @@ export function NameCell({
         {description ?? <IdName>{name}</IdName>}
       </Link>
       {description !== null ? <RowId>{name}</RowId> : null}
-      {isDefault ? <RowChip>default</RowChip> : null}
     </div>
   )
 }

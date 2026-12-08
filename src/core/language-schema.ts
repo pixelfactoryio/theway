@@ -31,21 +31,8 @@ export const FILE_PREFIX = /^(?:workflows\/[^/:\s]+\.yaml|prompts\/[^/:\s]+\.md)
 export const RUNS_ON = ["agents", "session"] as const
 export type RunsOn = (typeof RUNS_ON)[number]
 
-/** The types of a workflow input: free text, or a change ID. */
-export const WORKFLOW_INPUT_TYPES = ["text", "change"] as const
-export type WorkflowInputType = (typeof WORKFLOW_INPUT_TYPES)[number]
-
 /** The keys of a workflow file's root map. */
-export const WORKFLOW_KEYS = [
-  "version",
-  "description",
-  "default",
-  "uses",
-  "with",
-  "inputs",
-  "runs-on",
-  "steps",
-] as const
+export const WORKFLOW_KEYS = ["version", "description", "uses", "with", "inputs", "runs-on", "steps"] as const
 /** The keys of a step map. */
 export const STEP_KEYS = ["uses", "with", "matrix", "on-fail", "tries", "runs-on", "model"] as const
 /** The keys of an on-fail map. */
@@ -58,11 +45,6 @@ export const promptUses = (name: string): string => `prompts/${name}.md`
 export function promptRef(v: unknown): string | null {
   const m = typeof v === "string" ? PROMPT_REF.exec(v) : null
   return m !== null && NAME.test(m[1] as string) ? (m[1] as string) : null
-}
-
-/** Whether a workflow file's `version` and `default` values set the default: only a file of this version can. */
-export function isDefaultWorkflow(version: unknown, def: unknown): boolean {
-  return version === VERSION && def === true
 }
 
 /**
@@ -111,7 +93,6 @@ export type ResolvedInput = {
   description: string
   required: boolean
   default: string | null
-  type: WorkflowInputType
   pattern: string | null
   each: boolean
   value: string | null
@@ -168,7 +149,6 @@ export type ResolvedWorkflow = {
   description: string
   file: string
   uses: string | null
-  default: boolean
   inputs: Record<string, ResolvedInput>
   runs_on: RunsOn
   resolved: boolean
@@ -183,7 +163,6 @@ export type WorkflowFileItem = {
   name: string
   scope: "project" | "global"
   description: string | null
-  default: boolean
   error?: string
   errors: string[]
   doc: ResolvedWorkflow | null

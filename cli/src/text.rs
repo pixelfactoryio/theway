@@ -5,15 +5,6 @@ pub fn escaped(s: &str) -> String {
     s.replace('\n', "\\n").replace('\r', "\\r")
 }
 
-/// `a`, `a and b`, `a, b and c`.
-pub fn join_and(items: &[String]) -> String {
-    match items {
-        [] => String::new(),
-        [one] => one.clone(),
-        [rest @ .., last] => format!("{} and {last}", rest.join(", ")),
-    }
-}
-
 /// A prompt file's text with a leading BOM dropped and CRLF read as LF, its lines, and the index of the header's
 /// closing `---` line (`None` when the file has no fenced header).
 pub struct Header {

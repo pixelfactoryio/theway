@@ -1,4 +1,4 @@
-import { CircleCheckIcon, FileTextIcon, FolderIcon, ServerIcon, StarIcon } from "lucide-react"
+import { CircleCheckIcon, FileTextIcon, FolderIcon, ServerIcon } from "lucide-react"
 import { type ReactNode, useCallback, useMemo } from "react"
 
 import { Dash } from "@/components/file-page"
@@ -26,7 +26,6 @@ type Field = (typeof WORKFLOW_FIELDS)[number]
 const FIELD_LABEL: Record<Field, string> = {
   applies: "Applies to",
   runsOn: "Runs on",
-  default: "Default",
   usesPrompt: "Uses prompt",
   status: "Status",
 }
@@ -34,7 +33,6 @@ const FIELD_LABEL: Record<Field, string> = {
 const FIELD_ICON: Record<Field, ReactNode> = {
   applies: <FolderIcon aria-hidden="true" />,
   runsOn: <ServerIcon aria-hidden="true" />,
-  default: <StarIcon aria-hidden="true" />,
   usesPrompt: <FileTextIcon aria-hidden="true" />,
   status: <CircleCheckIcon aria-hidden="true" />,
 }
@@ -51,7 +49,6 @@ const columns = (): FileColumns<WorkflowRow> => ({
           href={to.file("workflows", row.original.project, row.original.name)}
           name={row.original.name}
           description={row.original.description}
-          isDefault={row.original.default}
         />
       ),
       sortFn: (a, b) => byFile(a.original, b.original),
@@ -111,14 +108,12 @@ export function WorkflowsPage() {
       const valueLabel = (field: string, v: string): string => {
         if (field === "applies") return v === GLOBAL ? "All projects" : label(v)
         if (field === "runsOn") return v === NONE ? "No steps" : v
-        if (field === "default") return v === "yes" ? "Default" : "Not default"
         if (field === "usesPrompt") return v === NONE ? "No prompt" : (promptLabel.get(v) ?? v)
         return STATUS_VALUE_LABEL[v as keyof typeof STATUS_VALUE_LABEL] ?? v
       }
       const fixed: Record<string, string[]> = {
         // Where steps run: the three places, then No steps when a workflow has none.
         runsOn: ["agents", "session", "mixed", ...(all.some((w) => w.runsOn === null) ? [NONE] : [])],
-        default: ["yes", "no"],
         status: ["valid", "error"],
       }
       return {

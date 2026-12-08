@@ -73,7 +73,7 @@ The plugin files embedded in the binary, read through `plugin_files`.
 
 ### `text`
 
-Text helpers: escaping, joining, a prompt's header and a path's segments.
+Text helpers: escaping, a prompt's header and a path's segments.
 
 **Architecture Invariant:** reads no file, stream or environment.
 
@@ -163,7 +163,7 @@ The single-file command modules: `archive`, `list`, `lock`, `next_id`, `path`, `
 
 #### `commands::workflow`
 
-`theway workflow`: one workflow, checked and resolved, as JSON. Each ref the check found not locked is locked on this first use, and each locked commit the cache lost is fetched again, through `lock::plain`; the workflow is then resolved again, until no ref is left to lock.
+`theway workflow <name>`: the workflow it names, checked and resolved, as JSON. Each ref the check found not locked is locked on this first use, and each locked commit the cache lost is fetched again, through `lock::plain`; the workflow is then resolved again, until no ref is left to lock.
 
 **Architecture Invariant:** writes only `<home>/lock.yaml` and under `<home>/cache/`, through `lock`, and only for a ref on its first use or a locked commit the cache lost; each round of locking holds the `lock::guard` lock from before it reads `lock.yaml` until its refs are done, and releases it before the workflow is resolved again. A workflow by ref resolves no project key: it runs no `git rev-parse` and writes nothing under `<home>/projects/`.
 
@@ -193,7 +193,7 @@ The `theway.workflow/v1beta1` vocabulary, the rules every reader of a workflow f
 
 #### `language::prompt`
 
-A prompt file: its header, its declared inputs and their kinds, and its body, parsed by `parse_prompt_file`.
+A prompt file: its header, its declared inputs and its body, parsed by `parse_prompt_file`.
 
 #### `language::step`
 

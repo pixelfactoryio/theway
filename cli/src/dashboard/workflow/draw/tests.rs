@@ -1,6 +1,6 @@
-//! `draw_workflow` and `is_default_text`: a workflow's text drawn as cards, and whether it sets the default.
+//! `draw_workflow`: a workflow's text drawn as cards.
 
-use crate::dashboard::draw::{draw_workflow, is_default_text};
+use crate::dashboard::draw::draw_workflow;
 use crate::dashboard::find_prompt::{PromptHead, RemoteHead, RemoteHeads};
 use crate::ids::{ProjectKey, PromptName};
 use crate::yaml::text::Doc;
@@ -38,7 +38,6 @@ inputs:
   change:
     description: The change
     required: true
-    type: change
   mode:
     description: How
     default: fast
@@ -88,13 +87,13 @@ fn a_workflow_with_comments_is_drawn_inputs_steps_with_their_badges_matrix_and_o
     assert_eq!(
         d["inputFields"],
         json!([
-            { "name": "change", "type": "change", "required": true, "default": null, "description": "The change" },
-            { "name": "mode", "type": "text", "required": false, "default": "fast", "description": "How" },
+            { "name": "change", "required": true, "default": null, "description": "The change" },
+            { "name": "mode", "required": false, "default": "fast", "description": "How" },
         ])
     );
     assert_eq!(
-        json!([d["description"], d["runsOn"], d["default"]]),
-        json!(["Implement and review", "agents", false])
+        json!([d["description"], d["runsOn"]]),
+        json!(["Implement and review", "agents"])
     );
     let rows: Vec<Json> = d["steps"]
         .as_array()
@@ -360,23 +359,6 @@ fn an_aliased_runs_on_draws_as_the_resolver_resolves_it_a_matrix_with_too_many_a
         json!([["agents · opus", "agents"], ["session", "session"]])
     );
     assert_eq!(steps[2]["matrix"], json!("matrix"));
-}
-
-#[test]
-fn a_file_is_the_default_from_its_text_whatever_its_steps() {
-    assert!(is_default_text(&Doc::parse(
-        "version: theway.workflow/v1beta1\ndefault: true\nsteps: 5\n"
-    )));
-    assert!(!is_default_text(&Doc::parse(
-        "version: theway.workflow/v1beta1\ndefault: false\nsteps: []\n"
-    )));
-    assert!(!is_default_text(&Doc::parse(
-        "version: theway.workflow/v1\ndefault: true\n"
-    )));
-    assert!(!is_default_text(&Doc::parse(
-        "version: theway.workflow/v1beta1\ndefault: true\nsteps: [\n"
-    )));
-    assert!(!is_default_text(&Doc::parse("- a\n")));
 }
 
 #[test]

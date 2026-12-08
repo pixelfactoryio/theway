@@ -50,30 +50,10 @@ impl RunsOn {
     }
 }
 
-/// The type of a workflow input: free text, or a change ID.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
-#[serde(rename_all = "lowercase")]
-pub enum InputKind {
-    Text,
-    Change,
-}
-
-impl InputKind {
-    /// The type a `type` value names, `None` for any other value.
-    pub fn of(v: &Value) -> Option<InputKind> {
-        match v.as_str()? {
-            "text" => Some(InputKind::Text),
-            "change" => Some(InputKind::Change),
-            _ => None,
-        }
-    }
-}
-
 /// The keys of a workflow file's root map.
-pub const WORKFLOW_KEYS: [&str; 8] = [
+pub const WORKFLOW_KEYS: [&str; 7] = [
     "version",
     "description",
-    "default",
     "uses",
     "with",
     "inputs",
@@ -158,11 +138,6 @@ pub fn remote_prompt_ref(v: Option<&Value>) -> Option<RemoteRef> {
 /// The remote workflow a text names, `<owner>/<repo>/<path>.yaml@<ref>`, else `None`.
 pub fn remote_workflow_ref(text: &str) -> Option<RemoteRef> {
     remote_ref(text, ".yaml")
-}
-
-/// Whether a workflow file's `version` and `default` values set the default: only a file of this version can.
-pub fn is_default_workflow(version: Option<&Value>, def: Option<&Value>) -> bool {
-    matches!(version, Some(Value::Str(v)) if v == VERSION) && matches!(def, Some(Value::Bool(true)))
 }
 
 /// Where a step runs from its `runs-on` value: the workflow's (`workflow`) when it is `None` (no `runs-on` key), where

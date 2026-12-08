@@ -61,11 +61,9 @@
     ],
     "description": "Implement then review",
     "runsOn": "agents",
-    "default": false,
     "inputFields": [
       {
         "name": "change",
-        "type": "text",
         "required": true,
         "default": null,
         "description": "The change"
@@ -73,18 +71,15 @@
     ]
   },
   "reason": null,
-  "default": false,
   "anchors": false,
   "form": {
     "description": "Implement then review",
     "runsOn": "agents",
-    "default": false,
     "inputsEditable": true,
     "inputs": [
       {
         "name": "change",
         "editable": true,
-        "type": "text",
         "description": "The change",
         "required": true,
         "default": ""

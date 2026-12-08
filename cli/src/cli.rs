@@ -111,7 +111,7 @@ enum Command {
     #[command(args_override_self = true)]
     Workflow {
         #[arg(value_name = "name")]
-        name: Option<String>,
+        name: String,
         #[arg(long, value_name = "key", allow_hyphen_values = true)]
         project: Option<String>,
         #[arg(long, value_name = "name=value", allow_hyphen_values = true)]
@@ -231,9 +231,7 @@ impl Command {
                 project,
                 input,
                 compact,
-            } => {
-                workflow::cmd_workflow(&env?, name.as_deref(), project.as_deref(), &input, compact)
-            }
+            } => workflow::cmd_workflow(&env?, &name, project.as_deref(), &input, compact),
             Command::Lock { update, path, refs } => {
                 lock::cmd_lock(&env?, update, path.as_deref(), &refs)
             }

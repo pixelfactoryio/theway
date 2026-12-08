@@ -9,7 +9,6 @@ use crate::io::{Overlay, read_text_in, shown};
 use crate::language::document::ResolvedWorkflow;
 use crate::language::prompt::parse_prompt_file;
 use crate::language::resolve::{WorkflowError, resolve_workflow_file};
-use crate::language::schema::is_default_workflow;
 use crate::step_files::{dirs_of, names_in};
 use crate::yaml::text::{parse_yaml, scalar_text};
 
@@ -18,15 +17,6 @@ use crate::yaml::text::{parse_yaml, scalar_text};
 pub enum Scope {
     Project,
     Global,
-}
-
-/// The home-relative path of a workflow file of the project `key`'s context: `workflows/<name>.yaml` for a global
-/// row (whatever the key, `None` included), or `projects/<key>/workflows/<name>.yaml`.
-pub fn marked_path(key: Option<&ProjectKey>, name: &WorkflowName, scope: Scope) -> String {
-    match (scope, key) {
-        (Scope::Project, Some(k)) => format!("projects/{k}/workflows/{name}.yaml"),
-        _ => format!("workflows/{name}.yaml"),
-    }
 }
 
 /// A named file of a scope.
@@ -102,7 +92,6 @@ pub struct WorkflowFileItem {
     pub name: WorkflowName,
     pub scope: Scope,
     pub description: Option<String>,
-    pub default: bool,
     pub v1: bool,
     pub error: Option<String>,
     pub errors: Vec<String>,
@@ -120,8 +109,8 @@ pub struct PromptFileItem {
 }
 
 /// Every workflow file of a project and of the home, a project file hiding the global one of the same name, sorted
-/// by name: its description (`None` when unreadable), its `default` (false for a file of another version), every
-/// error line of `resolve_workflow_file` (the first also as `error`) and its resolved document. A `.yaml` file whose
+/// by name: its description (`None` when unreadable), every error line of `resolve_workflow_file` (the first also as
+/// `error`) and its resolved document. A `.yaml` file whose
 /// stem is not a valid name is warned about and left out. The `None` key lists and checks the home's global files
 /// with the global folders only.
 pub fn list_workflow_files(
@@ -147,9 +136,6 @@ pub fn list_workflow_files(
                 .filter(|r| r.is_map() && non_empty(r.get("description")))
                 .and_then(|r| r.get("description"))
                 .map(scalar_text);
-            let default = root.as_ref().is_some_and(|r| {
-                r.is_map() && is_default_workflow(r.get("version"), r.get("default"))
-            });
             let result = resolve_workflow_file(home, key, &name, &IndexMap::new(), overlay, None);
             let v1 = matches!(result, Err(WorkflowError::V1(_)));
             let (doc, errors) = match result {
@@ -160,7 +146,6 @@ pub fn list_workflow_files(
                 name,
                 scope,
                 description,
-                default,
                 v1,
                 error: errors.first().cloned(),
                 errors,

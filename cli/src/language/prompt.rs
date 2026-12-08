@@ -4,9 +4,8 @@ use indexmap::IndexMap;
 use regex::Regex;
 
 use crate::change::text::non_empty;
-use crate::ids::ChangeId;
 use crate::language::rule;
-use crate::language::schema::{InputKind, MODELS, is_param};
+use crate::language::schema::{MODELS, is_param};
 use crate::text::{escaped, split_header};
 use crate::yaml::text::{Value, key_text, parse_yaml, scalar_text};
 
@@ -33,46 +32,25 @@ pub struct PromptHeader {
     pub inputs: IndexMap<String, PromptInput>,
 }
 
-/// A declaration with its type and, for a workflow input, its `pattern` (compiled, `None` when absent or invalid)
-/// and its `each`.
+/// A declaration with, for a workflow input, its `pattern` (compiled, `None` when absent or invalid) and its `each`.
 #[derive(Clone, Debug)]
 pub(super) struct Decl {
     pub(super) input: PromptInput,
-    pub(super) kind: InputKind,
     pub(super) pattern: Option<Regex>,
     pub(super) each: bool,
 }
 
-/// The rule of a declared input a value fails.
-#[derive(Debug)]
-pub(super) enum Failed<'d> {
-    /// The change-ID rule, with its reason.
-    ChangeId(&'static str),
-    /// The input's pattern.
-    Pattern(&'d Regex),
-}
-
 impl Decl {
-    /// The rule `value` fails: the change-ID rule of a `type: change` input first, the pattern only on a value that
-    /// passed it; `None` when it passes both.
-    pub(super) fn failed(&self, value: &str) -> Option<Failed<'_>> {
-        if self.kind == InputKind::Change
-            && let Err(reason) = ChangeId::parse(value)
-        {
-            return Some(Failed::ChangeId(reason));
-        }
-        self.pattern
-            .as_ref()
-            .filter(|re| !re.is_match(value))
-            .map(Failed::Pattern)
+    /// The pattern `value` does not match; `None` when it matches or there is no pattern.
+    pub(super) fn failed(&self, value: &str) -> Option<&Regex> {
+        self.pattern.as_ref().filter(|re| !re.is_match(value))
     }
 }
 
 /// The input declarations of a map at `at` (`inputs`), checked: each name a param name and each declaration a map
 /// with a non-empty `description`, a boolean `required`, a string `default` refused together with `required: true`
-/// and, for a workflow, a `type`, a `pattern` the default must match and an `each` set by one input at most, never
-/// beside another input of `type: change`. Error lines go to `errors` as `<where>: <message>`, grouped by input in
-/// file order; a declaration with a valid name is kept.
+/// and, for a workflow, a `pattern` the default must match and an `each` set by one input at most. Error lines go
+/// to `errors` as `<where>: <message>`, grouped by input in file order; a declaration with a valid name is kept.
 pub(super) fn declarations(
     v: &Value,
     at: &str,
@@ -87,14 +65,7 @@ pub(super) fn declarations(
         return out;
     };
     let keys: &[&str] = if workflow {
-        &[
-            "description",
-            "required",
-            "default",
-            "type",
-            "pattern",
-            "each",
-        ]
+        &["description", "required", "default", "pattern", "each"]
     } else {
         &["description", "required", "default"]
     };
@@ -119,7 +90,6 @@ pub(super) fn declarations(
                 required: false,
                 default: None,
             },
-            kind: InputKind::Text,
             pattern: None,
             each: false,
         };
@@ -161,16 +131,10 @@ pub(super) fn declarations(
                     },
                     _ => lines.push(format!("{place}: pattern {}", rule::NON_EMPTY)),
                 }
-            } else if k == "each" {
-                if let Value::Bool(b) = value {
-                    decl.each = *b;
-                } else {
-                    lines.push(format!("{place}: each {}", rule::BOOL));
-                }
-            } else if let Some(t) = InputKind::of(value) {
-                decl.kind = t;
+            } else if let Value::Bool(b) = value {
+                decl.each = *b;
             } else {
-                lines.push(format!("{place}: type {}", rule::TYPE));
+                lines.push(format!("{place}: each {}", rule::BOOL));
             }
         }
         if !d.has("description") {
@@ -183,12 +147,9 @@ pub(super) fn declarations(
         }
         if workflow
             && let Some(def) = &decl.input.default
-            && let Some(failed) = decl.failed(def)
+            && decl.failed(def).is_some()
         {
-            lines.push(match failed {
-                Failed::ChangeId(reason) => format!("{place}: default {reason}"),
-                Failed::Pattern(_) => format!("{place}: default must match pattern"),
-            });
+            lines.push(format!("{place}: default must match pattern"));
         }
         out.insert(name, decl);
     }
@@ -204,14 +165,6 @@ pub(super) fn declarations(
             && first != n
         {
             lines.push(format!("{place}: each is already set by input {first}"));
-        }
-        if let Some((other, _)) = out
-            .iter()
-            .find(|(o, od)| *o != n && od.kind == InputKind::Change)
-        {
-            lines.push(format!(
-                "{place}: each is refused beside the type: change input {other}"
-            ));
         }
     }
     errors.extend(groups.into_iter().flatten());

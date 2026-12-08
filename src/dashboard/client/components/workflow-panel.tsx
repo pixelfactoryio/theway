@@ -1,7 +1,6 @@
 import { PlusIcon, XIcon } from "lucide-react"
 import { useCallback, useId, useRef, useState } from "react"
 
-import { WORKFLOW_INPUT_TYPES } from "../../../core/language-schema"
 import { PropertyCard } from "@/components/property-card"
 import { Button } from "@/components/ui/button"
 import { FieldError } from "@/components/ui/field"
@@ -18,7 +17,6 @@ import {
   type HistoryMode,
   KeyText,
   ON_YAML,
-  type Option,
   PanelField,
   RUNS_ON_OPTIONS,
   type Write,
@@ -27,9 +25,7 @@ import type { WorkflowEdit } from "../../contract"
 import { type InputForm, keyError, type WorkflowForm } from "@/lib/workflow-form"
 import { placeLine } from "@/lib/workflow-place"
 
-const TYPE_OPTIONS: Option[] = WORKFLOW_INPUT_TYPES.map((t) => ({ value: t, label: t }))
-
-/** One input of the workflow panel: name, type, description, required, default, and Remove. */
+/** One input of the workflow panel: name, description, required, default, and Remove. */
 function InputBox({
   idPrefix,
   index,
@@ -99,15 +95,6 @@ function InputBox({
         {nameErr !== null ? <FieldError className="text-xs font-normal">{nameErr}</FieldError> : null}
         <Errors lines={lines.get(`inputs.${input.name}`)} />
       </div>
-      <PanelField yamlKey="type" htmlFor={id("type")} errors={at("type")}>
-        <ChoiceSelect
-          id={id("type")}
-          value={input.type}
-          options={TYPE_OPTIONS}
-          disabled={!editable}
-          onChange={(v) => v !== null && field("type", v)}
-        />
-      </PanelField>
       <PanelField yamlKey="description" errors={at("description")}>
         <DraftMarkdown
           label={`${input.name} description`}
@@ -145,9 +132,8 @@ function InputBox({
 }
 
 /**
- * The workflow's cards as a form (no card or the Inputs card selected): Workflow (`description`, `runs-on`,
- * `default`) and Inputs (each input's name, `type`, `description`, `required` and `default`, with Add input in its
- * header). The workflow's lines go under their fields; the others in the Workflow card, under its header.
+ * The workflow's cards as a form (no card or the Inputs card selected): Workflow (`description` and `runs-on`) and
+ * Inputs (each input's name, `description`, `required` and `default`, with Add input in its header). The workflow's lines go under their fields; the others in the Workflow card, under its header.
  */
 export function WorkflowEditPanel({
   form,
@@ -164,8 +150,8 @@ export function WorkflowEditPanel({
     .map((line) => ({ line, place: placeLine(line, names) }))
     .filter((p) => p.place.panel === "workflow")
   const shown = (field: string): boolean => {
-    if (["description", "runs-on", "default"].includes(field)) return true
-    const m = /^inputs\.(.+?)(?:\.(description|required|default|type))?$/.exec(field)
+    if (["description", "runs-on"].includes(field)) return true
+    const m = /^inputs\.(.+?)(?:\.(description|required|default))?$/.exec(field)
     if (m === null) return false
     return names.includes(m[1] as string)
   }
@@ -193,16 +179,6 @@ export function WorkflowEditPanel({
               if (v !== null) void write({ kind: "workflow-key", key: "runs-on", value: v })
             }}
           />
-        </PanelField>
-        <PanelField yamlKey="default" htmlFor={id("default")} errors={fields.get("default")}>
-          <Switch
-            id={id("default")}
-            size="sm"
-            checked={form.default === true}
-            disabled={form.default === null}
-            onCheckedChange={(v) => void write({ kind: "default", on: v })}
-          />
-          {form.default === null ? <FieldNote>{ON_YAML}</FieldNote> : null}
         </PanelField>
       </PropertyCard>
       <PropertyCard

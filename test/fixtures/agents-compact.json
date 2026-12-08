@@ -9,7 +9,6 @@
       "description": "The change to implement",
       "required": true,
       "default": null,
-      "type": "change",
       "pattern": null,
       "each": false,
       "value": "add-foo"

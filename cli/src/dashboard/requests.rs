@@ -147,7 +147,6 @@ impl WorkflowKey {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum InputKey {
-    Type,
     Description,
     Required,
     Default,
@@ -229,9 +228,6 @@ pub enum WorkflowEdit {
     WorkflowKey {
         key: WorkflowKey,
         value: String,
-    },
-    Default {
-        on: bool,
     },
     AddInput,
     RenameInput {

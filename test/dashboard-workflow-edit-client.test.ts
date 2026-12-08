@@ -48,10 +48,9 @@ test("every row of the error table places its line", () => {
     ["steps[1].on-fail: unknown key x", { panel: "step", index: 1, field: "on-fail" }],
     ["steps[1].tries: must be an integer from 1 to 10", { panel: "step", index: 1, field: "tries" }],
     ["steps[1].extra: unknown key", { panel: "step", index: 1, field: "alert" }],
-    ["workflows/a.yaml and workflows/b.yaml both set default: true", { panel: "workflow", field: "default" }],
     ["description: must be a non-empty string", { panel: "workflow", field: "description" }],
     ["runs-on: must be agents or session", { panel: "workflow", field: "runs-on" }],
-    ["default: must be true or false", { panel: "workflow", field: "default" }],
+    ["default: unknown key", { panel: "workflow", field: "alert" }],
     [
       "inputs.change: description must be a non-empty string",
       { panel: "workflow", field: "inputs.change.description" },
@@ -61,7 +60,7 @@ test("every row of the error table places its line", () => {
       "inputs.change: default is refused together with required: true",
       { panel: "workflow", field: "inputs.change.default" },
     ],
-    ["inputs.change: type must be text or change", { panel: "workflow", field: "inputs.change.type" }],
+    ["inputs.change: unknown key type", { panel: "workflow", field: "inputs.change" }],
     [
       "inputs.a b: must be a param name (lowercase letters, digits and _, starting with a letter)",
       { panel: "workflow", field: "inputs.a b" },

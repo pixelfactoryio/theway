@@ -68,12 +68,7 @@ function InputsValue({ inputs }: { inputs: Drawing["inputFields"] }) {
           <span className="flex flex-wrap items-center gap-x-2">
             <code className="font-mono text-xs">{input.name}</code>
             <span className="text-xs text-muted-foreground">
-              {input.type}
-              {input.required
-                ? " · required"
-                : input.default !== null
-                  ? ` · default ${quoted(input.default)}`
-                  : " · optional"}
+              {input.required ? "required" : input.default !== null ? `default ${quoted(input.default)}` : "optional"}
             </span>
           </span>
           {input.description !== "" ? <span className="text-muted-foreground">{input.description}</span> : null}
@@ -102,7 +97,6 @@ export function WorkflowPanel({ drawing, uses = null }: { drawing: Drawing | nul
               </PropertyRow>
             ) : null}
             {uses === null ? <PropertyRow label="Runs on">{drawing.runsOn ?? <Dash />}</PropertyRow> : null}
-            <PropertyRow label="Default">{drawing.default ? "Yes" : "No"}</PropertyRow>
             {uses === null ? (
               <PropertyRow label="Inputs">
                 <InputsValue inputs={drawing.inputFields} />

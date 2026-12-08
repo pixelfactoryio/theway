@@ -14,7 +14,6 @@ export const WorkflowRowSchema = z.object({
   name: z.string(),
   project: z.string().nullable(),
   description: z.string().nullable(),
-  default: z.boolean(),
   steps: z.number().nullable(),
   runsOn: z.enum(["agents", "session", "mixed"]).nullable(),
   errors: z.array(z.string()),
@@ -155,7 +154,6 @@ export type StepCard = z.infer<typeof StepCardSchema>
 /** A workflow input as the Workflow panel lists it. */
 const InputFieldSchema = z.object({
   name: z.string(),
-  type: z.string(),
   required: z.boolean(),
   default: z.string().nullable(),
   description: z.string(),
@@ -170,7 +168,6 @@ export const DrawingSchema = z.object({
   steps: z.array(StepCardSchema),
   description: z.string().nullable(),
   runsOn: z.string().nullable(),
-  default: z.boolean(),
   inputFields: z.array(InputFieldSchema),
 })
 export type Drawing = z.infer<typeof DrawingSchema>
@@ -242,7 +239,6 @@ export const InputFormSchema = z.object({
   name: z.string(),
   /** False for a declaration that is neither a map nor null: its fields are disabled. */
   editable: z.boolean(),
-  type: z.string().nullable(),
   description: TextValueSchema,
   required: z.boolean().nullable(),
   default: TextValueSchema,
@@ -253,8 +249,6 @@ export type InputForm = z.infer<typeof InputFormSchema>
 export const WorkflowFormSchema = z.object({
   description: TextValueSchema,
   runsOn: z.string().nullable(),
-  /** `null`: a value the switch cannot show. */
-  default: z.boolean().nullable(),
   /** False for an `inputs` that is neither a map nor null: its fields and Add input are disabled. */
   inputsEditable: z.boolean(),
   inputs: z.array(InputFormSchema),
@@ -262,15 +256,13 @@ export const WorkflowFormSchema = z.object({
 export type WorkflowForm = z.infer<typeof WorkflowFormSchema>
 
 /**
- * A workflow's text as its page shows it: the drawing, or the reason it cannot be drawn; whether it sets the default
- * (read from the text, so a default file that cannot be drawn still carries its badge); whether it holds an anchor or an
- * alias (the canvas then edits nothing); the Workflow panel's form (`null` when the root is not a map), each step's
+ * A workflow's text as its page shows it: the drawing, or the reason it cannot be drawn; whether it holds an anchor or
+ * an alias (the canvas then edits nothing); the Workflow panel's form (`null` when the root is not a map), each step's
  * form, in the order of `steps`, and the root `uses` of a workflow that points to a workflow of another repository.
  */
 export const WorkflowViewSchema = z.object({
   drawing: DrawingSchema.nullable(),
   reason: z.string().nullable(),
-  default: z.boolean(),
   anchors: z.boolean(),
   form: WorkflowFormSchema.nullable(),
   steps: z.array(StepFormSchema),
@@ -297,14 +289,13 @@ export const WorkflowEditSchema = z.discriminatedUnion("kind", [
   z.object({ kind: z.literal("on-fail-model"), index, value: z.string().nullable() }),
   z.object({ kind: z.literal("tries"), index, tries: z.number().nullable() }),
   z.object({ kind: z.literal("workflow-key"), key: z.enum(["description", "runs-on"]), value: z.string() }),
-  z.object({ kind: z.literal("default"), on: z.boolean() }),
   z.object({ kind: z.literal("add-input") }),
   z.object({ kind: z.literal("rename-input"), from: z.string(), to: z.string() }),
   z.object({ kind: z.literal("remove-input"), name: z.string() }),
   z.object({
     kind: z.literal("input-field"),
     name: z.string(),
-    key: z.enum(["type", "description", "required", "default"]),
+    key: z.enum(["description", "required", "default"]),
     value: z.union([z.string(), z.boolean()]),
   }),
 ])

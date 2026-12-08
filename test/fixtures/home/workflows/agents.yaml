@@ -4,7 +4,6 @@ inputs:
   change:
     description: The change to implement
     required: true
-    type: change
 runs-on: agents
 steps:
   - uses: prompts/branch.md

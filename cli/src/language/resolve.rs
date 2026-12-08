@@ -10,7 +10,7 @@ use crate::io::{Overlay, read_text_in, shown};
 use crate::language::document::{
     ResolvedInput, ResolvedOnFail, ResolvedStep, ResolvedWorkflow, StepRun,
 };
-use crate::language::prompt::{Decl, Failed, declarations};
+use crate::language::prompt::{Decl, declarations};
 use crate::language::rule;
 use crate::language::schema::{
     POINTER_REFUSED_KEYS, REF, RemoteRef, RunsOn, VERSION, WORKFLOW_KEYS, remote_workflow_ref,
@@ -100,19 +100,13 @@ fn parse_root(rel: &str, text: &str) -> Result<Value, WorkflowError> {
     Ok(root)
 }
 
-/// The lines of the root keys `description` and `default`, grouped under their key.
+/// The lines of the root key `description`, grouped under its key.
 fn head_lines(rel: &str, root: &Value, by_key: &mut ByKey) {
     if root.has("description") && !non_empty(root.get("description")) {
         by_key
             .entry("description".to_string())
             .or_default()
             .push(format!("{rel}: description: {}", rule::NON_EMPTY));
-    }
-    if root.has("default") && !matches!(root.get("default"), Some(Value::Bool(_))) {
-        by_key
-            .entry("default".to_string())
-            .or_default()
-            .push(format!("{rel}: default: {}", rule::BOOL));
     }
 }
 
@@ -218,7 +212,7 @@ fn check_workflow(ctx: &mut Ctx<'_>, root: &Value) -> Checked {
 }
 
 /// The `--input` lines of a workflow whose inputs are `decls`, `rel` naming it: an input it does not declare, a
-/// value that fails the change-ID rule or the pattern, and, when any input is given, each required input not given.
+/// value that does not match the pattern, and, when any input is given, each required input not given.
 /// An empty value is an input not given: no rule checks it.
 fn input_lines(
     rel: &str,
@@ -236,13 +230,11 @@ fn input_lines(
                 escaped(n)
             )),
             Some(_) if v.is_empty() => {}
-            Some(decl) => match decl.failed(v) {
-                Some(Failed::ChangeId(reason)) => errors.push(format!("--input {n}: {reason}")),
-                Some(Failed::Pattern(re)) => {
+            Some(decl) => {
+                if let Some(re) = decl.failed(v) {
                     errors.push(format!("--input {n}: must match {}", escaped(re.as_str())));
                 }
-                None => {}
-            },
+            }
         }
     }
     if !inputs.is_empty() {
@@ -466,11 +458,8 @@ fn preset_lines(
             out.push(format!("{rel}: {at}: a reference is not allowed here"));
             continue;
         }
-        if let Some(failed) = decl.and_then(|d| d.failed(&text)) {
-            out.push(match failed {
-                Failed::ChangeId(reason) => format!("{rel}: {at}: {reason}"),
-                Failed::Pattern(re) => format!("{rel}: {at}: must match {}", escaped(re.as_str())),
-            });
+        if let Some(re) = decl.and_then(|d| d.failed(&text)) {
+            out.push(format!("{rel}: {at}: must match {}", escaped(re.as_str())));
             continue;
         }
         presets.insert(k, text);
@@ -481,7 +470,7 @@ fn preset_lines(
 /// A workflow whose root holds `uses`, checked and resolved as the workflow of a repository it names: its own lines
 /// when it has any; else the lines of its target, then the `--input` lines against the target's inputs with the
 /// presets of `with` as their defaults, named with its own file; a target that could not be read or parsed gives
-/// only its lines. Its `name`, `file`, `description` and `default` are its own.
+/// only its lines. Its `name`, `file` and `description` are its own.
 fn resolve_pointer(
     ctx: Ctx<'_>,
     name: &WorkflowName,
@@ -563,7 +552,7 @@ fn resolve_pointer(
 }
 
 /// The root fields of a resolved document that are not its target's: its name, its file, the ref it points to and
-/// the root map its `description` and `default` come from.
+/// the root map its `description` comes from.
 struct Head<'r> {
     name: String,
     file: &'r Path,
@@ -625,7 +614,6 @@ fn document(
                 description: d.input.description.clone(),
                 required: d.input.required,
                 default: d.input.default.clone(),
-                kind: d.kind,
                 pattern: d.pattern.as_ref().map(|re| re.as_str().to_string()),
                 each: d.each,
                 value: resolved.then_some(value),
@@ -716,7 +704,6 @@ fn document(
             .unwrap_or_default(),
         file: shown(head.file),
         uses: head.uses,
-        default: matches!(head.root.get("default"), Some(Value::Bool(true))),
         inputs: doc_inputs,
         runs_on: runs_on.unwrap_or(RunsOn::Agents),
         resolved,

@@ -93,6 +93,15 @@ test("an edit's body is checked: an unknown kind, a field of the wrong type, or 
   expect((await edit(h, AGENTS, { kind: "add-input" }, "-nope")).status).toBe(404)
 })
 
+test("the default edit and an input-field edit naming type are refused and write nothing", async () => {
+  const h = home()
+  expect((await edit(h, AGENTS, { kind: "default", on: true })).status).toBe(400)
+  const typed = await edit(h, AGENTS, { kind: "input-field", name: "change", key: "type", value: "change" })
+  expect(typed.status).toBe(400)
+  expect(readFileSync(join(h, "workflows", "agents.yaml"), "utf-8")).toBe(AGENTS)
+  expect(readdirSync(join(h, "workflows"))).toEqual(["agents.yaml"])
+})
+
 test("the check and the file route give a workflow's view; a file that cannot be drawn gives its reason", async () => {
   const h = home()
   const checked = await post(h, "/api/check", { kind: "workflows", project: null, name: "agents", text: "a: [" })

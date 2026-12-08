@@ -63,7 +63,6 @@ const workflow = (name: string, project: string | null, rest: Partial<WorkflowRo
   name,
   project,
   description: null,
-  default: false,
   steps: 2,
   runsOn: "agents",
   errors: [],
@@ -90,21 +89,14 @@ test("a workflow's filter values read the prompts it uses from the prompts' uses
   ])
   expect(uses.get("agents")).toEqual(["implement", "review~-p"])
   expect(uses.get("ship~-p")).toEqual(["review~-p"])
-  expect(WORKFLOW_FIELDS.map((f) => workflowValues(workflow("agents", null, { default: true }), f, uses))).toEqual([
+  expect(WORKFLOW_FIELDS.map((f) => workflowValues(workflow("agents", null), f, uses))).toEqual([
     [GLOBAL],
     ["agents"],
-    ["yes"],
     ["implement", "review~-p"],
     ["valid"],
   ])
   const empty = workflow("draft", "-p", { runsOn: null, steps: null, errors: ["e"] })
-  expect(WORKFLOW_FIELDS.map((f) => workflowValues(empty, f, uses))).toEqual([
-    ["-p"],
-    [NONE],
-    ["no"],
-    [NONE],
-    ["error"],
-  ])
+  expect(WORKFLOW_FIELDS.map((f) => workflowValues(empty, f, uses))).toEqual([["-p"], [NONE], [NONE], ["error"]])
 })
 
 test("labels and uses read as the tables and panels write them", () => {

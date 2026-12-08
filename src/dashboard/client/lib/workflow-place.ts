@@ -6,8 +6,8 @@
 /**
  * Where a check line (read without its own file's prefix) is shown: under a field of step N's panel or of the workflow
  * panel, in that panel's alert, or in neither panel. Step fields: `uses`, `runs-on`, `model`, `matrix`, `with.<X>`,
- * `on-fail`, `on-fail.with.<X>`, `on-fail.model`, `tries`. Workflow fields: `description`, `runs-on`, `default`,
- * `inputs.<name>` (its name field) and `inputs.<name>.<key>`.
+ * `on-fail`, `on-fail.with.<X>`, `on-fail.model`, `tries`. Workflow fields: `description`, `runs-on`, `inputs.<name>`
+ * (its name field) and `inputs.<name>.<key>`.
  */
 export type Place =
   { panel: "step"; index: number; field: string } | { panel: "workflow"; field: string } | { panel: "none" }
@@ -48,11 +48,10 @@ export function placeLine(line: string, inputs: readonly string[] = []): Place {
     if (rest.startsWith(".")) return step("alert")
   }
   const workflow = (field: string): Place => ({ panel: "workflow", field })
-  if (line.endsWith(" both set default: true")) return workflow("default")
-  for (const key of ["description", "runs-on", "default"]) if (line.startsWith(`${key}: `)) return workflow(key)
+  for (const key of ["description", "runs-on"]) if (line.startsWith(`${key}: `)) return workflow(key)
   const input = inputLine(line, inputs)
   if (input !== null) {
-    const key = /^(description|required|default|type)(?: |$)/.exec(input.rest)?.[1]
+    const key = /^(description|required|default)(?: |$)/.exec(input.rest)?.[1]
     return workflow(key === undefined ? `inputs.${input.name}` : `inputs.${input.name}.${key}`)
   }
   if (/^prompts\/[^/:\s]+\.md: /.test(line)) return { panel: "none" }
