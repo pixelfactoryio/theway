@@ -6,7 +6,6 @@ use tempfile::TempDir;
 
 use super::*;
 use super::{apply::*, disk::*, env::*, files::*, on_path::*, plan::*, settings::*};
-use crate::config::opt_in_keys;
 use crate::error::CliError;
 use crate::io::{HomeSource, shown, temp_path};
 
@@ -22,27 +21,6 @@ fn rule_path_is_abs_on_posix_and_drive_form_on_windows() {
 fn expand_home_expands_tilde_backslash_under_the_users_home() {
     let user = std::env::home_dir().expect("home");
     assert_eq!(expand_home(r"~\x", &user, None), Ok(user.join("x")));
-}
-
-#[test]
-fn the_standards_prompt_hints_are_the_comments_above_each_opt_in_key_of_the_shipped_config() {
-    let keys: Vec<String> = OPT_IN_HINTS.iter().map(|(k, _)| k.to_string()).collect();
-    assert_eq!(keys, opt_in_keys());
-    let text = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../plugin/home/config.yaml"
-    ))
-    .expect("read the shipped config.yaml");
-    let lines: Vec<&str> = text.split('\n').collect();
-    for (key, hint) in OPT_IN_HINTS {
-        let i = lines
-            .iter()
-            .position(|l| *l == format!("  {key}:"))
-            .expect("the key is in the shipped config");
-        assert!(i > 0);
-        assert_eq!(lines[i - 1], format!("  # {hint}"));
-        assert_eq!(lines[i + 1], "    enabled: false");
-    }
 }
 
 /// A test machine under a temp folder: a user home, a Claude home, an install dir, a custom data home named by
@@ -106,34 +84,26 @@ fn refusal(result: Result<Plan, InstallError>) -> String {
     }
 }
 
-fn stopped(result: Result<Applied, InstallError>) -> (String, Vec<String>, Option<String>) {
+fn stopped(result: Result<Applied, InstallError>) -> (String, Vec<String>) {
     match result {
-        Err(InstallError::Stopped {
-            cause,
-            written,
-            init_error,
-            ..
-        }) => (cause, written, init_error),
+        Err(InstallError::Stopped { cause, written, .. }) => (cause, written),
         Err(other) => panic!("not a stop: {other:?}"),
         Ok(_) => panic!("applied"),
     }
 }
 
-fn request<'a>(home: Option<&'a str>, standards: Option<&'a str>) -> Request<'a> {
+fn request(home: Option<&str>) -> Request<'_> {
     Request {
         home,
-        standards,
         asked_home: None,
     }
 }
-
-fn quiet(_: &str) {}
 
 #[test]
 fn plan_refuses_an_invalid_home_flag() {
     let m = machine();
     assert_eq!(
-        refusal(plan(&m.ienv, &request(Some("rel/data"), None))),
+        refusal(plan(&m.ienv, &request(Some("rel/data")))),
         "invalid --home 'rel/data': must be an absolute path or start with ~/; nothing was changed"
     );
 }
@@ -144,7 +114,7 @@ fn plan_refuses_a_home_flag_that_differs_from_theway_home() {
     let other = m.root.join("other");
     let flag = shown(&other);
     assert_eq!(
-        refusal(plan(&m.ienv, &request(Some(&flag), None))),
+        refusal(plan(&m.ienv, &request(Some(&flag)))),
         format!(
             "--home {flag} and THEWAY_HOME {} differ; unset THEWAY_HOME or drop --home; nothing was changed",
             shown(&m.root.join("data"))
@@ -165,14 +135,14 @@ fn plan_refuses_the_users_home_a_parent_of_it_and_a_glob_character() {
     for home in [m.ienv.user.dir.clone(), m.root.clone()] {
         let flag = shown(&home);
         assert_eq!(
-            refusal(plan(&m.ienv, &request(Some(&flag), None))),
+            refusal(plan(&m.ienv, &request(Some(&flag)))),
             refused(&home, "it is your home folder or one of its parents")
         );
     }
     let glob = m.root.join("data*");
     let flag = shown(&glob);
     assert_eq!(
-        refusal(plan(&m.ienv, &request(Some(&flag), None))),
+        refusal(plan(&m.ienv, &request(Some(&flag)))),
         refused(&glob, "it contains a glob character or a line break")
     );
 }
@@ -186,47 +156,10 @@ fn plan_refuses_a_home_that_is_not_on_a_drive_letter() {
     let flag = r"\\server\share\theway";
     let home = expand_home(flag, &m.ienv.user.dir, None).expect("absolute");
     assert_eq!(
-        refusal(plan(&m.ienv, &request(Some(flag), None))),
+        refusal(plan(&m.ienv, &request(Some(flag)))),
         format!(
             "refusing data home {}: it is not on a drive letter; set THEWAY_HOME or --home to a dedicated folder",
             shown(&home)
-        )
-    );
-}
-
-#[test]
-fn plan_refuses_an_unknown_or_combined_standards_flag() {
-    let m = machine();
-    assert_eq!(
-        refusal(plan(&m.ienv, &request(None, Some("bogus")))),
-        format!(
-            "unknown standard 'bogus' in --standards; valid: {}, or none",
-            opt_in_keys().join(", ")
-        )
-    );
-    assert_eq!(
-        refusal(plan(&m.ienv, &request(None, Some("none,sre")))),
-        "--standards none cannot be combined with other standards"
-    );
-    assert_eq!(
-        refusal(plan(&m.ienv, &request(None, Some("none,none")))),
-        format!(
-            "unknown standard 'none' in --standards; valid: {}, or none",
-            opt_in_keys().join(", ")
-        )
-    );
-}
-
-#[test]
-fn plan_refuses_standards_on_an_existing_home() {
-    let m = machine();
-    let config = m.root.join("data").join("config.yaml");
-    put(&config, "version: theway.config/v1\n");
-    assert_eq!(
-        refusal(plan(&m.ienv, &request(None, Some("sre")))),
-        format!(
-            "--standards applies only to a first install; {} exists, so set standards.<key>.enabled there instead; nothing was changed",
-            shown(&config)
         )
     );
 }
@@ -243,7 +176,7 @@ fn plan_refuses_invalid_settings() {
     ] {
         put(&settings, text);
         assert_eq!(
-            refusal(plan(&m.ienv, &request(None, None))),
+            refusal(plan(&m.ienv, &request(None))),
             format!(
                 "{} is not valid settings JSON; nothing was changed",
                 shown(&settings)
@@ -260,7 +193,7 @@ fn plan_refuses_a_settings_symlink_loop() {
     fs::create_dir_all(&m.ienv.claude).expect("mkdir");
     std::os::unix::fs::symlink(&settings, &settings).expect("symlink");
     assert_eq!(
-        refusal(plan(&m.ienv, &request(None, None))),
+        refusal(plan(&m.ienv, &request(None))),
         format!(
             "cannot write {}: it is a symlink loop; nothing was changed",
             shown(&settings)
@@ -288,7 +221,7 @@ fn plan_refuses_an_unreadable_settings_file() {
     let settings = m.ienv.claude.join("settings.json");
     put(&settings, "{}\n");
     with_mode(&settings, 0o000, || {
-        let message = refusal(plan(&m.ienv, &request(None, None)));
+        let message = refusal(plan(&m.ienv, &request(None)));
         assert!(message.starts_with(&format!("cannot read {}: ", shown(&settings))));
         assert!(message.ends_with("; nothing was changed"));
     });
@@ -302,7 +235,7 @@ fn plan_refuses_a_settings_folder_it_cannot_write() {
     fs::create_dir_all(&m.ienv.claude).expect("mkdir");
     with_mode(&m.ienv.claude, 0o555, || {
         assert_eq!(
-            refusal(plan(&m.ienv, &request(None, None))),
+            refusal(plan(&m.ienv, &request(None))),
             format!(
                 "cannot write {}: {} is not writable; nothing was changed",
                 shown(&settings),
@@ -318,7 +251,7 @@ fn plan_refuses_a_theway_in_the_install_dir_it_did_not_write() {
     let dest = m.ienv.install_dir.join(BINARY_NAME);
     put(&dest, "another tool\n");
     assert_eq!(
-        refusal(plan(&m.ienv, &request(None, None))),
+        refusal(plan(&m.ienv, &request(None))),
         format!(
             "{} exists and is not a theway binary; nothing was changed. Remove it, or set THEWAY_INSTALL_DIR to another folder",
             shown(&dest)
@@ -333,9 +266,27 @@ fn plan_refuses_a_folder_it_cannot_write() {
     let plugin = m.ienv.claude.join("skills").join("theway");
     fs::create_dir_all(&plugin).expect("mkdir");
     with_mode(&plugin, 0o555, || {
-        let message = refusal(plan(&m.ienv, &request(None, None)));
+        let message = refusal(plan(&m.ienv, &request(None)));
         assert!(message.starts_with(&format!("cannot write {}: ", shown(&plugin))));
         assert!(message.ends_with("; nothing was changed"));
+    });
+}
+
+#[cfg(unix)]
+#[test]
+fn plan_checks_the_homes_workflows_and_prompts_folders_but_no_other_folder_of_it() {
+    let m = machine();
+    let home = m.root.join("data");
+    let standards = home.join("standards");
+    fs::create_dir_all(&standards).expect("mkdir");
+    with_mode(&standards, 0o555, || {
+        plan(&m.ienv, &request(None)).expect("plan");
+    });
+    let workflows = home.join("workflows");
+    fs::create_dir_all(&workflows).expect("mkdir");
+    with_mode(&workflows, 0o555, || {
+        let message = refusal(plan(&m.ienv, &request(None)));
+        assert!(message.starts_with(&format!("cannot write {}: ", shown(&workflows))));
     });
 }
 
@@ -344,23 +295,11 @@ fn plan_skips_the_binary_when_the_running_one_is_already_in_place() {
     let mut m = machine();
     let dest = m.ienv.install_dir.join(BINARY_NAME);
     put(&dest, &marked(" installed"));
-    assert!(
-        plan(&m.ienv, &request(None, None))
-            .expect("plan")
-            .write_binary
-    );
+    assert!(plan(&m.ienv, &request(None)).expect("plan").write_binary);
     m.ienv.running = None;
-    assert!(
-        plan(&m.ienv, &request(None, None))
-            .expect("plan")
-            .write_binary
-    );
+    assert!(plan(&m.ienv, &request(None)).expect("plan").write_binary);
     m.ienv.running = Some(identity(&dest, None));
-    assert!(
-        !plan(&m.ienv, &request(None, None))
-            .expect("plan")
-            .write_binary
-    );
+    assert!(!plan(&m.ienv, &request(None)).expect("plan").write_binary);
 }
 
 #[test]
@@ -392,12 +331,12 @@ fn plan_removes_the_node_era_copies_that_carry_the_marker() {
     put(&copy, &marked(" node"));
     put(&shim, "@echo another tool\r\n");
     assert_eq!(
-        plan(&m.ienv, &request(None, None)).expect("plan").node_era,
+        plan(&m.ienv, &request(None)).expect("plan").node_era,
         std::slice::from_ref(&copy)
     );
     put(&shim, &marked(" shim"));
     assert_eq!(
-        plan(&m.ienv, &request(None, None)).expect("plan").node_era,
+        plan(&m.ienv, &request(None)).expect("plan").node_era,
         [copy, shim]
     );
 }
@@ -413,7 +352,7 @@ fn plan_adds_the_rules_of_the_home_and_drops_the_read_rule_of_the_recorded_one()
         &json!({"model": "x", "permissions": {"allow": ["Bash(git:*)", "Read(~/.theway/**)"]}})
             .to_string(),
     );
-    let planned = plan(&m.ienv, &request(None, None)).expect("plan");
+    let planned = plan(&m.ienv, &request(None)).expect("plan");
     assert_eq!(
         planned.settings,
         Some(
@@ -427,53 +366,39 @@ fn plan_adds_the_rules_of_the_home_and_drops_the_read_rule_of_the_recorded_one()
         &settings,
         &json!({"permissions": {"allow": ["Bash(theway:*)", read(&home)]}}).to_string(),
     );
-    assert_eq!(
-        plan(&m.ienv, &request(None, None)).expect("plan").settings,
-        None
-    );
-}
-
-#[test]
-fn plan_asks_standards_only_on_a_first_install_from_a_terminal_without_the_flag() {
-    let mut m = machine();
-    let planned = plan(&m.ienv, &request(None, None)).expect("plan");
-    assert!(!planned.ask_standards && planned.opt_in_note);
-    m.ienv.interactive = true;
-    let planned = plan(&m.ienv, &request(None, None)).expect("plan");
-    assert!(planned.ask_standards && !planned.opt_in_note);
-    let planned = plan(&m.ienv, &request(None, Some("sre"))).expect("plan");
-    assert!(!planned.ask_standards && !planned.opt_in_note);
-    assert_eq!(planned.enabled, ["sre"]);
+    assert_eq!(plan(&m.ienv, &request(None)).expect("plan").settings, None);
 }
 
 #[test]
 fn install_asks_the_home_only_on_a_first_default_install_from_a_terminal() {
     let mut m = machine();
     m.ienv.source = HomeSource::Default;
-    assert!(!asks_home(&m.ienv, &request(None, None)));
+    assert!(!asks_home(&m.ienv, &request(None)));
     m.ienv.interactive = true;
-    assert!(asks_home(&m.ienv, &request(None, None)));
-    assert!(asks_home(&m.ienv, &request(None, Some("sre"))));
-    assert!(!asks_home(&m.ienv, &request(None, Some("bogus"))));
-    assert!(!asks_home(&m.ienv, &request(Some("~/data"), None)));
-    put(&m.ienv.user.default_home.join("config.yaml"), "x\n");
-    assert!(!asks_home(&m.ienv, &request(None, None)));
+    assert!(asks_home(&m.ienv, &request(None)));
+    assert!(!asks_home(&m.ienv, &request(Some("~/data"))));
+    // A file at ~/.theway is not a home: the question is still asked.
+    put(&m.ienv.user.default_home, "x\n");
+    assert!(asks_home(&m.ienv, &request(None)));
+    fs::remove_file(&m.ienv.user.default_home).expect("rm");
+    // An empty ~/.theway folder is a home: no question.
+    fs::create_dir_all(&m.ienv.user.default_home).expect("mkdir");
+    assert!(!asks_home(&m.ienv, &request(None)));
     m.ienv.source = HomeSource::Env;
-    assert!(!asks_home(&m.ienv, &request(None, None)));
+    assert!(!asks_home(&m.ienv, &request(None)));
 }
 
 #[test]
 fn apply_writes_the_binary_first_then_the_node_era_removals_plugin_data_home_and_pointer() {
     let m = machine();
-    let mut planned = plan(&m.ienv, &request(None, None)).expect("plan");
+    let mut planned = plan(&m.ienv, &request(None)).expect("plan");
     let node_era = m.ienv.install_dir.join("theway-node-era");
     put(&node_era, &marked(" node"));
     planned.node_era = vec![node_era.clone()];
     // A folder where the settings go: the settings write, the last, fails.
     fs::create_dir_all(&planned.settings_target).expect("mkdir");
-    let (cause, written, init_error) = stopped(apply(&planned, &mut quiet));
+    let (cause, written) = stopped(apply(&planned));
     assert!(cause.starts_with(&shown(&planned.settings_target)));
-    assert_eq!(init_error, None);
     let dest = m.ienv.install_dir.join(BINARY_NAME);
     assert_eq!(
         written,
@@ -498,26 +423,38 @@ fn apply_writes_the_binary_first_then_the_node_era_removals_plugin_data_home_and
 #[test]
 fn apply_writes_the_settings_after_the_pointer() {
     let m = machine();
-    let planned = plan(&m.ienv, &request(None, None)).expect("plan");
+    let planned = plan(&m.ienv, &request(None)).expect("plan");
     // A folder where the pointer goes: the pointer write fails, and the settings are not written.
     fs::create_dir_all(&m.ienv.pointer).expect("mkdir");
-    let (cause, written, _) = stopped(apply(&planned, &mut quiet));
+    let (cause, written) = stopped(apply(&planned));
     assert!(cause.starts_with(&shown(&m.ienv.pointer)));
     assert_eq!(written.len(), 3);
     assert!(written[2].starts_with("the data home "));
     assert!(!planned.settings_target.exists());
 }
 
+/// The names directly in `dir`, sorted.
+fn names(dir: &Path) -> Vec<String> {
+    let mut names: Vec<String> = fs::read_dir(dir)
+        .expect("readdir")
+        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
+        .collect();
+    names.sort();
+    names
+}
+
 #[test]
-fn apply_installs_everything_and_prints_inits_lines_and_the_opt_in_note() {
+fn apply_installs_everything_and_creates_an_empty_home_with_workflows_and_prompts() {
     let m = machine();
-    let planned = plan(&m.ienv, &request(None, None)).expect("plan");
-    let mut out = String::new();
-    let applied = apply(&planned, &mut |text| out.push_str(text)).expect("apply");
+    let planned = plan(&m.ienv, &request(None)).expect("plan");
+    let applied = apply(&planned).expect("apply");
     assert_eq!(applied.plugin, m.ienv.claude.join("skills").join("theway"));
     assert!(applied.plugin.join(".claude-plugin").is_dir());
+    assert!(!applied.plugin.join("home").exists());
     let home = m.root.join("data");
-    assert!(home.join("config.yaml").is_file());
+    assert_eq!(names(&home), ["prompts", "workflows"]);
+    assert!(names(&home.join("prompts")).is_empty());
+    assert!(names(&home.join("workflows")).is_empty());
     assert_eq!(
         fs::read_to_string(&m.ienv.pointer).expect("pointer"),
         format!("{}\n", shown(&home))
@@ -527,12 +464,41 @@ fn apply_installs_everything_and_prints_inits_lines_and_the_opt_in_note() {
             .expect("settings")
             .contains("Bash(theway:*)")
     );
-    assert!(out.ends_with(&format!(
-        "Initialized {}\nOpt-in standards are off ({}): set standards.<key>.enabled: true in {} to enable one\n",
-        shown(&home),
-        opt_in_keys().join(", "),
-        shown(&home.join("config.yaml"))
-    )));
+}
+
+#[test]
+fn apply_leaves_every_file_of_an_existing_home_as_it_is_and_adds_only_the_missing_folder() {
+    let m = machine();
+    let home = m.root.join("data");
+    let files = [
+        ("notes.md", "# Mine\n"),
+        (".hidden", "x\n"),
+        ("standards/authority.md", "# Authority\n"),
+        ("workflows/agents.yaml", "steps: []\n"),
+        ("workflows/agents.default.yaml", "steps: [x]\n"),
+    ];
+    for (rel, text) in files {
+        put(&home.join(rel), text);
+    }
+    let planned = plan(&m.ienv, &request(None)).expect("plan");
+    apply(&planned).expect("apply");
+    for (rel, text) in files {
+        assert_eq!(
+            fs::read_to_string(home.join(rel)).expect("kept"),
+            text,
+            "{rel}"
+        );
+    }
+    assert_eq!(
+        names(&home),
+        [".hidden", "notes.md", "prompts", "standards", "workflows"]
+    );
+    assert!(names(&home.join("prompts")).is_empty());
+    assert_eq!(names(&home.join("standards")), ["authority.md"]);
+    assert_eq!(
+        names(&home.join("workflows")),
+        ["agents.default.yaml", "agents.yaml"]
+    );
 }
 
 #[test]
@@ -541,8 +507,8 @@ fn apply_leaves_the_running_binary_in_place() {
     let dest = m.ienv.install_dir.join(BINARY_NAME);
     put(&dest, &marked(" installed"));
     m.ienv.running = Some(identity(&dest, None));
-    let planned = plan(&m.ienv, &request(None, None)).expect("plan");
-    apply(&planned, &mut quiet).expect("apply");
+    let planned = plan(&m.ienv, &request(None)).expect("plan");
+    apply(&planned).expect("apply");
     assert_eq!(
         fs::read_to_string(&dest).expect("binary"),
         marked(" installed")
@@ -550,15 +516,18 @@ fn apply_leaves_the_running_binary_in_place() {
 }
 
 #[test]
-fn apply_stops_with_inits_error_when_the_data_home_cannot_be_written() {
+fn apply_stops_with_the_path_error_when_a_home_folder_cannot_be_created() {
     let m = machine();
-    let planned = plan(&m.ienv, &request(None, None)).expect("plan");
-    // A file where a shipped folder goes.
-    put(&m.root.join("data").join("prompts"), "not a folder\n");
-    let result = apply(&planned, &mut quiet);
-    let (cause, written, init_error) = stopped(result);
-    assert_eq!(cause, DATA_HOME_STOP);
-    assert!(init_error.is_some());
+    let planned = plan(&m.ienv, &request(None)).expect("plan");
+    // A file where a home folder goes.
+    let prompts = m.root.join("data").join("prompts");
+    put(&prompts, "not a folder\n");
+    let (cause, written) = stopped(apply(&planned));
+    assert!(cause.starts_with(&shown(&prompts)));
+    assert_eq!(
+        fs::read_to_string(&prompts).expect("kept"),
+        "not a folder\n"
+    );
     assert_eq!(written.len(), 2);
     assert!(written[0].starts_with("the theway binary at "));
     assert!(written[1].starts_with("the plugin in "));
@@ -580,7 +549,6 @@ fn install_errors_render_as_todays_lines() {
             cause: "/b: denied".into(),
             written: vec![],
             previous_plugin: None,
-            init_error: None,
         }),
         ["theway: install stopped: /b: denied; nothing was written"]
     );
@@ -589,22 +557,9 @@ fn install_errors_render_as_todays_lines() {
             cause: "/s: denied".into(),
             written: vec!["the theway binary at /b".into(), "the plugin in /p".into()],
             previous_plugin: Some(PathBuf::from("/c/.theway-old-1")),
-            init_error: None,
         }),
         [
             "theway: install stopped: /s: denied; already written: the theway binary at /b, the plugin in /p; the previous plugin is in /c/.theway-old-1"
-        ]
-    );
-    assert_eq!(
-        lines(InstallError::Stopped {
-            cause: DATA_HOME_STOP.into(),
-            written: vec!["the theway binary at /b".into()],
-            previous_plugin: None,
-            init_error: Some("/h/prompts: Not a directory".into()),
-        }),
-        [
-            "theway: /h/prompts: Not a directory",
-            "theway: install stopped: the data home could not be written; already written: the theway binary at /b",
         ]
     );
     assert_eq!(
@@ -766,8 +721,8 @@ fn copies_on_path_leaves_out_npms_node_modules_bin_folders() {
 
 fn installed_machine() -> Machine {
     let m = machine();
-    let planned = plan(&m.ienv, &request(None, None)).expect("plan");
-    apply(&planned, &mut quiet).expect("apply");
+    let planned = plan(&m.ienv, &request(None)).expect("plan");
+    apply(&planned).expect("apply");
     m
 }
 
@@ -912,7 +867,7 @@ fn plan_copies_the_binary_and_names_it_for_standalone_and_npx() {
     let mut m = machine();
     for ch in [Channel::Standalone, Channel::Npx] {
         m.ienv.channel = ch;
-        let planned = plan(&m.ienv, &request(None, None)).expect("plan");
+        let planned = plan(&m.ienv, &request(None)).expect("plan");
         assert!(planned.write_binary);
         assert_eq!(planned.another_copy, None);
         let plugin = m.ienv.claude.join("skills").join("theway");
@@ -934,7 +889,7 @@ fn plan_writes_no_binary_under_homebrew_and_npm_and_the_line_leaves_it_out() {
     let mut m = machine();
     for ch in [Channel::Homebrew, Channel::Npm] {
         m.ienv.channel = ch;
-        let planned = plan(&m.ienv, &request(None, None)).expect("plan");
+        let planned = plan(&m.ienv, &request(None)).expect("plan");
         assert!(!planned.write_binary);
         assert_eq!(planned.another_copy, None);
         let plugin = m.ienv.claude.join("skills").join("theway");
@@ -954,8 +909,8 @@ fn plan_writes_no_binary_under_homebrew_and_npm_and_the_line_leaves_it_out() {
 fn apply_under_npm_writes_no_binary() {
     let mut m = machine();
     m.ienv.channel = Channel::Npm;
-    let planned = plan(&m.ienv, &request(None, None)).expect("plan");
-    apply(&planned, &mut quiet).expect("apply");
+    let planned = plan(&m.ienv, &request(None)).expect("plan");
+    apply(&planned).expect("apply");
     assert!(!occupied(&m.ienv.install_dir.join(BINARY_NAME)));
     assert!(!m.ienv.install_dir.exists());
 }
@@ -967,7 +922,7 @@ fn plan_leaves_an_unrelated_theway_alone_under_homebrew_and_npm() {
     put(&dest, "another tool\n");
     for ch in [Channel::Homebrew, Channel::Npm] {
         m.ienv.channel = ch;
-        let planned = plan(&m.ienv, &request(None, None)).expect("plan");
+        let planned = plan(&m.ienv, &request(None)).expect("plan");
         assert!(!planned.write_binary);
         assert_eq!(planned.another_copy, None);
         assert_eq!(another_copy_warning(&planned), None);
@@ -984,13 +939,13 @@ fn an_install_dir_it_cannot_write_blocks_only_standalone_and_npx() {
         for ch in [Channel::Standalone, Channel::Npx] {
             m.ienv.channel = ch;
             assert!(
-                refusal(plan(&m.ienv, &request(None, None)))
+                refusal(plan(&m.ienv, &request(None)))
                     .starts_with(&format!("cannot write {}: ", shown(&dir)))
             );
         }
         for ch in [Channel::Homebrew, Channel::Npm] {
             m.ienv.channel = ch;
-            plan(&m.ienv, &request(None, None)).expect("plan");
+            plan(&m.ienv, &request(None)).expect("plan");
         }
     });
 }
@@ -1002,7 +957,7 @@ fn plan_warns_of_another_theway_copy_under_homebrew_and_npm_but_not_of_the_runni
     put(&dest, &marked(" copy"));
     for (ch, manager) in [(Channel::Homebrew, "Homebrew"), (Channel::Npm, "npm")] {
         m.ienv.channel = ch;
-        let planned = plan(&m.ienv, &request(None, None)).expect("plan");
+        let planned = plan(&m.ienv, &request(None)).expect("plan");
         assert_eq!(planned.another_copy.as_ref(), Some(&dest));
         assert_eq!(
             another_copy_warning(&planned),
@@ -1016,15 +971,13 @@ fn plan_warns_of_another_theway_copy_under_homebrew_and_npm_but_not_of_the_runni
     m.ienv.running = Some(identity(&dest, None));
     for ch in [Channel::Homebrew, Channel::Npm] {
         m.ienv.channel = ch;
-        let planned = plan(&m.ienv, &request(None, None)).expect("plan");
+        let planned = plan(&m.ienv, &request(None)).expect("plan");
         assert_eq!(planned.another_copy, None);
     }
     m.ienv.channel = Channel::Standalone;
     m.ienv.running = None;
     assert_eq!(
-        plan(&m.ienv, &request(None, None))
-            .expect("plan")
-            .another_copy,
+        plan(&m.ienv, &request(None)).expect("plan").another_copy,
         None
     );
 }

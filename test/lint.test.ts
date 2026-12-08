@@ -2,14 +2,13 @@ import { expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, relative, sep } from "node:path"
-import { escapeRegExp, put, THEWAY_BIN } from "./helpers"
+import { join, relative } from "node:path"
+import { escapeRegExp, THEWAY_BIN } from "./helpers"
 
 const REPO = join(import.meta.dirname, "..")
 const PLUGIN = join(REPO, "plugin")
 const COMMANDS = join(PLUGIN, "commands")
 const PIPELINE = join(PLUGIN, "workflows", "run-pipeline.js")
-const PROMPTS = join(PLUGIN, "home", "prompts")
 const commands = readdirSync(COMMANDS).filter((f) => f.endsWith(".md"))
 const read = (path: string) => readFileSync(path, "utf-8")
 
@@ -106,16 +105,6 @@ test("the code map of cli/ARCHITECTURE.md names every module of lib.rs and of ea
   )
 })
 
-test("the scaffolds get the change folder from theway path, the change prompts their context from theway context", () => {
-  const missing = [
-    ...["scaffold.md", "scaffold-light.md"].filter(
-      (f) => !read(join(PROMPTS, f)).includes("`theway path <change-id>`"),
-    ),
-    ...["change.md"].filter((f) => !read(join(PROMPTS, f)).includes("`theway context develop <change-id>`")),
-  ]
-  expect(missing).toEqual([])
-})
-
 test("workflow.md leaves theway context to the prompts, never calls theway config or theway standards", () => {
   const text = read(join(COMMANDS, "workflow.md"))
   expect(calls(text)).not.toContain("config")
@@ -156,58 +145,6 @@ test("every workflow action is pinned to a commit SHA", () => {
   expect(unpinned).toEqual([])
 })
 
-test("the spec review takes its model from its prompt's header", () => {
-  expect(prompt("spec-review.md")).toStartWith(
-    "---\ndescription: Review the change's spec through one lens\nmodel: opus\n",
-  )
-})
-
-test("the shipped defaults are neutral and the four architecture standards are opt-in", () => {
-  const HOME = join(PLUGIN, "home")
-  const TEMPLATES = join(HOME, "templates")
-  const techStack = read(join(TEMPLATES, "tech-stack-template.md"))
-  const infra = [
-    "Cloud Infrastructure",
-    "Infrastructure & Deployment",
-    "Database & Storage",
-    "Monitoring & Observability",
-    "Security Tools",
-  ]
-  // /theway:document skips infrastructure the repository has none of.
-  for (const heading of infra) {
-    expect(techStack).toMatch(
-      new RegExp(`^## ${heading}\\n\\[Omit this section if the repository has none\\.\\]$`, "m"),
-    )
-  }
-  const config = Bun.YAML.parse(read(join(HOME, "config.yaml"))) as {
-    standards?: Record<string, { enabled?: unknown } | undefined>
-  }
-  for (const key of ["core_principles", "sre", "web_development", "quality"]) {
-    expect(config.standards?.[key]?.enabled).toBe(false)
-  }
-})
-
-test("the shipped config has no dead sections", () => {
-  const config = Bun.YAML.parse(read(join(PLUGIN, "home", "config.yaml"))) as Record<string, unknown>
-  expect(Object.keys(config).sort()).toEqual(["standards"])
-  const standards = config.standards as Record<string, Record<string, unknown>>
-  expect(Object.keys(standards).sort()).toEqual(["core_principles", "quality", "sre", "web_development"])
-  for (const entry of Object.values(standards)) {
-    expect(Object.keys(entry)).toEqual(["enabled"])
-  }
-})
-
-test("plugin/home holds only what install reads", () => {
-  const HOME = join(PLUGIN, "home")
-  const unused = files(HOME)
-    .map((f) => relative(HOME, f).split(sep).join("/"))
-    .filter(
-      (f) =>
-        !/^(config\.yaml|standards\/[^/]+\.md|templates\/[^/]+\.md|workflows\/[^/]+\.yaml|prompts\/[^/]+\.md)$/.test(f),
-    )
-  expect(unused).toEqual([])
-})
-
 test("plugin/, src/ and cli/src/ name no path of the old layout", () => {
   const OLD = /data\/standards|"data", "standards"|templates\/theway|"templates", "theway"/
   const hits = [...files(PLUGIN), ...files(join(REPO, "src")), ...files(join(REPO, "cli", "src"))].flatMap((f) =>
@@ -231,14 +168,6 @@ test("every spawned agent gets the Authority rule", () => {
   )
 })
 
-const TEMPLATES = join(PLUGIN, "home", "templates")
-const STANDARDS = join(PLUGIN, "home", "standards")
-const prompt = (f: string) => read(join(PROMPTS, f))
-
-/** The YAML frontmatter of a template. */
-const frontmatter = (text: string) =>
-  Bun.YAML.parse(/^---\n([\s\S]*?)\n---\n/.exec(text)?.[1] ?? "") as Record<string, unknown>
-
 /** The `## ` section of a text with the given heading, up to the next `## ` heading. */
 const section = (text: string, heading: string) =>
   new RegExp(`^## ${escapeRegExp(heading)}\n[\\s\\S]*?(?=^## |(?![\\s\\S]))`, "m").exec(text)?.[0] ?? ""
@@ -246,295 +175,6 @@ const section = (text: string, heading: string) =>
 /** The `### ` step of a command whose heading starts with `prefix`, up to the next `### ` or `## ` heading. */
 const step = (text: string, prefix: string) =>
   new RegExp(`^### ${escapeRegExp(prefix)}[\\s\\S]*?(?=^##)`, "m").exec(text)?.[0] ?? ""
-
-test("the fix spec template has the spec template's frontmatter keys, its fixed headings and the two fixed criteria", () => {
-  const fix = prompt("fix-spec-template.md")
-  const spec = prompt("spec-template.md")
-  expect(Object.keys(frontmatter(fix))).toEqual(Object.keys(frontmatter(spec)))
-  expect(frontmatter(fix).template_type).toBe("fix")
-  // The TAMM framework is a prompt now.
-  for (const t of [fix, spec, prompt("light-spec-template.md")]) {
-    expect(frontmatter(t).required_context).toContain("The tamm-framework prompt - TAMM framework")
-  }
-  expect([...fix.matchAll(/^## (.+)$/gm)].map((m) => m[1])).toEqual([
-    "Solution",
-    "Symptom",
-    "Reproduction",
-    "Root Cause",
-    "Fix",
-    "Regression Test",
-    "Scope",
-    "Hardpoints (TAMM Analysis)",
-    "Implementation",
-  ])
-  expect(section(fix, "Solution")).toContain("**Problem:**")
-  expect(section(fix, "Reproduction")).toContain("**Observed output:**")
-  expect(section(fix, "Reproduction")).toContain("**Expected result:**")
-  const regression = section(fix, "Regression Test")
-  for (const field of ["**File:**", "**Test name:**", "**Command:**", "**Failure on the base commit:**"]) {
-    expect(regression).toContain(field)
-  }
-  expect(section(fix, "Hardpoints (TAMM Analysis)")).toContain('"None at Medium or High."')
-  const implementation = section(fix, "Implementation")
-  const criteria = implementation.split("**Success Criteria:**\n")[1] ?? ""
-  // A fix- change proves its regression test and its reproduction.
-  expect(criteria).toContain("fails on the base commit")
-  expect(criteria).toContain("no longer reproduces")
-})
-
-test("the scaffolds handle a fix- change: the verb list, the investigation prompt, the fix template and the stop outcomes", () => {
-  const scaffold = prompt("scaffold.md")
-  expect(section(scaffold, "Investigate")).toContain("Investigate as `prompts/spec-investigation.md` sets out.")
-  expect(section(scaffold, "Investigate")).toContain(
-    "When one of the three stop outcomes applies, write no change folder and answer `blocked` with the stop report.",
-  )
-  expect(scaffold).toContain("`prompts/spec-template.md`, or `prompts/fix-spec-template.md` for a `fix-` ID")
-  const investigation = prompt("spec-investigation.md")
-  // A reproduction runs in a throwaway directory.
-  expect(section(investigation, "A `fix-` change")).toContain("`mktemp -d`")
-  for (const marker of [
-    "- **Not reproduced:**",
-    "- **Possibly already covered:**",
-    "`theway list`",
-    "- **Works as intended:**",
-  ]) {
-    expect(section(investigation, "A `fix-` change")).toContain(marker)
-  }
-  for (const old of ["stop the command", "the command continues", "The command says"])
-    expect(investigation).not.toContain(old)
-  expect(investigation).not.toContain("starts again from Step 1")
-  // The stop outcomes live only in spec-investigation.md.
-  for (const f of ["scaffold.md", "scaffold-light.md", "scaffold-rules.md"])
-    expect(prompt(f)).not.toContain("**Not reproduced:**")
-})
-
-test("develop.md Verify proves a fix- regression test fails on the base commit and re-runs the reproduction", () => {
-  const develop = read(join(STANDARDS, "develop.md"))
-  const verify = section(develop, "Verify")
-  const fix = verify.split("\n### A `fix-` change\n")[1] ?? ""
-  // The base commit of an uncommitted change.
-  expect(fix).toContain("`HEAD` when the change is uncommitted")
-  // The base commit of a committed change.
-  expect(fix).toContain("`git merge-base <base> HEAD`")
-  // The base-commit worktree is throwaway.
-  expect(fix).toContain("`mktemp -d`")
-  for (const marker of [
-    "### A `fix-` change",
-    "`git worktree add --detach <dir> <base-commit>`",
-    "`git worktree remove --force <dir>`",
-    "**the regression check**",
-    "`**Mode:** light`",
-    "**Re-running the regression check**",
-  ]) {
-    expect(verify).toContain(marker)
-  }
-})
-
-test("commits.md sets the commit type from the change verb and the lens prompts review a fix's root cause", () => {
-  const commits = read(join(STANDARDS, "commits.md"))
-  // The shipped commit and branch convention.
-  for (const marker of [
-    "`add-` → `feat`",
-    "type(scope): description",
-    "type(scope)!: description",
-    "BREAKING CHANGE:",
-    "branch is named `<change-id>`",
-  ]) {
-    expect(commits).toContain(marker)
-  }
-  // The `!` goes after the scope: `type!(scope):` appears only in the sentence that forbids it.
-  for (const text of [commits, read(join(REPO, "site", "content", "docs", "commands", "workflow.mdx"))]) {
-    expect(text).toContain("type(scope)!: description")
-    expect(text.split("type!(scope):").length).toBe(2)
-    expect(text).toContain("Never `type!(scope):`.")
-  }
-  // The prompts that commit stay consistent with the change's commits.
-  for (const f of ["change.md", "open-pr.md"])
-    expect(prompt(f)).toContain(
-      "consistent with the change's commits already on the feature branch (`git log <base>..<branch>`)",
-    )
-  // A light spec's Change section replaces Scope.
-  expect(read(join(PROMPTS, "conformance.md"))).toContain("the Change section")
-  // The review of a fix- change.
-  const correctness = read(join(PROMPTS, "correctness.md"))
-  expect(correctness).toContain("the root cause the spec names")
-  expect(correctness).toContain("the regression test would fail without the fix")
-})
-
-test("the light spec template has the spec template's frontmatter keys, the Mode line, its fixed headings and the two fix- criteria", () => {
-  const light = prompt("light-spec-template.md")
-  const spec = prompt("spec-template.md")
-  expect(Object.keys(frontmatter(light))).toEqual(Object.keys(frontmatter(spec)))
-  expect(frontmatter(light).template_type).toBe("light")
-  // A light spec has no Scope, TAMM or phase section.
-  const standards = (frontmatter(light).quality_standards as string[]).join("\n")
-  for (const word of ["Scope", "TAMM", "phase"]) expect(standards).not.toContain(word)
-  expect(light).toContain("\n# Spec Analysis: [Change Name]\n**Mode:** light\n")
-  expect([...light.matchAll(/^## (.+)$/gm)].map((m) => m[1])).toEqual([
-    "Problem",
-    "Evidence",
-    "Change",
-    "Success Criteria",
-  ])
-  const evidence = section(light, "Evidence")
-  for (const field of ["**Command:**", "**Observed output:**", "**Expected result:**"])
-    expect(evidence).toContain(field)
-  expect(section(light, "Change").trimEnd().endsWith("Nothing else changes.")).toBe(true)
-  // A light fix- change proves its regression test and its reproduction.
-  const criteria = section(light, "Success Criteria")
-  expect(criteria).toContain("fails before the fix and passes with it")
-  expect(criteria).toContain("no longer reproduces")
-})
-
-test("the shipped prompts check a fix- test by the regression check, and the triage gives the verdicts", () => {
-  for (const f of ["fix-review.md", "triage.md"]) expect(prompt(f)).toContain("the regression check of `develop.md`")
-  for (const verdict of [
-    "`confirmed` (real);",
-    "`false_positive` (refuted);",
-    "`nit` (real, cosmetic);",
-    "`out_of_scope` (not this change's).",
-  ]) {
-    expect(prompt("triage.md")).toContain(verdict)
-  }
-})
-
-test("the change prompts read the standards from theway context, and the spec review from theway context engineering", () => {
-  const change = section(prompt("change.md"), "Context")
-  for (const marker of [
-    "every file its `standards` lists",
-    "`<home>/standards/develop.md`",
-    "`docs/architecture/coding-standards.md`",
-  ]) {
-    expect(change).toContain(marker)
-  }
-  expect(prompt("spec-review.md")).toContain(
-    "Run `theway context engineering` and read every file its `standards` lists: the spec must follow them.",
-  )
-  expect(prompt("scaffold-rules.md")).toContain(
-    "- Run `theway context engineering` and read every file its `standards` lists: they are the standards the change must follow.",
-  )
-  expect(prompt("spec-triage.md")).toContain(
-    "run `theway context engineering` and read every file its `standards` lists.",
-  )
-  for (const f of ["implement.md", "review.md", "triage.md", "fix-review.md", "open-pr.md", "branch.md"]) {
-    expect([f, prompt(f).includes("Read `prompts/change.md` first")]).toEqual([f, true])
-  }
-})
-
-test("the develop standard has a Standards section and the Authority rule names the standards folders", () => {
-  const develop = read(join(STANDARDS, "develop.md"))
-  const headings = [...develop.matchAll(/^## (.+)$/gm)].map((m) => m[1])
-  expect(headings.indexOf("Standards")).toBe(headings.indexOf("Implement") + 1)
-  // The authority covers both standards folders.
-  const authority = read(join(STANDARDS, "authority.md"))
-  const first = authority.split("\n").find((l) => l.startsWith("- ")) ?? ""
-  for (const folder of ["`<home>/standards/`", "`<home>/projects/<key>/standards/`"]) expect(first).toContain(folder)
-})
-
-/** Each prompt and the phrases of today's engineering rules it must carry, taken from the command and standards they replace. */
-const ENGINEERING_RULES: Record<string, string[]> = {
-  "scaffold-rules.md": [
-    "Use naming convention: `add-*`, `update-*`, `refactor-*`, `remove-*`, `fix-*`",
-    "Example change IDs: `add-user-authentication`, `update-payment-api`, `fix-login-crash`",
-    "When the request names a change ID, use it.",
-    "The request form `<change-id>: <request>` names one, and the run writes over that change's existing files.",
-    'Do not suggest entering plan mode — its approval step is a "start coding" trigger that collapses scaffolding into implementation.',
-    'Action words in the request ("rename X", "try the fix") describe what the spec should plan, not something to do now.',
-    "An open point recorded in the spec counts as an open question: answer `blocked` with it among the open questions.",
-    "A stop report ends with: re-run `/theway:engineering` (with `--light` for a light run) with the new information.",
-  ],
-  "scaffold.md": [
-    '- **Trigger:** the request is a series when the user asks for a series, for multiple sequential changes, or to "split into N changes", or when the argument passed already ends in `-NN`.',
-    "- **Pattern:** every member is `<series-id>-NN`",
-    "- **Member IDs:** run `theway next-id <series-id> --count <N>`",
-    "on `would go past -99`, stop and report it.",
-    "- **Forbidden:** topic-word suffixes (`add-user-auth-login`), and mixing standalone and series IDs in one series.",
-    "run `theway validate-id <change-id>` for a standalone change (`next-id` already validated a series' IDs)",
-    "| `prompts/change-template.md` | `change.yaml` |",
-    "After writing `change.yaml`, run `theway change <change-id>` and fix the file from the error lines it prints until it exits 0.",
-    "A request that contradicts a standard is an open question for the user.",
-    "In a `fix-` change, task 1 writes the regression test; re-running the reproduction is not a task, as it is part of Verify.",
-    "If needed, create `<change-dir>/design.md` for:",
-  ],
-  "scaffold-light.md": [
-    "`a series is not a light change; run /theway:engineering without --light`",
-    "Escalate when the investigation finds a decision to make, a public contract change, a TAMM risk at Medium or High, or a request for a series.",
-    "A request that contradicts a standard is a decision to make.",
-    "A decision is a choice the code, the docs and the request do not settle; a public contract change is a change to a command, CLI, API, config key or file format that others rely on.",
-    "Adding something counts: a new response field, flag, option, config key or file key changes the contract, even when nothing existing breaks.",
-    "`escalated: <what was found>; run /theway:engineering <request> without --light`",
-    "never with `--series` (a light change is never a series member)",
-    "`spec.md` keeps the `**Mode:** light` line directly under its H1 title: the change's prompts read it.",
-    "| `prompts/change-template.md` | `change.yaml` |",
-    "After writing `change.yaml`, run `theway change <change-id>` and fix the file from the error lines it prints until it exits 0.",
-    "A light change has no `design.md`.",
-  ],
-  "spec-investigation.md": [
-    "- **Not reproduced:**",
-    "- **Possibly already covered:**",
-    "- **Works as intended:**",
-    "Reasoning about the code is not a reproduction.",
-  ],
-  "spec-review.md": [
-    "You never edit the change folders or the repository.",
-    "You write no prototype, reproduce none of the planned code, config or schema, and do not re-implement the spec's rules to measure them.",
-    "Each probe answers exactly one question (a version, a behavior, an error string) and writes only to a temporary directory created with `mktemp -d`.",
-    "No critic sees another's findings.",
-    "a proposed kind: `fixable` (the spec can be corrected from facts) or `decision` (only the user can settle it)",
-    'Always answer `pass`, with every finding or "no findings": the triage judges them.',
-  ],
-  "spec-triage.md": [
-    "- `confirmed` (real);",
-    "- `false_positive` (refuted);",
-    "- `duplicate` (the same problem as an earlier finding, which it names by its number);",
-    "- `nit` (real, cosmetic);",
-    "- `out_of_scope` (not this change's).",
-    "Change a proposed `decision` to `fixable` only when the code, the docs or the change's own stated decisions determine the answer",
-    "`confirmed, settled`",
-    "For a confirmed `decision`, give the question for the user.",
-  ],
-  "fix-spec.md": [
-    "Keep the files to the structure of their templates",
-    "`prompts/change-template.md`",
-    "After editing a `change.yaml`, run `theway change <change-id>` and fix the file from the error lines it prints until it exits 0.",
-    "a confirmed decision is not yours to settle",
-    "`${{ inputs.on_decision }}`",
-  ],
-  "grounding.md": [
-    "Report claims that are wrong, unverified or contradicted by the current code.",
-    "re-run the recorded reproduction as a single-question probe",
-    "Also report a spec or task that contradicts a standard.",
-  ],
-  "implementability.md": [
-    '- choices left open ("probe X then decide", "A or B", "if needed");',
-    "- Success Criteria that cannot be checked, or whose check passes whatever the code does;",
-    "- Success Criteria with no task behind them, and tasks with no Success Criterion;",
-    "- tasks outside the Scope or listed as Out of Scope;",
-    "- tasks that cannot be done as written (a missing file, a command that does not exist, an environment the task assumes);",
-    "- contradictions between the spec and its tasks, or with the existing command, config or doc text the change touches;",
-    "- a spec or task that contradicts a standard;",
-    "- in a series, gaps and overlaps between members.",
-  ],
-}
-
-test("the engineering prompts carry today's engineering rules", () => {
-  const missing = Object.entries(ENGINEERING_RULES).flatMap(([f, phrases]) =>
-    phrases.filter((ph) => !prompt(f).includes(ph)).map((ph) => `${f}: ${ph}`),
-  )
-  expect(missing).toEqual([])
-  // The scaffolds read the shared rules first.
-  expect(prompt("scaffold.md")).toContain(
-    "Read `prompts/scaffold-rules.md`, `prompts/tamm-framework.md` and `prompts/spec-investigation.md` first.",
-  )
-  // Only the document templates stay in templates/; the standards folder holds no engineering procedure.
-  expect(readdirSync(TEMPLATES).sort()).toEqual([
-    "coding-standards-template.md",
-    "source-tree-template.md",
-    "tech-stack-template.md",
-  ])
-  for (const f of ["tamm-framework.md", "spec-investigation.md", "spec-review.md"])
-    expect(readdirSync(STANDARDS)).not.toContain(f)
-})
 
 test("workflow.md gives the workflow's inputs from the arguments: each values, one required input, or name=value pairs", () => {
   const invocation = section(read(join(COMMANDS, "workflow.md")), "Invocation")
@@ -864,7 +504,7 @@ test("every shipped workflow's --compact document passes run-pipeline's args che
   const home = mkdtempSync(join(tmpdir(), "theway-contract-"))
   try {
     for (const folder of ["workflows", "prompts"])
-      cpSync(join(PLUGIN, "home", folder), join(home, folder), { recursive: true })
+      cpSync(join(REPO, "test", "fixtures", "home", folder), join(home, folder), { recursive: true })
     // Answers pass() to every label, with a fresh one-item queue on each access.
     const script = new Proxy({}, { get: () => [pass()] }) as Record<string, unknown[]>
     const segments: Record<string, number[][]> = {}
@@ -1183,95 +823,4 @@ test("run-pipeline.js refuses args that do not match its rules", async () => {
     expect([result, calls.length]).toEqual([{ status: "failed", error: ARGS_ERROR, reports: [] }, 0])
   }
   expect((await drive("not an object" as unknown as Record<string, unknown>, {})).result.error).toBe(ARGS_ERROR)
-})
-
-test("the git host headings: each prompt names its own", () => {
-  const headings = [...read(join(STANDARDS, "git-host.md")).matchAll(/^## (.+)$/gm)].map((m) => m[1])
-  expect(headings).toEqual([
-    "Default branch",
-    "Sync the default branch",
-    "Push the feature branch",
-    "Open the PR",
-    "Wait for the checks",
-    "Read a failed check's log",
-    "Re-run failed jobs",
-    "Diffstat",
-    "Merge",
-  ])
-  for (const [prompt, names] of [
-    ["branch.md", ["Default branch", "Sync the default branch"]],
-    ["open-pr.md", ["Push the feature branch", "Open the PR"]],
-    ["ci.md", ["Wait for the checks"]],
-    ["fix-ci.md", ["Read a failed check's log", "Re-run failed jobs", "Push the feature branch"]],
-  ] as const) {
-    for (const n of names)
-      expect([prompt, n, read(join(PROMPTS, prompt)).includes(`"${n}"`)]).toEqual([prompt, n, true])
-  }
-})
-
-test("the change template's example is a valid change.yaml with a task in block style, and the template keeps the spec template's frontmatter keys", () => {
-  const template = read(join(PROMPTS, "change-template.md"))
-  const example = /```yaml\n([\s\S]*?)```/.exec(template)?.[1] ?? ""
-  expect(example).toContain("text: >-\n")
-  expect(example).toContain("`Retry-After`")
-  const home = mkdtempSync(join(tmpdir(), "theway-template-"))
-  try {
-    put(join(home, "projects", "p", "changes", "add-x", "change.yaml"), example)
-    const res = spawnSync(THEWAY_BIN, ["change", "add-x", "--project", "p"], {
-      encoding: "utf-8",
-      env: { ...process.env, THEWAY_HOME: home },
-    })
-    expect(res.status).toBe(0)
-    expect((JSON.parse(res.stdout) as { tasks: unknown[] }).tasks.length).toBe(3)
-  } finally {
-    rmSync(home, { recursive: true, force: true })
-  }
-  const keys = (text: string) => [...(text.split("---")[1] ?? "").matchAll(/^([a-z_]+):/gm)].map((m) => m[1])
-  expect(keys(template)).toEqual(keys(read(join(PROMPTS, "spec-template.md"))))
-})
-
-test("the develop standard ticks tasks with theway task done and keeps notes in notes.md", () => {
-  const develop = read(join(STANDARDS, "develop.md"))
-  for (const phrase of [
-    "`change.yaml` breaks it into tasks;",
-    "- Work through the tasks of `change.yaml`.",
-    "- Run `theway task done <change-id> <n>` once a task is done, and record anything you learn that the next person needs in `<change-dir>/notes.md`, created when first needed.",
-    "update `spec.md` (the decision and why) and the tasks of `change.yaml`, then run `theway change <change-id>`",
-  ]) {
-    expect(develop).toContain(phrase)
-  }
-  expect(develop).not.toContain("tasks.md")
-})
-
-test("the shipped prompts carry the rules the steps had", () => {
-  const p = (f: string) => read(join(PROMPTS, f))
-  expect(p("implement.md")).toContain("needs a decision the spec does not make, stop instead of redesigning")
-  expect(p("implement.md")).toContain("For a fix change, run the regression check of `develop.md`")
-  expect(p("implement.md")).toContain("implement the tasks of `change.yaml`, in order")
-  expect(p("implement.md")).toContain("Run `theway task done <change-id> <n>` when a task is finished")
-  expect(p("implement.md")).toContain("in `<change-dir>/notes.md`, created when first needed")
-  expect(p("fix-review.md")).toContain(
-    "Write each finding and its fix in `<change-dir>/notes.md`, created when first needed.",
-  )
-  expect(p("triage.md")).toContain("Look for no new problem")
-  const fixCi = p("fix-ci.md")
-  for (const marker of [
-    "never diagnose from memory",
-    "A failed check with no run ID is caused by this PR.",
-    "**This PR causes it:**",
-    "re-run the failed jobs of each failed run once",
-  ]) {
-    expect(fixCi).toContain(marker)
-  }
-  const review = p("review.md")
-  for (const marker of [
-    "`git diff <base>...<branch>`",
-    "Try to refute or break",
-    "a violation is a finding whose evidence names the standard file and the rule it breaks",
-  ]) {
-    expect(review).toContain(marker)
-  }
-  // The engine holds no step's rules.
-  const pipeline = read(PIPELINE)
-  for (const word of ["refute", "git diff", "review"]) expect(pipeline).not.toContain(word)
 })

@@ -1,8 +1,6 @@
 //! The one error a command returns, and the lines it prints as.
 
 use std::fmt;
-use std::io;
-use std::path::PathBuf;
 
 use crate::io::PathError;
 use crate::store::StoreError;
@@ -16,8 +14,6 @@ pub enum CliError {
     Store(StoreError),
     /// A command that will not act on what it found.
     Refused(String),
-    /// A file or folder that cannot be read: `<path>: cannot be read: <error>`.
-    Io { path: PathBuf, source: io::Error },
     /// A one-line error.
     Message(String),
     /// Several error lines, then the lines that explain them.
@@ -48,9 +44,6 @@ impl fmt::Display for CliError {
             CliError::Path(e) => e.fmt(f),
             CliError::Store(e) => e.fmt(f),
             CliError::Refused(message) | CliError::Message(message) => f.write_str(message),
-            CliError::Io { path, source } => {
-                write!(f, "{}: cannot be read: {source}", path.display())
-            }
             CliError::Lines { errors, details } => {
                 let all: Vec<&str> = errors.iter().chain(details).map(String::as_str).collect();
                 f.write_str(&all.join("\n"))

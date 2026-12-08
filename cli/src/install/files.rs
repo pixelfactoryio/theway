@@ -12,7 +12,7 @@ use crate::io::{
     temp_path, write_atomic, write_bytes, write_temp,
 };
 
-/// The plugin folders install copies into `<claude home>/skills/theway`; `home/` goes to the data home through init.
+/// The plugin folders install copies into `<claude home>/skills/theway`.
 const PLUGIN_DIRS: [&str; 3] = [".claude-plugin", "commands", "workflows"];
 
 /// Present in every theway binary and in the Node-era `dist/theway.js` and its `theway.cmd` shim: tells a copy install

@@ -1,8 +1,6 @@
-//! The single-file command modules, one `theway <command>` each, and `init`, the data-home writes install runs.
+//! The single-file command modules, one `theway <command>` each.
 
 pub mod archive;
-pub mod context;
-pub mod init;
 pub mod list;
 pub mod lock;
 pub mod next_id;

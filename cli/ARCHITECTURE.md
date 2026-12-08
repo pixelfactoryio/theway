@@ -9,7 +9,7 @@ This document describes the `theway` binary: how its crate is laid out and the r
 - **The commands.** Each `theway <command>` reads the data home (the `THEWAY_HOME`, the pointer or `~/.theway`), the project of the current directory and its changes, prints its result on stdout and its warnings and errors on stderr, and exits. Most commands only read; `archive`, `task done`, `install`, `uninstall`, `lock`, `unlock` and the first run in a project (its key claim) write.
 - **The dashboard.** `theway dashboard` serves a local HTTP app on `127.0.0.1`: a single page built into the binary, a read API over the home, a stream that tells the open pages when files under the home change, and the write routes of workflow, prompt and change files.
 
-The plugin files that install copies into Claude Code and the data home are embedded in the binary, so one file is the whole install.
+The plugin files that install copies into Claude Code are embedded in the binary, so one file is the whole install.
 
 ## Entry points
 
@@ -67,7 +67,7 @@ The `ChangeStore` implementation over the folders of a home: the projects, their
 
 ### `assets`
 
-The plugin files embedded in the binary, read through `shipped`, `shipped_names` and `plugin_files`, and the manifest of the files an install wrote.
+The plugin files embedded in the binary, read through `plugin_files`.
 
 **Architecture Invariant:** the only module that names the embedded plugin; the dashboard's own page bundle is embedded by `dashboard::server`.
 
@@ -115,9 +115,9 @@ The text of a `change.yaml`: its check, the lines of its issues, a change's stat
 
 ### `commands`
 
-The single-file command modules: `archive`, `context`, `list`, `lock`, `next_id`, `path`, `unlock`, `validate_id` and `workflow`, one `theway <command>` each, and `init`, the data-home writes install runs.
+The single-file command modules: `archive`, `list`, `lock`, `next_id`, `path`, `unlock`, `validate_id` and `workflow`, one `theway <command>` each.
 
-**Architecture Invariant:** a command prints only through `output`; `init` writes through `io` only.
+**Architecture Invariant:** a command prints only through `output`.
 
 #### `commands::archive`
 
@@ -161,35 +161,11 @@ The single-file command modules: `archive`, `context`, `list`, `lock`, `next_id`
 
 **Architecture Invariant:** reads only, and reads the pointer only from `Env`.
 
-#### `commands::context`
-
-`theway context`: the home, the project, its folder, the change folder from the store, the selected standards and the config, as one YAML document.
-
-**Architecture Invariant:** reads only.
-
 #### `commands::workflow`
 
 `theway workflow`: one workflow, checked and resolved, as JSON. Each ref the check found not locked is locked on this first use, and each locked commit the cache lost is fetched again, through `lock::plain`; the workflow is then resolved again, until no ref is left to lock.
 
 **Architecture Invariant:** writes only `<home>/lock.yaml` and under `<home>/cache/`, through `lock`, and only for a ref on its first use or a locked commit the cache lost; each round of locking holds the `lock::guard` lock from before it reads `lock.yaml` until its refs are done, and releases it before the workflow is resolved again. A workflow by ref resolves no project key: it runs no `git rev-parse` and writes nothing under `<home>/projects/`.
-
-#### `commands::init`
-
-The data home install writes: `resolve` reads the home once into a `Snapshot`, `plan` decides every write and progress line without I/O, `apply` performs them.
-
-**Architecture Invariant:** `plan` does no I/O; `apply` writes through `io` only.
-
-### `config`
-
-A project's config: each standard's switch from the defaults, the global and the project `config.yaml`; and `theway config`.
-
-**Architecture Invariant:** reads only.
-
-### `standards`
-
-The standards that apply to a phase, and `theway standards`.
-
-**Architecture Invariant:** reads only.
 
 ### `authority`
 
@@ -279,9 +255,9 @@ The cache folders `<home>/cache/<owner>/<repo>/<sha>/`, `<owner>` and `<repo>` i
 
 ### `install`
 
-`theway install` and `theway uninstall`: the plugin in the Claude home, the data home through `commands::init`, the permission rules of `settings.json`, the home pointer and the binary in the install dir. `InstallEnv::resolve` reads every outside input once, `plan` and `uninstall_plan` decide, `apply` and `uninstall_apply` write. Install resolves its channel, what put the running binary on the machine (Standalone, Npx, Npm, Homebrew): under Homebrew and Npm it neither copies the binary nor runs the PATH checks, and uninstall keeps the package manager's binary.
+`theway install` and `theway uninstall`: the plugin in the Claude home, the data home with its empty `workflows/` and `prompts/` folders, the permission rules of `settings.json`, the home pointer and the binary in the install dir. `InstallEnv::resolve` reads every outside input once, `plan` and `uninstall_plan` decide, `apply` and `uninstall_apply` write. Install resolves its channel, what put the running binary on the machine (Standalone, Npx, Npm, Homebrew): under Homebrew and Npm it neither copies the binary nor runs the PATH checks, and uninstall keeps the package manager's binary.
 
-**Architecture Invariant:** `InstallEnv::resolve` is the only other reader of the process environment; the plans never write, prompt or print; only `cmd_install` prompts, through `ask_home` and `ask_standards` (cliclack), and only `cmd_install` and `cmd_uninstall` print.
+**Architecture Invariant:** `InstallEnv::resolve` is the only other reader of the process environment; the plans never write, prompt or print; only `cmd_install` prompts, through `ask_home` (cliclack); install writes no file in the data home and never renames or removes one there, and only `cmd_install` and `cmd_uninstall` print.
 
 #### `install::env`
 
@@ -289,11 +265,11 @@ The cache folders `<home>/cache/<owner>/<repo>/<sha>/`, `<owner>` and `<repo>` i
 
 #### `install::plan`
 
-The install `Plan`, decided from `InstallEnv` and the `Request`: the chosen data home, the refusals, the write targets and the settings to write.
+The install `Plan`, decided from `InstallEnv` and the `Request`: whether to ask for the data home (the default home is not a folder), the chosen data home, the refusals, the write targets and the settings to write.
 
 #### `install::apply`
 
-The writes of install in their order, and the lines and warnings it prints once they are done.
+The writes of install in their order (the binary, the Node-era removals, the plugin, the data home's folders, the pointer, the settings), and the lines and warnings it prints once they are done.
 
 #### `install::uninstall`
 
@@ -403,7 +379,7 @@ Every filesystem write goes through an `io` helper. The process environment, the
 
 ### Resolve, plan, apply
 
-An operation that writes is split into three steps: resolve reads every input once, plan decides every write and refusal without writing, apply performs the plan. It applies to install and uninstall, init, archive, task done, and the dashboard's workflow and prompt save and restore.
+An operation that writes is split into three steps: resolve reads every input once, plan decides every write and refusal without writing, apply performs the plan. It applies to install and uninstall, archive, task done, and the dashboard's workflow and prompt save and restore.
 
 ### Identifiers
 
@@ -419,7 +395,7 @@ The server runs on a current-thread tokio runtime; tokio has no multi-thread fea
 
 ### Embedded assets
 
-The plugin is embedded with rust-embed and read through `assets`. The dashboard owns its own bundle: `dashboard::server` embeds the built page and its fonts, and `build.rs` fails the build when one is missing.
+The plugin (`.claude-plugin/`, `commands/` and `workflows/`, no data-home file) is embedded with rust-embed and read through `assets`. The dashboard owns its own bundle: `dashboard::server` embeds the built page and its fonts, and `build.rs` fails the build when one is missing.
 
 ### The foundation layer
 

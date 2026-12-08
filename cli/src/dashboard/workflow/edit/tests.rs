@@ -126,7 +126,7 @@ fn index_of(text: &str, part: &str) -> i64 {
 
 #[test]
 fn each_shipped_workflow_file_prints_back_identical_when_nothing_is_changed() {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../plugin/home/workflows");
+    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../test/fixtures/home/workflows");
     let mut files: Vec<_> = fs::read_dir(&dir)
         .unwrap()
         .filter_map(Result::ok)

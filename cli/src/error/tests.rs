@@ -1,5 +1,5 @@
 use std::io;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use super::CliError;
 use crate::io::PathError;
@@ -27,15 +27,6 @@ fn lines_render_every_error_line_then_every_detail_line() {
         e.lines(),
         ["theway: a: one", "theway: a: two", "  detail", "Fix it."]
     );
-}
-
-#[test]
-fn an_io_error_names_the_path_and_the_cause() {
-    let e = CliError::Io {
-        path: PathBuf::from("config.yaml"),
-        source: io::Error::new(io::ErrorKind::PermissionDenied, "denied"),
-    };
-    assert_eq!(e.lines(), ["theway: config.yaml: cannot be read: denied"]);
 }
 
 #[test]

@@ -30,27 +30,6 @@ const WINDOWS: bool = cfg!(windows);
 /// The name of the binary in the install dir.
 const BINARY_NAME: &str = if WINDOWS { "theway.exe" } else { "theway" };
 
-/// The opt-in standards' descriptions, in the order of the opt-in keys: the comment above each key in the shipped
-/// `config.yaml`.
-const OPT_IN_HINTS: [(&str, &str); 4] = [
-    (
-        "core_principles",
-        "Architecture philosophy (simplicity, security, pragmatic technology)",
-    ),
-    (
-        "sre",
-        "SRE operational excellence (reliability, observability, automation)",
-    ),
-    (
-        "web_development",
-        "Frontend, API and backend standards with web performance targets",
-    ),
-    (
-        "quality",
-        "Testing, deployment, monitoring and security expectations",
-    ),
-];
-
 const CANCELLED: &str = "install cancelled; nothing was changed";
 
 /// Why install or uninstall did not finish, rendered as a `CliError` in one place (`From<InstallError>`).
@@ -60,13 +39,12 @@ enum InstallError {
     Refused(String),
     /// The user cancelled a prompt.
     Cancelled,
-    /// A write of install failed: why, the labels of what was written before it, the folder that still holds the
-    /// previous plugin, and init's own error line for the data-home stop.
+    /// A write of install failed: why, the labels of what was written before it, and the folder that still holds
+    /// the previous plugin.
     Stopped {
         cause: String,
         written: Vec<String>,
         previous_plugin: Option<PathBuf>,
-        init_error: Option<String>,
     },
     /// A removal of uninstall failed: why, and the labels of what was removed before it.
     UninstallStopped { cause: String, removed: Vec<String> },
@@ -81,7 +59,6 @@ impl From<InstallError> for CliError {
                 cause,
                 written,
                 previous_plugin,
-                init_error,
             } => {
                 let done = if written.is_empty() {
                     "nothing was written".to_string()
@@ -91,15 +68,7 @@ impl From<InstallError> for CliError {
                 let kept = previous_plugin
                     .map(|old| format!("; the previous plugin is in {}", shown(&old)))
                     .unwrap_or_default();
-                let line = format!("install stopped: {cause}; {done}{kept}");
-                match init_error {
-                    // init's error line, then the stop line.
-                    Some(first) => CliError::Lines {
-                        errors: vec![first, line],
-                        details: Vec::new(),
-                    },
-                    None => CliError::Message(line),
-                }
+                CliError::Message(format!("install stopped: {cause}; {done}{kept}"))
             }
             InstallError::UninstallStopped { cause, removed } => {
                 let done = if removed.is_empty() {
@@ -132,33 +101,19 @@ fn ask_home(user: &UserHome, cwd: Option<&Path>) -> Option<PathBuf> {
     expand_home(&answer, &user.dir, cwd).ok()
 }
 
-/// Asks which opt-in standards to enable; `None` when the user cancels.
-fn ask_standards() -> Option<Vec<String>> {
-    let mut prompt = cliclack::multiselect("Enable opt-in standards").required(false);
-    for (key, hint) in OPT_IN_HINTS {
-        prompt = prompt.item(key.to_string(), key, hint);
-    }
-    prompt.interact().ok()
-}
-
-/// `theway install [--home <path>] [--standards <keys>]`: installs the plugin, the data home, the rules and this
-/// binary.
-pub fn cmd_install(env: &Env, home: Option<&str>, standards: Option<&str>) -> Result<(), CliError> {
+/// `theway install [--home <path>]`: installs the plugin, the data home, the rules and this binary.
+pub fn cmd_install(env: &Env, home: Option<&str>) -> Result<(), CliError> {
     let ienv = InstallEnv::resolve(env)?;
     let mut req = Request {
         home,
-        standards,
         asked_home: None,
     };
     if asks_home(&ienv, &req) {
         req.asked_home =
             Some(ask_home(&ienv.user, ienv.cwd.as_deref()).ok_or(InstallError::Cancelled)?);
     }
-    let mut plan = plan(&ienv, &req)?;
-    if plan.ask_standards {
-        plan.enabled = ask_standards().ok_or(InstallError::Cancelled)?;
-    }
-    let applied = apply(&plan, &mut |text| print(text))?;
+    let plan = plan(&ienv, &req)?;
+    let applied = apply(&plan)?;
 
     if !plan.channel.managed() {
         let (hint, warned) = check_path(&ienv, &plan.dir, &plan.dest);

@@ -43,9 +43,9 @@ pub fn file_of(
         .find(|path| is_file_in(path, overlay))
 }
 
-/// The valid names of the regular `kind` files, each of `kind`, directly in `dir`, `.default` copies left out, sorted; `rejected` is
-/// called, in sorted order, with the path of each such file whose stem is not a valid name. The overlay adds the
-/// paths in `dir` it holds with `Some`, and removes those it holds with `None`.
+/// The valid names of the regular `kind` files, each of `kind`, directly in `dir`, sorted; `rejected` is called, in
+/// sorted order, with the path of each such file whose stem is not a valid name. The overlay adds the paths in `dir`
+/// it holds with `Some`, and removes those it holds with `None`.
 pub fn names_in(
     dir: &Path,
     kind: Kind,
@@ -70,10 +70,7 @@ pub fn names_in(
     let ext = kind.ext();
     let mut out = Vec::new();
     for n in entries {
-        if !n.ends_with(ext)
-            || n.ends_with(&format!(".default{ext}"))
-            || !is_file_in(&dir.join(&n), overlay)
-        {
+        if !n.ends_with(ext) || !is_file_in(&dir.join(&n), overlay) {
             continue;
         }
         let stem = &n[..n.len() - ext.len()];

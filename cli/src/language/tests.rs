@@ -11,11 +11,12 @@ use crate::language::{
 };
 use crate::step_files::{dirs_of, file_of, searched};
 
-/// The shipped `plugin/home`.
+/// The fixture home `test/fixtures/home`.
 fn fixture() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("..")
-        .join("plugin")
+        .join("test")
+        .join("fixtures")
         .join("home")
 }
 
@@ -24,7 +25,7 @@ fn put(path: &Path, text: &str) {
     fs::write(path, text).expect("write");
 }
 
-/// A home whose `workflows/` and `prompts/` are copies of the shipped ones in `plugin/home/`.
+/// A home whose `workflows/` and `prompts/` are copies of the fixture ones in `test/fixtures/home/`.
 fn fixture_home() -> (tempfile::TempDir, PathBuf) {
     let t = tempfile::Builder::new()
         .prefix("theway-core-")
@@ -1536,5 +1537,33 @@ fn a_folder_entry_gives_the_gone_folder_line_and_the_not_found_line_with_the_fol
     assert_eq!(
         pointer(&dir, POINTER, no_input),
         Err(vec![format!("workflows/rel.yaml: uses: {gone}")])
+    );
+}
+
+#[test]
+fn a_default_copy_is_an_ordinary_file_rejected_for_its_name_like_any_dotted_stem() {
+    let t = tempfile::tempdir().expect("temp dir");
+    let dir = t.path().to_path_buf();
+    for name in ["ok.yaml", "x.default.yaml", "x.y.yaml"] {
+        put(&dir.join("workflows").join(name), "description: x\n");
+    }
+    let mut warned = Vec::new();
+    let listed = list_workflow_files(
+        &dir,
+        None,
+        &mut |rel, why| warned.push(format!("{rel}: {why}")),
+        None,
+    );
+    assert_eq!(
+        listed.iter().map(|w| w.name.as_str()).collect::<Vec<_>>(),
+        ["ok"]
+    );
+    let rel = |name: &str| shown(&Path::new("workflows").join(name));
+    assert_eq!(
+        warned,
+        [
+            format!("{}: not a valid workflow name", rel("x.default.yaml")),
+            format!("{}: not a valid workflow name", rel("x.y.yaml")),
+        ]
     );
 }
