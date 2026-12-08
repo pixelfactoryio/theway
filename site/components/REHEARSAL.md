@@ -7,7 +7,7 @@ One surface, no app chrome: the dashboard's canvas with a short workflow whole i
 - Step card: `src/dashboard/client/components/workflow-card.tsx:35`, its tile tinted by kind (inputs, session, agents, on-fail). The step added, open-pr, is the card in words: its number, its prompt's description whole, `open-pr` in mono, `agents · sonnet`.
 - "+" on every line: `workflow-card.tsx:130` (`AddButton`); the dashed placeholder: `workflow-card.tsx:152` (`Placeholder`).
 - On-fail card and its dashed line with the `on fail · tries N` label: `workflow-canvas.tsx:359`.
-- The panel: `PropertyCard`s (`property-card.tsx:29`) on its 12px inset. At rest, the workflow's cards in skeleton. Then the step picker (`components/step-picker.tsx`): header and Close, the search (`ui/command.tsx:72`), the group heading, rows of description then name; open-pr's row in words. Then the step's card (`workflow-step-panel.tsx`, `StepEditPanel`) as adding open-pr writes it: Step 3 of 4, Uses, Runs on, Model, With `change`, Matrix, On fail, Remove step.
+- The panel: `PropertyCard`s (`property-card.tsx:29`) on its 12px inset. At rest, the workflow's cards in skeleton. Then the step picker (`components/step-picker.tsx`): header and Close, the search (`ui/command.tsx:72`), the group heading, rows of description then name; open-pr's row in words. Then the step's card (`workflow-step-panel.tsx`, `StepEditPanel`) as adding open-pr writes it: Step 3 of 4, Uses, Runs on, Model, With `base`, Matrix, On fail, Remove step.
 
 Beats (about 6 s, played once when the demo comes into view; it holds the result, so there is no reset):
 
@@ -29,3 +29,4 @@ Film notes that stand:
 Not checked:
 
 - Widths from 1280 to 1343 (the desktop scene scales just below 1:1).
+- The step's card with `base` in its With row: the films were made with `change` there and were not made again for this one word.

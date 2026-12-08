@@ -20,9 +20,6 @@ export const metadata: Metadata = {
 /* The GitHub mark the docs' sidebar draws (Fumadocs' link item for `githubUrl`). */
 const githubMark = resolveLinkItems({ githubUrl }).find((item) => item.type === 'icon')?.icon;
 
-/* The example every session crop on the page follows. */
-const change = 'add-rate-limiting';
-
 /* One line of a file crop: plain text, or a YAML key and its value. */
 type Line = { text: string; key?: string; dim?: boolean };
 
@@ -36,19 +33,16 @@ type Entry =
 
 type Crop = { kind: 'file'; path: string; language: string; lines: Line[] } | { kind: 'session'; entries: Entry[] };
 
-/* One run of the shipped agents workflow: the steps of the file crop above it, in the file's order. */
+/* One run of the tests workflow: the steps of the file crop above it, in the file's order. */
 const run: Entry[] = [
-  { kind: 'prompt', text: `/theway:workflow --workflow agents ${change}` },
-  { kind: 'report', label: '1.branch', result: 'pass' },
-  { kind: 'report', label: '2.implement', result: 'pass', note: '3 commits' },
-  { kind: 'report', label: '3.review[prompts/conformance.md]', result: 'pass' },
-  { kind: 'report', label: '3.review[prompts/correctness.md]', result: 'pass' },
-  { kind: 'report', label: '4.triage', result: 'fail', note: '1 confirmed' },
-  { kind: 'report', label: '4.fix-review', result: 'pass' },
-  { kind: 'report', label: '4.triage (round 2)', result: 'pass' },
-  { kind: 'report', label: '5.open-pr', result: 'pass', note: 'PR #42' },
-  { kind: 'report', label: '6.ci', result: 'pass' },
-  { kind: 'message', text: 'PR #42 is open and CI passes.' },
+  { kind: 'prompt', text: '/theway:workflow --workflow tests src/rate-limit.js' },
+  { kind: 'report', label: '1.write-tests', result: 'pass', note: '4 tests' },
+  { kind: 'report', label: '2.run-suite[unit]', result: 'pass' },
+  { kind: 'report', label: '2.run-suite[integration]', result: 'fail', note: '1 failing' },
+  { kind: 'report', label: '2.fix-tests', result: 'pass' },
+  { kind: 'report', label: '2.run-suite[unit] (round 2)', result: 'pass' },
+  { kind: 'report', label: '2.run-suite[integration] (round 2)', result: 'pass' },
+  { kind: 'message', text: 'Both suites pass.' },
 ];
 
 /* The three results of a step, each with its one consequence. */
@@ -58,8 +52,8 @@ const results: [string, string][] = [
   ['blocked', 'the run stops and comes back to you'],
 ];
 
-/* The shipped agents workflow, read at build time from the repository, so the crop is the real file. */
-const agentsWorkflow: Line[] = readFileSync(join(process.cwd(), '..', 'test', 'fixtures', 'home', 'workflows', 'agents.yaml'), 'utf-8')
+/* The tests workflow, read at build time from the site's content, so the crop is the real file. */
+const testsWorkflow: Line[] = readFileSync(join(process.cwd(), 'content', 'home', 'tests.yaml'), 'utf-8')
   .trimEnd()
   .split('\n')
   .map((line) => {
@@ -78,45 +72,42 @@ const stepKeys: [string, string][] = [
   ['tries', 'how many times on-fail runs, at most'],
 ];
 
-/* The review loop of the agents workflow (test/fixtures/home/workflows/agents.yaml), on the full-change example. */
+/* The failure loop of the tests workflow (content/home/tests.yaml), from the run above. */
 type LoopStep = { who: string; text: string; repeat?: string; crop: Crop };
 
 const loop: LoopStep[] = [
   {
-    who: 'prompts/review.md',
-    text: 'Two agents review the diff, one against `spec.md`, one for correctness. A review answers `pass` and puts its findings in its report.',
+    who: 'prompts/run-suite.md',
+    text: 'Two agents run the suites, one per suite. A suite that fails answers `fail` with the output of each failing test.',
     crop: {
       kind: 'session',
       entries: [
-        { kind: 'report', label: '3.review[prompts/conformance.md]', result: 'pass', note: '1 finding' },
-        { kind: 'text', text: 'src/app.js: close() does not clear the sweep timer. spec.md, Memory bound: "cleared on server close".' },
-        { kind: 'report', label: '3.review[prompts/correctness.md]', result: 'pass', note: '1 finding' },
-        { kind: 'text', text: 'src/app.js: the 429 body differs from the 404 body.' },
+        { kind: 'report', label: '2.run-suite[unit]', result: 'pass' },
+        { kind: 'report', label: '2.run-suite[integration]', result: 'fail', note: '1 failing' },
+        { kind: 'text', text: '✖ app: the 11th request of a window is refused' },
       ],
     },
   },
   {
-    who: 'prompts/triage.md',
-    text: 'An agent checks each finding against the code and `spec.md`. The step fails when a finding is confirmed.',
+    who: 'prompts/fix-tests.md',
+    text: 'An agent reads the failing tests in the reports and fixes them.',
+    repeat: 'both suites run once more',
     crop: {
       kind: 'session',
       entries: [
-        { kind: 'report', label: '4.triage', result: 'fail', note: '1 confirmed' },
-        { kind: 'text', text: '0 confirmed: no clearInterval on close.' },
-        { kind: 'text', text: '1 false_positive: both bodies are JSON {"error": ...}.', dim: true },
+        { kind: 'report', label: '2.fix-tests', result: 'pass' },
+        { kind: 'text', text: 'The test expected 403 for a refused request. The app answers 429.' },
       ],
     },
   },
   {
-    who: 'prompts/fix-review.md',
-    text: 'An agent fixes the confirmed findings and commits on the feature branch.',
-    repeat: 'triage runs once more',
+    who: 'prompts/run-suite.md',
+    text: 'Every run of the step runs again and judges the fix.',
     crop: {
       kind: 'session',
       entries: [
-        { kind: 'report', label: '4.fix-review', result: 'pass', note: '1 commit' },
-        { kind: 'report', label: '4.triage (round 2)', result: 'pass' },
-        { kind: 'text', text: '0 resolved: close() clears the sweep timer.' },
+        { kind: 'report', label: '2.run-suite[unit] (round 2)', result: 'pass' },
+        { kind: 'report', label: '2.run-suite[integration] (round 2)', result: 'pass' },
       ],
     },
   },
@@ -143,25 +134,9 @@ const more: [string, string, string][] = [
   ],
 ];
 
-/* The four workflows theway ships, each with the docs page that shows a run of it. */
-const shipped: [string, string, string][] = [
-  [
-    'engineering',
-    'Claude writes a spec and its ordered tasks from your request, and two critic agents review them.',
-    '/docs/commands/engineering/',
-  ],
-  ['engineering-light', 'The same for a small change with nothing to decide, with a short spec and one critic.', '/docs/examples/light-fix/'],
-  ['develop', 'Claude does the tasks in your session and commits nothing.', '/docs/examples/full-change/'],
-  [
-    'agents',
-    'Agents do the tasks on a branch, review the diff, open the pull request and fix failed checks.',
-    '/docs/examples/workflow/',
-  ],
-];
-
 const examples: [string, string, string][] = [
   ['A workflow of your own', 'Three prompts, the workflow, its check and a run.', '/docs/examples/own-workflow/'],
-  ['A failed step and its fix', '`matrix`, `on-fail` and `tries` in a run of `agents`.', '/docs/examples/workflow/'],
+  ['A failed step and its fix', '`matrix`, `on-fail` and `tries` in a run of `tests`.', '/docs/examples/workflow/'],
   ['A blocked run', 'A step that needs your decision stops the run.', '/docs/examples/escalation/'],
 ];
 
@@ -306,7 +281,7 @@ function FactRows({ rows, monoKeys = false }: { rows: [string, ReactNode][]; mon
 }
 
 /* A list of links as the dashboard's rows: one line each on the panel, the name, its description, an arrow. */
-function LinkRows({ rows, mono = false, wide = false }: { rows: [string, string, string][]; mono?: boolean; wide?: boolean }) {
+function LinkRows({ rows, wide = false }: { rows: [string, string, string][]; wide?: boolean }) {
   return (
     <ul className="overflow-hidden rounded-xl border border-line bg-panel shadow-panel">
       {rows.map(([name, description, href]) => (
@@ -316,7 +291,7 @@ function LinkRows({ rows, mono = false, wide = false }: { rows: [string, string,
             className="group flex items-center gap-4 px-4 py-3 transition-colors hover:bg-hover focus-visible:-outline-offset-2 md:px-5"
           >
             <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
-              <span className={`shrink-0 ${wide ? 'sm:w-52' : 'sm:w-44'} ${mono ? 'font-mono text-code' : 'text-ui font-medium'}`}>{name}</span>
+              <span className={`shrink-0 ${wide ? 'sm:w-52' : 'sm:w-44'} text-ui font-medium`}>{name}</span>
               <span className={`text-pretty text-[14px] text-dim ${prose}`}>{inlineCode(description)}</span>
             </span>
             <ArrowRight
@@ -372,12 +347,13 @@ export default function HomePage() {
         <div className="mt-12 grid gap-8 md:mt-16 lg:grid-cols-12 lg:gap-12">
           <div className={`flex flex-col ${textMeasure} lg:col-span-5 lg:pt-2`}>
             <p className={`text-pretty text-ui text-dim ${prose}`}>
-              This is <code>agents</code>, one of the workflows that ship with theway.
+              This is <code>tests</code>. It writes the missing tests of one file, runs two test suites and fixes
+              the tests when a suite fails.
             </p>
             <FactRows rows={stepKeys} monoKeys />
           </div>
           <div className="min-w-0 lg:col-span-7">
-            <FileCrop crop={{ kind: 'file', path: '~/.theway/workflows/agents.yaml', language: 'YAML', lines: agentsWorkflow }} />
+            <FileCrop crop={{ kind: 'file', path: '~/.theway/workflows/tests.yaml', language: 'YAML', lines: testsWorkflow }} />
           </div>
         </div>
       </section>
@@ -394,8 +370,8 @@ export default function HomePage() {
         <div className="mt-12 grid gap-8 md:mt-16 lg:grid-cols-12 lg:gap-12">
           <div className={`flex flex-col ${textMeasure} lg:col-span-5 lg:pt-2`}>
             <p className={`text-pretty text-ui text-dim ${prose}`}>
-              This is a run of <code>agents</code>, started with <code>/theway:workflow</code>. It goes through the six
-              steps of the workflow above, in their order.
+              This is a run of <code>tests</code>, started with <code>/theway:workflow</code>. It goes through the two
+              steps of the workflow above, in their order, the second once per suite.
             </p>
             <p className={`mt-4 text-pretty text-ui text-dim ${prose}`}>
               Each step is one narrow job that ends with one of three results, and each result has one consequence. For
@@ -425,9 +401,9 @@ export default function HomePage() {
           does that loop itself.
         </p>
         <p className={`mt-4 ${leadMeasure} text-pretty text-ui text-dim ${prose}`}>
-          In <code>agents</code>, <code>triage</code> names <code>fix-review</code> as its fix, with one try. When the
-          tries run out, the run ends as failed and tells you which step and why. Below are the review, the triage
-          and its fix from the run above.
+          In <code>tests</code>, <code>run-suite</code> names <code>fix-tests</code> as its fix, with two tries. When
+          the tries run out, the run ends as failed and tells you which step and why. Below are the failed step, its
+          fix and the step again, from the run above.
         </p>
         <ol className="mt-12 md:mt-16">
           {loop.map((step, i) => (
@@ -479,7 +455,7 @@ export default function HomePage() {
         </p>
         <DashboardShot
           shot="workflow"
-          alt="The agents workflow in the workflow editor, with its steps as cards and the fix of the triage step beside it."
+          alt="The tests workflow in the workflow editor, with its steps as cards and the fix of the run-suite step beside it."
           className={`mt-12 md:mt-16 ${window}`}
         />
         <Link
@@ -491,18 +467,22 @@ export default function HomePage() {
         </Link>
       </section>
 
-      <section aria-labelledby="how" className={`${column} pt-24 md:pt-36`}>
-        <h2 id="how" className={h2}>
-          Shipped workflows
+      <section aria-labelledby="spec-driven" className={`${column} pt-24 md:pt-36`}>
+        <h2 id="spec-driven" className={h2}>
+          Spec-driven workflows
         </h2>
         <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
-          theway ships four opinionated workflows. They follow one way of working, which is a spec before the code,
-          reviewed, then implemented and reviewed against that spec. They are ordinary workflows, so you can use them
-          as they are, edit them, or not use them at all.
+          <code>pixelfactoryio/theway-workflows</code> holds workflows for one way of working: a spec and its tasks
+          first, reviewed, then implemented and reviewed against that spec. They run by ref, like any workflow of
+          another repository.
         </p>
-        <div className="mt-8">
-          <LinkRows rows={shipped} mono />
-        </div>
+        <a
+          href="https://github.com/pixelfactoryio/theway-workflows"
+          className="mt-6 inline-flex min-h-6 items-center gap-1.5 text-ui font-medium text-[color-mix(in_oklab,var(--link)_85%,var(--foreground))] hover:underline"
+        >
+          pixelfactoryio/theway-workflows on GitHub
+          <ArrowRight aria-hidden="true" className="size-4" />
+        </a>
       </section>
 
       <section aria-label="Examples and docs" className={`${column} grid gap-12 pt-24 md:pt-36 lg:grid-cols-2 lg:gap-8`}>

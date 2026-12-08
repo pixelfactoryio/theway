@@ -389,13 +389,13 @@ function StepProperties() {
       <Row
         k={
           <span className="wfd-input-key">
-            <code>change</code>
+            <code>base</code>
             <small>required</small>
           </span>
         }
       >
-        <span className="wfd-control wfd-control--mono">{'${{ inputs.change }}'}</span>
-        <span className="wfd-note">The change ID</span>
+        <span className="wfd-control wfd-control--mono">{'${{ inputs.base }}'}</span>
+        <span className="wfd-note">The base branch</span>
       </Row>
       <Row k="Matrix">
         <span className="wfd-switch" />
