@@ -5,7 +5,6 @@ import { join } from 'node:path';
 import type { ReactNode } from 'react';
 import { ArrowRight, FileCode2, RotateCcw, SquareTerminal } from 'lucide-react';
 import { resolveLinkItems } from 'fumadocs-ui/layouts/shared';
-import { DashboardShot } from '@/components/dashboard-shot';
 import { InstallPill } from '@/components/install-pill';
 import { WorkflowDemo } from '@/components/workflow-demo';
 import { githubUrl } from '@/lib/layout.shared';
@@ -442,47 +441,6 @@ export default function HomePage() {
         <div className="mt-8">
           <LinkRows rows={more} />
         </div>
-      </section>
-
-      <section aria-labelledby="dashboard" className={`${column} pt-24 md:pt-36`}>
-        <h2 id="dashboard" className={h2}>
-          Workflow editor
-        </h2>
-        <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
-          Use the workflow editor to read and change a workflow as a picture of its steps. You add, remove or reorder
-          steps, choose who does each one and attach a fix to a step. The editor checks the workflow while you edit, so
-          a mistake is caught before any run. Run <code>theway dashboard</code> and open the URL it prints.
-        </p>
-        <DashboardShot
-          shot="workflow"
-          alt="The tests workflow in the workflow editor, with its steps as cards and the fix of the run-suite step beside it."
-          className={`mt-12 md:mt-16 ${window}`}
-        />
-        <Link
-          href="/docs/dashboard/"
-          className="mt-6 inline-flex min-h-6 items-center gap-1.5 text-ui font-medium text-[color-mix(in_oklab,var(--link)_85%,var(--foreground))] hover:underline"
-        >
-          The workflow editor in the docs
-          <ArrowRight aria-hidden="true" className="size-4" />
-        </Link>
-      </section>
-
-      <section aria-labelledby="spec-driven" className={`${column} pt-24 md:pt-36`}>
-        <h2 id="spec-driven" className={h2}>
-          Spec-driven workflows
-        </h2>
-        <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
-          <code>pixelfactoryio/theway-workflows</code> holds workflows for one way of working: a spec and its tasks
-          first, reviewed, then implemented and reviewed against that spec. They run by ref, like any workflow of
-          another repository.
-        </p>
-        <a
-          href="https://github.com/pixelfactoryio/theway-workflows"
-          className="mt-6 inline-flex min-h-6 items-center gap-1.5 text-ui font-medium text-[color-mix(in_oklab,var(--link)_85%,var(--foreground))] hover:underline"
-        >
-          pixelfactoryio/theway-workflows on GitHub
-          <ArrowRight aria-hidden="true" className="size-4" />
-        </a>
       </section>
 
       <section aria-label="Examples and docs" className={`${column} grid gap-12 pt-24 md:pt-36 lg:grid-cols-2 lg:gap-8`}>

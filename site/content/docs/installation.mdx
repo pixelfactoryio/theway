@@ -174,7 +174,7 @@ Claude Code loads the plugin as `theway@skills-dir`. Claude Code skips it withou
 | `~/.claude/skills/theway/` | The plugin, `theway@skills-dir`. Replaced on every install. |
 | `~/.local/bin/theway` | The [binary](./cli.mdx), `theway.exe` on Windows. Written by the install script and npx only. |
 | `<home>/workflows/`, `<home>/prompts/` | Your [workflows and prompts](./concepts/workflows.mdx). Created empty when missing. Install writes no file in the home and changes none. |
-| `<home>/projects/<key>/` | Not written by install. One folder per project, created by the [workflow editor](./dashboard.mdx) with the project's first workflow or prompt, or by hand. It holds `root` and the project's own `workflows/` and `prompts/`. |
+| `<home>/projects/<key>/` | Not written by install. One folder per project, created by the [workflow editor](./cli.mdx#dashboard) with the project's first workflow or prompt, or by hand. It holds `root` and the project's own `workflows/` and `prompts/`. |
 | `~/.config/theway/home` | The pointer file, for a custom home only. Install removes it for the default home. |
 | `~/.claude/settings.json` | `Bash(theway:*)` and `Read(~/.theway/**)` in `permissions.allow`, added when missing. |
 

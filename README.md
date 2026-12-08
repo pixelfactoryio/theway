@@ -23,7 +23,6 @@ You run a workflow with `/theway:workflow <name>`.
 | [Reports](https://pixelfactoryio.github.io/theway/docs/concepts/results/#reports) | What a step says when it ends. Every later step reads it. |
 | [The check before a run](https://pixelfactoryio.github.io/theway/docs/concepts/workflows/#the-check-before-a-run) | theway checks the workflow and every prompt it uses. A workflow with a mistake does not start. |
 | [For one project](https://pixelfactoryio.github.io/theway/docs/concepts/workflows/#for-one-project) | A project's own version of a workflow or a prompt replaces the general one. |
-| [Workflow editor](https://pixelfactoryio.github.io/theway/docs/dashboard/) | Use it to read and change a workflow as a picture of its steps. Run `theway dashboard` and open the URL it prints. |
 
 ## Spec-driven workflows
 
