@@ -95,7 +95,7 @@ On a first install, `theway install` asks one question.
 |---|---|---|
 | Where should theway keep its data? | No `THEWAY_HOME`, no pointer file and no `~/.theway` folder | `--home <path>`, absolute or starting with `~/`, or `~\` on Windows |
 
-Install asks only when stdin, stdout and stderr are terminals. Claude Code's `!` prefix runs it without a terminal. Without a terminal and without `--home`, the data home is `~/.theway`.
+Install asks only when stdin, stdout and stderr are terminals. Claude Code's `!` prefix runs it without a terminal. Without a terminal, install does not ask: without `--home`, the data home is the first one set of `THEWAY_HOME`, the pointer file and `~/.theway`, as [Locations](./cli.mdx#locations) says.
 
 ```text
 ! npx --yes @pixelfactoryio/theway@latest install --home <path>
@@ -211,7 +211,7 @@ To change the data home, install again with the new `--home` or `THEWAY_HOME`. I
 
 ## Upgrading from 0.30
 
-Install removes nothing and moves nothing: what 0.30 left in the data home stays there.
+Install moves nothing and removes nothing from the data home: what 0.30 left there stays.
 
 | Left by 0.30 | Now | You |
 |---|---|---|

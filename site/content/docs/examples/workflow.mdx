@@ -49,7 +49,7 @@ Two agents run the suites in parallel, one per value. Each run gets its own labe
 
 ## Fix
 
-The step fails when one of its runs fails. One failed run starts the fix once, and every run of the step then runs again, as round 2. Here `2.run-suite[integration]` fails, `fix-tests` fixes the test, and both suites pass in round 2.
+The step fails when one of its runs fails. One failed run starts the fix once, and every run of the step then runs again, as round 2. Here `2.run-suite[integration]` fails on a test that `write-tests` added: it expects `403` for a refused request, and the app answers `429`, Too Many Requests. `fix-tests` fixes the test, and both suites pass in round 2.
 
 ## Report
 
@@ -63,9 +63,9 @@ Workflow: tests (/home/you/.theway/workflows/tests.yaml)
 - 2.run-suite[integration] (round 2): pass
 
 2.run-suite[integration]: fail
-✖ app: the 11th request of a window gets 429
+✖ app: the 11th request of a window is refused
   AssertionError: Expected values to be strictly equal:
-  200 !== 429
+  429 !== 403
 
 2.run-suite[integration] (round 2): pass
 npm run test:integration: 6 tests, 6 pass, 0 fail.
