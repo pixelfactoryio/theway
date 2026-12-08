@@ -15,7 +15,17 @@ import { tmpdir } from "node:os"
 import { join, resolve, sep } from "node:path"
 import { parse } from "yaml"
 import { matrixOf } from "../src/core/language-schema"
-import { escapeRegExp, type Fixtures, fixtures, put, runAsync, slowGitDir, THEWAY_BIN, until } from "./helpers"
+import {
+  AUTHORITY,
+  escapeRegExp,
+  type Fixtures,
+  fixtures,
+  put,
+  runAsync,
+  slowGitDir,
+  THEWAY_BIN,
+  until,
+} from "./helpers"
 
 const homes: string[] = []
 
@@ -1413,39 +1423,16 @@ test("context writes config's warnings once and exits 1 on the missing config, a
   }
 })
 
-test("authority prints a listed authority.md whole, else authority.default.md, else exits 1", () => {
+test("authority prints the built-in rule and reads no file of the home", () => {
+  const empty = home()
+  const res = run(empty, "authority")
+  expect([res.status, res.stdout, res.stderr]).toEqual([0, AUTHORITY, ""])
   const dir = home()
-  const kept = join(dir, "standards", "authority.md")
-  const shipped = join(dir, "standards", "authority.default.md")
-  const advice = "; run theway install, then /reload-plugins\n"
-  const missing = `theway: no ${kept}${advice}`
-  const missingDefault = `theway: no ${shipped}${advice}`
   put(join(dir, ".shipped.json"), `${JSON.stringify({ "standards/authority.md": "x" })}\n`)
-  const none = run(dir, "authority")
-  expect([none.status, none.stdout, none.stderr]).toEqual([1, "", missing])
-  put(shipped, "# Authority\n\n- shipped\n")
-  expect(run(dir, "authority").stdout).toBe("# Authority\n\n- shipped\n")
-  put(kept, "# Authority\n\n- kept\n\n## More\n\n- two\n\n\n")
-  const res = run(dir, "authority")
-  expect([res.status, res.stdout, res.stderr]).toEqual([0, "# Authority\n\n- kept\n\n## More\n\n- two\n", ""])
-  put(kept, "- last")
-  expect(run(dir, "authority").stdout).toBe("- last\n")
-  put(kept, "  \n\n")
-  expect(run(dir, "authority").stdout).toBe("# Authority\n\n- shipped\n")
-  rmSync(shipped)
-  const blank = run(dir, "authority")
-  expect([blank.status, blank.stdout, blank.stderr]).toEqual([1, "", missing])
-
-  put(kept, "---\napplies_to: [engineering]\n---\n# My own rules\n")
-  put(shipped, "# Authority\n\n- shipped\n")
-  for (const manifest of ["{}\n", null]) {
-    if (manifest === null) rmSync(join(dir, ".shipped.json"))
-    else put(join(dir, ".shipped.json"), manifest)
-    expect(run(dir, "authority").stdout).toBe("# Authority\n\n- shipped\n")
-  }
-  rmSync(shipped)
-  const notListed = run(dir, "authority")
-  expect([notListed.status, notListed.stdout, notListed.stderr]).toEqual([1, "", missingDefault])
+  put(join(dir, "standards", "authority.md"), "# Authority\n\n- my own text\n")
+  put(join(dir, "standards", "authority.default.md"), "# Authority\n\n- shipped\n")
+  const own = run(dir, "authority")
+  expect([own.status, own.stdout, own.stderr]).toEqual([0, AUTHORITY, ""])
 })
 
 test("next-id continues after the highest active or archived ordinal of the exact series", () => {

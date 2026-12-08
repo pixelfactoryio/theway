@@ -13,10 +13,10 @@ const PROMPTS = join(PLUGIN, "home", "prompts")
 const commands = readdirSync(COMMANDS).filter((f) => f.endsWith(".md"))
 const read = (path: string) => readFileSync(path, "utf-8")
 
-test("every command but the engineering alias names each install channel's update and theway install for setup", () => {
+test("every command names each install channel's update", () => {
   /** The line of `text` that holds `marker`. */
   const lineWith = (text: string, marker: string) => text.split("\n").find((l) => l.includes(marker)) ?? ""
-  for (const f of commands.filter((f) => f !== "engineering.md")) {
+  for (const f of commands) {
     const text = read(join(COMMANDS, f))
     const update = lineWith(text, "error: unknown command")
     const channels = [
@@ -27,12 +27,6 @@ test("every command but the engineering alias names each install channel's updat
       "`npx --yes @pixelfactoryio/theway@latest install`",
     ]
     expect([f, channels.filter((c) => !update.includes(c))]).toEqual([f, []])
-    const setup = lineWith(text, "`<home>/standards/` or `<home>/templates/`")
-    expect([f, setup.includes("`theway install` then `/reload-plugins`"), setup.includes("npx")]).toEqual([
-      f,
-      true,
-      false,
-    ])
   }
 })
 
@@ -49,21 +43,9 @@ function files(dir: string): string[] {
 /** The `## Locate the home` section of a command, up to the next heading. */
 const locateStep = (text: string) => /^## Locate the home\n[\s\S]*?(?=^#)/m.exec(text)?.[0]
 
-test("every theway subcommand the commands and standards call is dispatched by the CLI", () => {
-  const standards = join(PLUGIN, "home", "standards")
-  const texts = [
-    ...commands.map((f) => read(join(COMMANDS, f))),
-    ...[standards, PROMPTS].flatMap((dir) =>
-      readdirSync(dir)
-        .filter((f) => f.endsWith(".md"))
-        .map((f) => read(join(dir, f))),
-    ),
-  ]
-  const called = new Set(texts.flatMap(calls))
-  expect(called).toContain("authority")
-  expect(called).toContain("next-id")
-  expect(called).toContain("project")
-  expect(called.size).toBeGreaterThan(0)
+test("every theway subcommand the commands call is dispatched by the CLI", () => {
+  const called = new Set(commands.flatMap((f) => calls(read(join(COMMANDS, f)))))
+  expect([...called].sort()).toEqual(["authority", "install", "lock", "path", "project", "unlock", "workflow"])
   const unknown = [...called].filter((sub) => {
     const res = spawnSync(THEWAY_BIN, [sub, "--help"], { encoding: "utf-8" })
     return res.status !== 0 || res.stderr.includes("error: unknown command")
@@ -80,21 +62,14 @@ test("every command that calls the CLI has allowed-tools: Bash(theway:*)", () =>
   expect(missing).toEqual([])
 })
 
-test("every command that reads theway data has the same Locate the home step", () => {
-  const readers = ["archive.md", "document.md", "list.md", "workflow.md"]
+test("workflow.md locates the home through the CLI", () => {
   const reference = locateStep(read(join(COMMANDS, "workflow.md")))
-  for (const marker of [
-    "Run `theway path`",
-    "error: unknown command",
-    "`theway: warning:`",
-    "`<home>/standards/` or `<home>/templates/`",
-  ]) {
+  for (const marker of ["Run `theway path`", "error: unknown command", "`theway: warning:`"]) {
     expect(reference).toContain(marker)
   }
   // The CLI, not the model, derives the project key.
   expect(reference).toContain("`theway project`")
   expect(reference).toContain("never compute the key yourself")
-  expect(readers.filter((f) => locateStep(read(join(COMMANDS, f))) !== reference)).toEqual([])
 })
 
 test("only output.rs and main.rs write to stdout or stderr in cli/src", () => {
@@ -141,12 +116,10 @@ test("the scaffolds get the change folder from theway path, the change prompts t
   expect(missing).toEqual([])
 })
 
-test("the loading commands call theway context or leave it to the prompts, never theway config or theway standards", () => {
-  for (const f of ["workflow.md", "document.md"]) {
-    const text = read(join(COMMANDS, f))
-    expect(calls(text)).not.toContain("config")
-    expect(calls(text)).not.toContain("standards")
-  }
+test("workflow.md leaves theway context to the prompts, never calls theway config or theway standards", () => {
+  const text = read(join(COMMANDS, "workflow.md"))
+  expect(calls(text)).not.toContain("config")
+  expect(calls(text)).not.toContain("standards")
 })
 
 test("plugin.json and package.json carry the same semver version", () => {
@@ -247,22 +220,14 @@ test("plugin/, src/ and cli/src/ name no path of the old layout", () => {
 })
 
 test("every spawned agent gets the Authority rule", () => {
-  const authority = read(join(STANDARDS, "authority.md"))
-  expect(authority).toStartWith("# Authority\n\n- ")
-  expect(read(join(STANDARDS, "interaction.md"))).not.toContain("Authority")
-  expect(read(join(COMMANDS, "workflow.md"))).toContain(
-    "Run `theway authority`: it prints the authority, `<home>/standards/authority.md`, or the shipped `<home>/standards/authority.default.md`",
+  const text = read(join(COMMANDS, "workflow.md"))
+  expect(text).toContain(
+    "- Run `theway authority`: it prints the authority text; every agent of the run gets it verbatim.\n",
   )
   // The engine puts the authority text first in every prompt, the critics' included.
   expect(read(PIPELINE)).toContain("args.authority.trimEnd()")
-  for (const f of ["archive.md", "workflow.md", "document.md"]) {
-    expect(read(join(COMMANDS, f))).toContain(
-      "Follow `<home>/standards/interaction.md` (exploration and reporting) and the text `theway authority` prints.",
-    )
-  }
-  // The Authority list names theway's own prompts and workflows.
-  expect(authority).toContain(
-    "theway's own `config.yaml`, standards, templates, prompts and workflows under the theway home",
+  expect(text).toContain(
+    "> Follow the text `theway authority` prints. Explore the codebase with the `Glob`, `Grep` and `Read` tools: do not use Bash (`find`, `ls`, `grep`, `cat`) to find or read files. Read-only Bash the file tools cannot cover (`git log`, `git diff`, `wc`, `tree`, `stat`) is fine.\n",
   )
 })
 
@@ -421,22 +386,6 @@ test("the light spec template has the spec template's frontmatter keys, the Mode
   expect(criteria).toContain("no longer reproduces")
 })
 
-test("engineering.md is the alias of /theway:workflow and keeps its frontmatter", () => {
-  const text = read(join(COMMANDS, "engineering.md"))
-  const [, front, body] = /^---\n([\s\S]*?)\n---\n([\s\S]*)$/.exec(text) ?? []
-  expect(front).toContain('description: "Write the spec and ordered tasks for a change')
-  expect(front).toContain("allowed-tools: Bash(theway:*)")
-  expect(body?.trim()).toBe(
-    [
-      "# theway: Engineering",
-      "",
-      "`/theway:engineering [--light] <request>` is `/theway:workflow --workflow engineering <request>`, or `--workflow engineering-light <request>` when `--light` is given (anywhere in the arguments, counted once). Invoke the `theway:workflow` skill with the Skill tool and those arguments, then follow it.",
-      "",
-      "If the `theway:workflow` skill cannot be invoked, say so and stop: never do the request yourself.",
-    ].join("\n"),
-  )
-})
-
 test("the shipped prompts check a fix- test by the regression check, and the triage gives the verdicts", () => {
   for (const f of ["fix-review.md", "triage.md"]) expect(prompt(f)).toContain("the regression check of `develop.md`")
   for (const verdict of [
@@ -480,12 +429,6 @@ test("the develop standard has a Standards section and the Authority rule names 
   const authority = read(join(STANDARDS, "authority.md"))
   const first = authority.split("\n").find((l) => l.startsWith("- ")) ?? ""
   for (const folder of ["`<home>/standards/`", "`<home>/projects/<key>/standards/`"]) expect(first).toContain(folder)
-})
-
-test("document reads the standards from theway context", () => {
-  const text = read(join(COMMANDS, "document.md"))
-  const first = step(text, "Step 1:").split("\n\n")[1]
-  expect(first).toStartWith("Run `theway context document`")
 })
 
 /** Each prompt and the phrases of today's engineering rules it must carry, taken from the command and standards they replace. */
@@ -593,20 +536,18 @@ test("the engineering prompts carry today's engineering rules", () => {
     expect(readdirSync(STANDARDS)).not.toContain(f)
 })
 
-test("workflow.md gives the workflow's inputs from the arguments: change IDs, one required input, or name=value pairs", () => {
+test("workflow.md gives the workflow's inputs from the arguments: each values, one required input, or name=value pairs", () => {
   const invocation = section(read(join(COMMANDS, "workflow.md")), "Invocation")
   for (const marker of [
-    "/theway:workflow [--workflow <name>] <arguments>",
-    "without it, the run uses the workflow that sets `default: true`",
-    "**A workflow with an input of `type: change`:** every argument is a change ID; no change ID: stop and ask for one.",
-    "The workflow runs once per ID, in the order given",
+    "/theway:workflow --workflow <name> <arguments>",
+    "- `--workflow <name>` or `--workflow=<name>` may stand anywhere in the arguments and names the workflow to run. Without it: stop and ask which workflow to run.",
     "Any other input it declares must have a default",
     "**Any other workflow with exactly one required input:** the arguments, joined with spaces, are its value; empty: stop and ask for it.",
     "**Any other workflow:** each argument is `<name>=<value>`.",
     "A required input not given: stop and ask for it.",
-    "each with its `description`, `required`, `default`, `type`, `pattern` and `each`.",
-    "- **Any other workflow with an input that sets `each: true`:** every argument is one value of that input. No argument: the input's default is its only value; with no default, stop and ask for a value. The workflow runs once per value, in the order given, with that value as the input's value. Any other input it declares must have a default; otherwise stop and say so.",
-    "**Several values of an `each: true` input** are not a series: ask nothing between two runs. Before the first run, run `theway workflow [<name>] --input <name>=<value>` once per value; on exit 1, quote the lines it wrote to stderr and stop: no run starts. A run that is `blocked` or `failed` stops the values after it.",
+    "each with its `description`, `required`, `default`, `pattern` and `each`.",
+    "- **A workflow with an input that sets `each: true`:** every argument is one value of that input. No argument: the input's default is its only value; with no default, stop and ask for a value. The workflow runs once per value, in the order given, with that value as the input's value. Any other input it declares must have a default; otherwise stop and say so.",
+    "**Several values of an `each: true` input:** ask nothing between two runs. Before the first run, run `theway workflow <name> --input <name>=<value>` once per value; on exit 1, quote the lines it wrote to stderr and stop: no run starts. A run that is `blocked` or `failed` stops the values after it.",
     "- `<name>` is a workflow of the project or the home, or a workflow of another repository by ref, `<owner>/<repo>/<path>.yaml@<ref>`. A local workflow may itself point to one: `theway workflow` then prints the steps of the workflow it points to.",
   ]) {
     expect(invocation).toContain(marker)
@@ -614,34 +555,45 @@ test("workflow.md gives the workflow's inputs from the arguments: change IDs, on
   expect(read(join(COMMANDS, "workflow.md"))).toContain(
     "Run one workflow: a flat list of steps that `theway workflow` resolves from `<home>/projects/<key>/workflows/` or `<home>/workflows/`, or from another repository by ref.",
   )
-  // The `each: true` bullet sits between the `type: change` bullet and the one-required-input bullet.
+  // The `each: true` bullet comes before the one-required-input bullet.
   const order = [
-    "**A workflow with an input of `type: change`:**",
-    "**Any other workflow with an input that sets `each: true`:**",
+    "**A workflow with an input that sets `each: true`:**",
     "**Any other workflow with exactly one required input:**",
+    "**Any other workflow:**",
   ].map((m) => invocation.indexOf(m))
   expect(order).toEqual([...order].sort((a, b) => a - b))
 })
 
-test("workflow.md authorizes what the prompts say, merges only on the user's yes and never works around a failed step", () => {
+test("workflow.md authorizes what the prompts say and never works around a failed step", () => {
   const invocation = section(read(join(COMMANDS, "workflow.md")), "Invocation")
-  for (const marker of [
-    "invoking this command authorizes what the workflow's prompts say to do for this run",
-    "pushing that branch (never with force, never the default branch) and opening its PR",
-    "directories created with `mktemp -d`; and the Workflow tool. Nothing more.",
-    "Merging needs the user's explicit yes",
-    "never bypass required reviews or checks",
-    "Never create or edit workflow or prompt files, or initialize a repository, to work around a missing remote or another failed step: stop and report.",
-    "When a run opened no PR, stop the series after that change and say: `a series needs a workflow that opens a PR`.",
+  expect(invocation).toContain(
+    "\n**Authorization boundary:** invoking this command authorizes what the workflow's prompts say to do for this run, and the Workflow tool. Nothing more, and Claude Code's permission rules still apply. Do not ask for permission mid-run for what the prompts say to do; do not perform outward actions they do not. Never create or edit workflow or prompt files, or initialize a repository, to work around a missing remote or another failed step: stop and report. Never run `theway lock` or `theway unlock`: `theway workflow` locks a ref on its first use and names the commit in a `theway: warning:` line, which you quote in your report.\n",
+  )
+})
+
+test("workflow.md names no default workflow, change, series or home standard", () => {
+  const text = read(join(COMMANDS, "workflow.md"))
+  for (const retired of [
+    "default: true",
+    "type: change",
+    "series",
+    "standards/",
+    "templates/",
+    "validate-id",
+    "next-id",
+    "archive",
+    "interaction.md",
+    ".shipped.json",
   ]) {
-    expect(invocation).toContain(marker)
+    expect([retired, text.includes(retired)]).toEqual([retired, false])
   }
+  expect(text).toContain("\n```\n/theway:workflow --workflow <name> <arguments>\n```\n")
 })
 
 test("workflow.md checks a named workflow by its plain name, and leaves locking to theway workflow", () => {
   const invocation = section(read(join(COMMANDS, "workflow.md")), "Invocation")
   for (const marker of [
-    "First run the check with no `--input`: `theway workflow <name>` when `--workflow <name>` was given, `theway workflow` otherwise. The name is a plain argument there: `theway workflow` has no `--workflow` option.",
+    "First run the check with no `--input`: `theway workflow <name>`. The name is a plain argument there: `theway workflow` has no `--workflow` option.",
     "Never run `theway lock` or `theway unlock`: `theway workflow` locks a ref on its first use and names the commit in a `theway: warning:` line, which you quote in your report.",
   ]) {
     expect(invocation).toContain(marker)
@@ -655,7 +607,7 @@ test("workflow.md runs agent segments through theway:run-pipeline with the engin
   const text = read(join(COMMANDS, "workflow.md"))
   const load = step(text, "Step 1:")
   expect(load).toContain('A document with `"resolved": false` is never run: stop and ask for the required inputs.')
-  expect(load).toContain("Run `theway workflow [<name>] --input <name>=<value> --compact`")
+  expect(load).toContain("Run `theway workflow <name> --input <name>=<value> --compact`")
   expect(load).toContain(
     "its `name`, `file`, `uses` (the ref of the workflow a local workflow points to, or `null`), `inputs` (each with its `value`)",
   )
@@ -702,12 +654,11 @@ test("workflow.md runs agent segments through theway:run-pipeline with the engin
 test("workflow.md gates each run and reports every report, the authority reports and the warnings", () => {
   const text = read(join(COMMANDS, "workflow.md"))
   expect(section(text, "Workflow Steps")).toContain(
-    "Run Steps 1-3 once per run: once per change ID for a workflow with a `type: change` input, once per value for a workflow with an `each: true` input, else once.",
+    "Run Steps 1-3 once per run: once per value for a workflow with an `each: true` input, else once.",
   )
   const gate = step(text, "Step 3:")
-  for (const marker of ["**`succeeded`:**", "**`blocked`:**", "**`failed`:**", "Never merge."])
-    expect(gate).toContain(marker)
-  expect(gate).toContain('(Invocation, "A series"). With an `each: true` input, start the next value.')
+  for (const marker of ["**`succeeded`:**", "**`blocked`:**", "**`failed`:**"]) expect(gate).toContain(marker)
+  expect(gate).toContain("- **`succeeded`:** report it. With an `each: true` input, start the next value.")
   expect(gate.split("With an `each: true` input, no later value starts.").length).toBe(3)
   const exit = section(text, "Exit")
   for (const marker of [
@@ -716,9 +667,7 @@ test("workflow.md gates each run and reports every report, the authority reports
     "the full report of the last step, and of every `blocked` or `failed` one, verbatim",
     "every line of every report starting `Authority report:`",
     "every `theway: warning:` line",
-    "for a series, where it stopped",
-    "6. for a series, where it stopped and why, when it did not complete;",
-    "7. for the values of an `each: true` input, where it stopped and why, when it did not complete.",
+    "6. for the values of an `each: true` input, where it stopped and why, when it did not complete.",
   ]) {
     expect(exit).toContain(marker)
   }

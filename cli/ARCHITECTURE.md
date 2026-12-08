@@ -193,9 +193,9 @@ The standards that apply to a phase, and `theway standards`.
 
 ### `authority`
 
-`theway authority`: the Authority rule agents quote.
+`theway authority`: the Authority rule agents quote, a constant of the module.
 
-**Architecture Invariant:** reads only.
+**Architecture Invariant:** reads nothing: no file, no home, no environment.
 
 ### `step_files`
 
