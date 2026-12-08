@@ -1,18 +1,8 @@
 import { afterEach, expect, test } from "bun:test"
 import { spawnSync } from "node:child_process"
-import {
-  chmodSync,
-  existsSync,
-  mkdirSync,
-  mkdtempSync,
-  readdirSync,
-  readFileSync,
-  realpathSync,
-  rmSync,
-  statSync,
-} from "node:fs"
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
-import { join, resolve, sep } from "node:path"
+import { join, resolve } from "node:path"
 import { parse } from "yaml"
 import { matrixOf } from "../src/core/language-schema"
 import { AUTHORITY, type Fixtures, fixtures, put, runAsync, slowGitDir, THEWAY_BIN, until } from "./helpers"
@@ -47,281 +37,13 @@ test("--version and -V print the package version", () => {
   }
 })
 
-/** A `change.yaml` with one task per entry of `done`, ticked when true. */
-function changeYaml(done: boolean[]): string {
-  const tasks = done.map((d, i) => `  - text: task ${i + 1}\n${d ? "    done: true\n" : ""}`).join("")
-  return `version: theway.change/v1beta1\ndescription: Do the thing\ntasks:\n${tasks}`
-}
-
-const EXAMPLE = `version: theway.change/v1beta1
-description: Limit requests per API key with a token bucket
-tasks:
-  - text: Add a token bucket per API key, kept in memory
-    done: true
-  - text: Answer 429 with a \`Retry-After\` header when the bucket is empty
-  - text: Read the limit and the burst from the settings
-`
-
-test("change prints the change of a valid change.yaml as JSON, tasks numbered from 1", () => {
-  const dir = home()
-  const folder = join(dir, "projects", "p", "changes", "add-x")
-  put(join(folder, "change.yaml"), EXAMPLE)
-  const res = run(dir, "change", "--project", "p", "add-x")
-  expect([res.status, res.stderr]).toEqual([0, ""])
-  expect(JSON.parse(res.stdout)).toEqual({
-    id: "add-x",
-    dir: folder,
-    description: "Limit requests per API key with a token bucket",
-    tasks: [
-      { n: 1, text: "Add a token bucket per API key, kept in memory", done: true },
-      { n: 2, text: "Answer 429 with a `Retry-After` header when the bucket is empty", done: false },
-      { n: 3, text: "Read the limit and the burst from the settings", done: false },
-    ],
-  })
-})
-
-test("change prints one error line per issue and exits 1 with nothing on stdout", () => {
-  const dir = home()
-  const file = join(dir, "projects", "p", "changes", "add-x", "change.yaml")
-  const cases: [string | null, string[]][] = [
-    [null, ["not found"]],
-    [
-      "phase: 1\nversion: x\ntasks:\n  - text: a\n",
-      ["phase: unknown key", "version: must be theway.change/v1beta1", "description: is required"],
-    ],
-  ]
-  for (const [text, issues] of cases) {
-    rmSync(file, { force: true })
-    if (text !== null) put(file, text)
-    const res = run(dir, "change", "--project", "p", "add-x")
-    expect([res.status, res.stdout]).toEqual([1, ""])
-    expect(res.stderr).toBe(issues.map((i) => `theway: changes/add-x/change.yaml: ${i}\n`).join(""))
-  }
-})
-
-/** The comments of a YAML text, in order: each `#` that starts a line or follows a blank, to its line's end. */
-const commentsOf = (text: string): string[] =>
-  [...text.matchAll(/(?:^|[ \t])(#[^\r\n]*)/gm)].map((m) => (m[1] as string).trimEnd())
-
-/** The tasks a `change.yaml` text holds: each item's text, and whether its `done` is `true`. */
-function tasksOf(text: string): { text: string; done: boolean }[] {
-  const doc = parse(text) as { tasks: { text: string; done?: unknown }[] }
-  return doc.tasks.map((t) => ({ text: t.text, done: t.done === true }))
-}
-
-test("task done ticks the named tasks, keeps the rest of the file's text and refuses an unknown number without writing", () => {
-  const dir = home()
-  const file = join(dir, "projects", "p", "changes", "add-x", "change.yaml")
-  const long = "Read the limit and the burst from the settings, then document both of them in the README of the service"
-  const text = `version: theway.change/v1beta1
-# The work, in order.
-description: Limit requests per API key
-tasks:
-  - text: '${long}'
-  - text: Answer 429 with a \`Retry-After\` header
-  - text: "Keep the bucket in memory"
-`
-  put(file, text)
-  const bad = run(dir, "task", "done", "--project", "p", "add-x", "9")
-  expect([bad.status, bad.stdout, bad.stderr]).toEqual([
-    1,
-    "",
-    "theway: changes/add-x/change.yaml: task 9: no such task (1 to 3)\n",
-  ])
-  const partial = run(dir, "task", "done", "--project", "p", "add-x", "1", "9")
-  expect(partial.status).toBe(1)
-  expect(run(dir, "task", "done", "--project", "p", "add-x", "0").stderr).toBe(
-    "theway: changes/add-x/change.yaml: task 0: not a task number\n",
-  )
-  expect(readFileSync(file, "utf-8")).toBe(text)
-
-  const res = run(dir, "task", "done", "--project", "p", "add-x", "2", "3")
-  expect([res.status, res.stdout, res.stderr]).toEqual([0, "2/3 tasks done\n", ""])
-  const after = readFileSync(file, "utf-8")
-  expect(tasksOf(after)).toEqual([
-    { text: long, done: false },
-    { text: "Answer 429 with a `Retry-After` header", done: true },
-    { text: "Keep the bucket in memory", done: true },
-  ])
-  expect(commentsOf(after)).toEqual(commentsOf(text))
-  const again = run(dir, "task", "done", "--project", "p", "add-x", "2", "3")
-  expect([again.status, again.stdout]).toEqual([0, "2/3 tasks done\n"])
-  expect(readFileSync(file, "utf-8")).toBe(after)
-
-  const styles = `version: theway.change/v1beta1
-description: Limit requests per API key
-tasks:
-  - text: >-
-      A long task that wraps over several lines because it is long, with \`backticks\`
-      and a second line here
-  - text: Read the limit and
-      the burst from the settings
-  - text: "double quoted
-      folded"
-  - text: b   # trailing
-  - text: c
-    done: false   # not yet
-  - {text: d}
-  - text: >-
-      last task in block style
-      at the end of the file`
-  put(file, styles)
-  const ticked = run(dir, "task", "done", "--project", "p", "add-x", "1", "4", "5", "6", "7")
-  expect([ticked.status, ticked.stdout, ticked.stderr]).toEqual([0, "5/7 tasks done\n", ""])
-  const styled = readFileSync(file, "utf-8")
-  expect(tasksOf(styled)).toEqual(tasksOf(styles).map((t, i) => ({ ...t, done: [0, 3, 4, 5, 6].includes(i) })))
-  expect(commentsOf(styled)).toEqual(commentsOf(styles))
-  expect(styled).not.toContain("done: false")
-  expect(styled).toContain("{text: d, done: true}")
-
-  put(file, "version: x\n")
-  const invalid = run(dir, "task", "done", "--project", "p", "add-x", "1")
-  expect([invalid.status, invalid.stderr]).toEqual([
-    1,
-    "theway: changes/add-x/change.yaml: version: must be theway.change/v1beta1\ntheway: changes/add-x/change.yaml: description: is required\ntheway: changes/add-x/change.yaml: tasks: is required\n",
-  ])
-  expect(readFileSync(file, "utf-8")).toBe("version: x\n")
-})
-
-test("change, task done, list and archive refuse anchors and aliases, one line per use in document order", () => {
-  const dir = home()
-  const file = join(dir, "projects", "p", "changes", "al", "change.yaml")
-  const text =
-    "version: theway.change/v1beta1\ndescription: Do a thing\ntasks:\n  - &t\n    text: one\n  - *t\n  - text: three\n"
-  put(file, text)
-  const lines =
-    "theway: changes/al/change.yaml: tasks[0]: anchors and aliases are not allowed\ntheway: changes/al/change.yaml: tasks[1]: anchors and aliases are not allowed\n"
-  for (const args of [
-    ["change", "al"],
-    ["task", "done", "al", "2"],
-  ]) {
-    const res = run(dir, ...args, "--project", "p")
-    expect([res.status, res.stdout, res.stderr]).toEqual([1, "", lines])
-  }
-  expect(readFileSync(file, "utf-8")).toBe(text)
-  expect(run(dir, "list", "--project", "p").stdout).toContain("invalid: tasks[0]: anchors and aliases are not allowed")
-  const archived = run(dir, "archive", "--project", "p", "al")
-  expect(archived.status).toBe(1)
-  expect(archived.stderr).toContain(
-    "changes/al/change.yaml: tasks[0]: anchors and aliases are not allowed\nchanges/al/change.yaml: tasks[1]: anchors and aliases are not allowed\n",
-  )
-
-  const v = "version: theway.change/v1beta1\n"
-  const cases: [string, string[]][] = [
-    [`${v}description: Do it\ntasks: &s\n  - text: a\n`, ["tasks: anchors and aliases are not allowed"]],
-    [`&r\n${v}description: Do it\ntasks:\n  - text: a\n`, ["anchors and aliases are not allowed"]],
-    [`${v}description: [&a x]\ntasks:\n  - text: a\n`, ["description: anchors and aliases are not allowed"]],
-    [`${v}description: Do it\ntasks:\n  - text: {k: &a v}\n`, ["tasks[0].text: anchors and aliases are not allowed"]],
-    [`${v}description: Do it\ntasks:\n  - &k text: a\n`, ["tasks[0]: anchors and aliases are not allowed"]],
-    [`${v}description: Do it\nfoo: {b: &a c}\ntasks:\n  - text: a\n`, ["foo: anchors and aliases are not allowed"]],
-    [
-      `&k version: theway.change/v1beta1\ndescription: *k\ntasks:\n  - text: a\n`,
-      ["anchors and aliases are not allowed", "description: anchors and aliases are not allowed"],
-    ],
-  ]
-  for (const [t, issues] of cases) {
-    put(file, t)
-    const res = run(dir, "change", "--project", "p", "al")
-    expect([res.status, res.stdout, res.stderr]).toEqual([
-      1,
-      "",
-      issues.map((i) => `theway: changes/al/change.yaml: ${i}\n`).join(""),
-    ])
-  }
-})
-
-test("task done refuses an argument that is not a task number, one line per argument in order, without writing", () => {
-  const dir = home()
-  const file = join(dir, "projects", "p", "changes", "t", "change.yaml")
-  const text = changeYaml([false, false, false])
-  put(file, text)
-  const bad = run(dir, "task", "done", "--project", "p", "t", "01", "+1", "1e0", "0")
-  expect([bad.status, bad.stdout]).toEqual([1, ""])
-  expect(bad.stderr).toBe(
-    ["01", "+1", "1e0", "0"].map((n) => `theway: changes/t/change.yaml: task ${n}: not a task number\n`).join(""),
-  )
-  expect(run(dir, "task", "done", "--project", "p", "t", "--", " 1").stderr).toBe(
-    "theway: changes/t/change.yaml: task  1: not a task number\n",
-  )
-  expect(run(dir, "task", "done", "--project", "p", "t", "1", "4").stderr).toBe(
-    "theway: changes/t/change.yaml: task 4: no such task (1 to 3)\n",
-  )
-  expect(readFileSync(file, "utf-8")).toBe(text)
-})
-
-test("task done ends the inserted line as the line it follows", () => {
-  const dir = home()
-  const file = join(dir, "projects", "p", "changes", "add-x", "change.yaml")
-  const text =
-    "version: theway.change/v1beta1\r\n# why\r\ndescription: x\r\ntasks:\r\n  # first\r\n  - text: one # one\r\n  - text: two\r\n"
-  put(file, text)
-  expect(run(dir, "task", "done", "--project", "p", "add-x", "1").status).toBe(0)
-  const after = readFileSync(file, "utf-8")
-  expect(tasksOf(after)).toEqual([
-    { text: "one", done: true },
-    { text: "two", done: false },
-  ])
-  expect(commentsOf(after)).toEqual(commentsOf(text))
-  expect(after.split("\r\n").every((l) => !l.includes("\n"))).toBe(true)
-  put(file, "version: theway.change/v1beta1\r\ndescription: x\r\ntasks:\r\n  - text: one")
-  expect(run(dir, "task", "done", "--project", "p", "add-x", "1").status).toBe(0)
-  const last = readFileSync(file, "utf-8")
-  expect(tasksOf(last)).toEqual([{ text: "one", done: true }])
-  expect(last.split("\r\n").every((l) => !l.includes("\n"))).toBe(true)
-})
-
-// Needs POSIX file modes.
-test.skipIf(process.platform === "win32")("task done keeps the file's mode", () => {
-  const dir = home()
-  const file = join(dir, "projects", "p", "changes", "add-x", "change.yaml")
-  put(file, changeYaml([false, false]))
-  chmodSync(file, 0o600)
-  expect(run(dir, "task", "done", "--project", "p", "add-x", "1").status).toBe(0)
-  expect(statSync(file).mode & 0o777).toBe(0o600)
-})
-
-// Needs a chmod-based permission error.
-test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
-  "task done reports a file or folder it cannot write in one line and leaves the file as it was",
-  () => {
-    const dir = home()
-    const ro = join(dir, "projects", "p", "changes", "ro", "change.yaml")
-    const text = changeYaml([false, false])
-    put(ro, text)
-    chmodSync(ro, 0o444)
-    const res = run(dir, "task", "done", "--project", "p", "ro", "1")
-    expect([res.status, res.stdout]).toEqual([1, ""])
-    expect(res.stderr).toStartWith("theway: changes/ro/change.yaml: cannot write: ")
-    expect(res.stderr).toContain("Permission denied")
-    expect(res.stderr.split("\n")).toHaveLength(2)
-    expect(readFileSync(ro, "utf-8")).toBe(text)
-    expect(statSync(ro).mode & 0o777).toBe(0o444)
-
-    const folder = join(dir, "projects", "p", "changes", "rd")
-    put(join(folder, "change.yaml"), text)
-    chmodSync(folder, 0o555)
-    try {
-      const rd = run(dir, "task", "done", "--project", "p", "rd", "1")
-      expect([rd.status, rd.stdout]).toEqual([1, ""])
-      expect(rd.stderr).toStartWith("theway: changes/rd/change.yaml: cannot write: ")
-      expect(rd.stderr).toContain("Permission denied")
-      expect(rd.stderr.split("\n")).toHaveLength(2)
-      expect(readFileSync(join(folder, "change.yaml"), "utf-8")).toBe(text)
-      expect(readdirSync(folder)).toEqual(["change.yaml"])
-    } finally {
-      chmodSync(folder, 0o755)
-    }
-  },
-)
-
-// Needs a removed working directory.
 test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
   "a command run from a removed directory prints one theway line and exits 1",
   () => {
     const dir = home()
     const gone = mkdtempSync(join(tmpdir(), "theway-gone-"))
     homes.push(gone)
-    const res = spawnSync("sh", ["-c", 'cd "$1" && rmdir "$1" && exec "$2" task done c1 1', "sh", gone, THEWAY_BIN], {
+    const res = spawnSync("sh", ["-c", 'cd "$1" && rmdir "$1" && exec "$2" project', "sh", gone, THEWAY_BIN], {
       encoding: "utf-8",
       env: { ...process.env, THEWAY_HOME: dir },
     })
@@ -331,68 +53,6 @@ test.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
     expect(res.stderr.split("\n").some((line) => /^\s+at/.test(line))).toBe(false)
   },
 )
-
-test("change and task done validate the project and the change id", () => {
-  const dir = home()
-  for (const args of [["change"], ["task", "done"]]) {
-    const extra = args[0] === "task" ? ["1"] : []
-    expect(run(dir, ...args, "--project", "a/b", "add-x", ...extra).stderr).toBe(
-      `theway: invalid project 'a/b': ${PROJECT_REASON}\n`,
-    )
-    expect(run(dir, ...args, "--project", "p", "..", ...extra).stderr).toBe(
-      `theway: invalid change id '..': ${CHANGE_ID_REASON}\n`,
-    )
-  }
-  const help = run(dir, "task")
-  expect(help.stderr).toContain("Usage: theway task")
-})
-
-test("archive refuses open tasks and an invalid change.yaml, and archives either with --force", () => {
-  const dir = home()
-  const changes = join(dir, "projects", "p", "changes")
-  put(
-    join(changes, "add-x", "change.yaml"),
-    changeYaml([true, false]).replace("task 2", ">-\n      task 2\n      second line"),
-  )
-  const res = run(dir, "archive", "--project", "p", "add-x")
-  expect([res.status, res.stdout]).toEqual([1, ""])
-  expect(res.stderr).toBe(
-    "theway: add-x has open tasks — not archiving.\n2. task 2 second line\nTick them with theway task done, or re-run with --force.\n",
-  )
-  const forced = run(dir, "archive", "--project", "p", "add-x", "--force")
-  expect(forced.status).toBe(0)
-  expect(forced.stderr).toBe("theway: warning: archiving with open tasks (--force):\n2. task 2 second line\n")
-
-  put(join(changes, "add-y", "spec.md"), "# y\n")
-  const invalid = run(dir, "archive", "--project", "p", "add-y")
-  expect([invalid.status, invalid.stdout]).toEqual([1, ""])
-  expect(invalid.stderr).toBe(
-    "theway: add-y has an invalid change.yaml — not archiving.\nchanges/add-y/change.yaml: not found\nFix it, or re-run with --force.\n",
-  )
-  const forcedInvalid = run(dir, "archive", "--project", "p", "add-y", "--force")
-  expect([forcedInvalid.status, forcedInvalid.stderr]).toEqual([
-    0,
-    "theway: warning: archiving with an invalid change.yaml (--force)\n",
-  ])
-  expect(existsSync(join(changes, "add-y"))).toBe(false)
-
-  put(join(changes, "add-z", "change.yaml"), changeYaml([true]))
-  const done = run(dir, "archive", "--project", "p", "add-z")
-  expect([done.status, done.stderr]).toEqual([0, ""])
-  expect(done.stdout).toStartWith(`Archived: ${join(changes, "archive")}${sep}`)
-})
-
-test("archive refuses an id already archived today", () => {
-  const dir = home()
-  const spec = join(dir, "projects", "p", "changes", "add-y", "change.yaml")
-  put(spec, changeYaml([true]))
-  expect(run(dir, "archive", "--project", "p", "add-y").status).toBe(0)
-  put(spec, changeYaml([true]))
-  const res = run(dir, "archive", "--project", "p", "add-y")
-  expect(res.status).toBe(1)
-  expect(res.stderr).toContain("already exists — not archiving.")
-  expect(existsSync(spec)).toBe(true)
-})
 
 test("theway init is an unknown command and exits 1", () => {
   const r = run(home(), "init", "src")
@@ -408,11 +68,19 @@ test("config, standards and context are unknown commands and exit 1", () => {
   }
 })
 
+test("list, archive, change, task, next-id and validate-id are unknown commands and exit 1", () => {
+  for (const name of ["list", "archive", "change", "task", "next-id", "validate-id"]) {
+    const r = run(home(), name)
+    expect([r.status, r.stdout]).toEqual([1, ""])
+    expect(r.stderr).toStartWith(`error: unknown command '${name}'\n`)
+  }
+})
+
 test("a typo of a command suggests the closest command", () => {
   for (const [typo, closest] of [
     ["instal", "install"],
     ["uninstal", "uninstall"],
-    ["lst", "list"],
+    ["workflw", "workflow"],
   ]) {
     const r = run(home(), typo as string)
     expect([r.status, r.stdout, r.stderr]).toEqual([
@@ -421,50 +89,6 @@ test("a typo of a command suggests the closest command", () => {
       `error: unknown command '${typo}'\n(Did you mean ${closest}?)\n`,
     ])
   }
-})
-
-test("list prints the active and archived changes of a project", () => {
-  const dir = home()
-  const spec = "# Spec Analysis: Alpha\n\n**Problem:** Alpha problem.\n"
-  const changes = join(dir, "projects", "p", "changes")
-  put(join(changes, "add-alpha", "spec.md"), spec)
-  put(join(changes, "add-alpha", "change.yaml"), changeYaml([true, false, false]))
-  put(join(changes, "add-alpha", "notes.txt"), "n\n")
-  put(join(changes, "add-alpha", ".hidden"), "h\n")
-  mkdirSync(join(changes, "add-alpha", "sub"))
-  put(join(changes, "update-beta", "spec.md"), spec)
-  put(join(changes, "update-gone", "change.yaml"), "version: x\ndescription: d\ntasks: [{text: a}]\n")
-  put(join(changes, "archive", "2026-01-10-add-gamma", "spec.md"), spec)
-  const res = run(dir, "list", "--project", "p")
-  expect(res.status).toBe(0)
-  expect(res.stdout).toBe(
-    "theway changes — p\n\nActive changes\n\n  add-alpha            3 files   1/3 tasks done\n  update-beta          1 files   invalid: not found\n  update-gone          1 files   invalid: version: must be theway.change/v1beta1\n\nArchived changes (1)\n\n  2026-01-10-add-gamma\n\nSummary: 3 active change(s), 1 archived.\n",
-  )
-})
-
-test("list skips a change folder whose name is not a valid change id, with one warning per folder", () => {
-  const dir = home()
-  const changes = join(dir, "projects", "p", "changes")
-  put(join(changes, "add-alpha", "change.yaml"), changeYaml([true]))
-  mkdirSync(join(changes, "Bad"), { recursive: true })
-  mkdirSync(join(changes, "archive", "2026-01-11-Bad"), { recursive: true })
-  put(join(changes, "archive", "2026-01-10-add-gamma", "spec.md"), "S\n")
-  const res = run(dir, "list", "--project", "p")
-  expect(res.status).toBe(0)
-  expect(res.stderr).toBe(
-    "theway: warning: changes/Bad is not a valid change id; skipped\ntheway: warning: changes/archive/2026-01-11-Bad is not a valid change id; skipped\n",
-  )
-  expect(res.stdout).toBe(
-    "theway changes — p\n\nActive changes\n\n  add-alpha            1 files   1/1 tasks done\n\nArchived changes (1)\n\n  2026-01-10-add-gamma\n\nSummary: 1 active change(s), 1 archived.\n",
-  )
-})
-
-test("validate-id prints a theway-prefixed error", () => {
-  const res = run(home(), "validate-id", "Add-x")
-  expect([res.status, res.stdout]).toEqual([1, ""])
-  expect(res.stderr).toBe(
-    "theway: invalid change id 'Add-x': uppercase letters are not allowed; use lowercase kebab-case\n",
-  )
 })
 
 /** Runs the CLI with only HOME (and USERPROFILE), PATH, XDG_CONFIG_HOME and the given THEWAY_HOME set. */
@@ -518,17 +142,13 @@ test("path warns when THEWAY_HOME and the pointer differ, naming both sources, a
   expect(lines[0]).toContain(`${resolve("/pointer/home")} (from pointer)`)
 })
 
-test("path prints the home without a change id and the change folder with one, on one stdout line", () => {
+test("path prints the home on one stdout line", () => {
   const root = home()
   const h = resolve("/h")
-  expect(runPath(root, { env: "/h" }).stdout).toBe(`${h}\n`)
-  expect(runPath(root, { env: "/h" }, "--project", "proj").stdout).toBe(`${h}\n`)
-  const res = runPath(root, { env: "/h" }, "--project", "proj", "add-x")
-  expect(res.status).toBe(0)
-  expect(res.stdout).toBe(`${join(h, "projects", "proj", "changes", "add-x")}\n`)
-  expect(res.stderr).toBe("")
-  const verbose = runPath(root, { pointer: "/p" }, "--project", "proj", "add-x", "--verbose")
-  expect(verbose.stdout).toBe(`${join(resolve("/p"), "projects", "proj", "changes", "add-x")}\n`)
+  const res = runPath(root, { env: "/h" })
+  expect([res.status, res.stdout, res.stderr]).toEqual([0, `${h}\n`, ""])
+  const verbose = runPath(root, { pointer: "/p" }, "--verbose")
+  expect(verbose.stdout).toBe(`${resolve("/p")}\n`)
   expect(verbose.stderr).toBe(`theway: home ${resolve("/p")} (from pointer)\n`)
 })
 
@@ -563,57 +183,22 @@ test("path warns once when the installed plugin is another version, and not when
   expect(same.stderr).toBe("")
 })
 
-const CHANGE_ID_REASON = "must be lowercase letters and digits in words separated by single hyphens"
 const PROJECT_REASON = 'must be letters, digits and "-", at most 200 characters'
-const LONG_REASON = "must be at most 200 characters"
 
-test("path exits 1 with one reason for an invalid project or change id", () => {
+test("path takes no argument and no --project", () => {
   const root = home()
-  const long = "a".repeat(201)
-  const cases: [string[], string][] = [
-    [["--project", ""], `theway: invalid project '': ${PROJECT_REASON}\n`],
-    [["--project", "a/b"], `theway: invalid project 'a/b': ${PROJECT_REASON}\n`],
-    [["--project", "."], `theway: invalid project '.': ${PROJECT_REASON}\n`],
-    [["--project", ".."], `theway: invalid project '..': ${PROJECT_REASON}\n`],
-    [["--project", "a_b"], `theway: invalid project 'a_b': ${PROJECT_REASON}\n`],
-    [["--project", "a b"], `theway: invalid project 'a b': ${PROJECT_REASON}\n`],
-    [["--project", "a\\b"], `theway: invalid project 'a\\b': ${PROJECT_REASON}\n`],
-    [["--project", long], `theway: invalid project '${long}': ${PROJECT_REASON}\n`],
-    [["--project", "a/b", "add-x"], `theway: invalid project 'a/b': ${PROJECT_REASON}\n`],
-    [["--project", "a/b", "Add-X"], `theway: invalid project 'a/b': ${PROJECT_REASON}\n`],
-    [["--project", "p", ""], "theway: invalid change id '': must not be empty\n"],
-    [["--project", "p", "x/y"], `theway: invalid change id 'x/y': ${CHANGE_ID_REASON}\n`],
-    [["--project", "p", "."], `theway: invalid change id '.': ${CHANGE_ID_REASON}\n`],
-    [["--project", "p", ".."], `theway: invalid change id '..': ${CHANGE_ID_REASON}\n`],
-    [["--project", "p", "Add-X"], `theway: invalid change id 'Add-X': ${CHANGE_ID_REASON}\n`],
-    [["--project", "p", "add--x"], `theway: invalid change id 'add--x': ${CHANGE_ID_REASON}\n`],
-    [["--project", "p", "--", "-add"], `theway: invalid change id '-add': ${CHANGE_ID_REASON}\n`],
-    [["--project", "p", "add-"], `theway: invalid change id 'add-': ${CHANGE_ID_REASON}\n`],
-    [["--project", "p", "add_x"], `theway: invalid change id 'add_x': ${CHANGE_ID_REASON}\n`],
-    [["--project", "p", long], `theway: invalid change id '${long}': ${LONG_REASON}\n`],
-  ]
-  for (const [args, stderr] of cases) {
+  for (const args of [["add-foo"], ["--project", "p"]]) {
     const res = runPath(root, { env: "/h" }, ...args)
-    expect(res.status).toBe(1)
-    expect(res.stdout).toBe("")
-    expect(res.stderr).toBe(stderr)
+    expect([res.status, res.stdout]).toEqual([1, ""])
+    expect(res.stderr).toStartWith(`error: unexpected argument '${args[0]}' found`)
   }
 })
 
-test("path treats a single argument as a change id of the project", () => {
-  const root = home()
-  const res = runPath(root, { env: "/h" }, "--project", "My-Repo-v2", "theway")
-  expect(res.status).toBe(0)
-  expect(res.stdout).toBe(`${join(resolve("/h"), "projects", "My-Repo-v2", "changes", "theway")}\n`)
-  expect(res.stderr).toBe("")
-})
-
-test("list reads the home the pointer names when THEWAY_HOME is unset", () => {
+test("path prints the home the pointer names when THEWAY_HOME is unset", () => {
   const root = home()
   const data = join(root, "data")
-  put(join(data, "projects", "p", "changes", "add-x", "change.yaml"), changeYaml([true]))
   put(join(root, "config", "theway", "home"), `${data}\n`)
-  const res = spawnSync(THEWAY_BIN, ["list", "--project", "p"], {
+  const res = spawnSync(THEWAY_BIN, ["path"], {
     encoding: "utf-8",
     env: {
       HOME: join(root, "home"),
@@ -622,34 +207,7 @@ test("list reads the home the pointer names when THEWAY_HOME is unset", () => {
       XDG_CONFIG_HOME: join(root, "config"),
     },
   })
-  expect(res.stdout).toContain("add-x                1 files   1/1 tasks done")
-})
-
-test("list and archive exit 1 with the path reason for an invalid project or change id", () => {
-  const dir = home()
-  const cases: [string[], string][] = []
-  for (const v of ["a/b", ".", ".."]) {
-    cases.push([["list", "--project", v], `theway: invalid project '${v}': ${PROJECT_REASON}\n`])
-    cases.push([["archive", "--project", v, "add-x"], `theway: invalid project '${v}': ${PROJECT_REASON}\n`])
-    cases.push([["archive", "--project", "p", v], `theway: invalid change id '${v}': ${CHANGE_ID_REASON}\n`])
-  }
-  for (const [args, stderr] of cases) {
-    const res = run(dir, ...args)
-    expect(res.status).toBe(1)
-    expect(res.stdout).toBe("")
-    expect(res.stderr).toBe(stderr)
-  }
-})
-
-test("archive cannot move a folder outside the data home", () => {
-  const root = home()
-  const data = join(root, "home")
-  mkdirSync(data, { recursive: true })
-  const victim = join(root, "outside", "changes", "victim")
-  mkdirSync(victim, { recursive: true })
-  const res = run(data, "archive", "--project", "..", "victim")
-  expect(res.status).toBe(1)
-  expect(existsSync(victim)).toBe(true)
+  expect([res.status, res.stdout, res.stderr]).toEqual([0, `${data}\n`, ""])
 })
 
 test("authority prints the built-in rule and reads no file of the home", () => {
@@ -662,61 +220,6 @@ test("authority prints the built-in rule and reads no file of the home", () => {
   put(join(dir, "standards", "authority.default.md"), "# Authority\n\n- shipped\n")
   const own = run(dir, "authority")
   expect([own.status, own.stdout, own.stderr]).toEqual([0, AUTHORITY, ""])
-})
-
-test("next-id continues after the highest active or archived ordinal of the exact series", () => {
-  const dir = home()
-  expect(run(dir, "next-id", "--project", "p", "add-thing").stdout).toBe("add-thing-01\n")
-  const changes = join(dir, "projects", "p", "changes")
-  mkdirSync(join(changes, "add-thing-01"), { recursive: true })
-  mkdirSync(join(changes, "archive", "2026-01-01-add-thing-03"), { recursive: true })
-  mkdirSync(join(changes, "add-other-thing-09"), { recursive: true })
-  mkdirSync(join(changes, "archive", "2026-01-01-add-other-thing-08"), { recursive: true })
-  put(join(changes, "add-thing-12"), "a file, not a member\n")
-  const res = run(dir, "next-id", "--project", "p", "add-thing", "--count", "2")
-  expect(res.status).toBe(0)
-  expect(res.stdout).toBe("add-thing-04\nadd-thing-05\n")
-  expect(run(dir, "next-id", "--project", "p", "add-thing-07").stdout).toBe("add-thing-04\n")
-  expect(run(dir, "next-id", "--project", "p", "add-thing", "--count", "3").stdout).toBe(
-    "add-thing-04\nadd-thing-05\nadd-thing-06\n",
-  )
-})
-
-test("next-id exits 1 on an invalid series id, a bad --count and past -99", () => {
-  const dir = home()
-  const bad = run(dir, "next-id", "--project", "p", "Add-thing")
-  expect(bad.status).toBe(1)
-  expect(bad.stdout).toBe("")
-  expect(bad.stderr).toBe(
-    "theway: invalid change id 'Add-thing': uppercase letters are not allowed; use lowercase kebab-case\n",
-  )
-  const ordinal = run(dir, "next-id", "--project", "p", "add-thing-01-02")
-  expect(ordinal.status).toBe(1)
-  expect(ordinal.stderr).toBe(
-    "theway: invalid change id 'add-thing-01': ends in a number (-01); a series id cannot end in a number\n",
-  )
-  const number = run(dir, "next-id", "--project", "p", "add-thing-7")
-  expect(number.status).toBe(1)
-  expect(number.stderr).toBe(
-    "theway: invalid change id 'add-thing-7': ends in a number (-7); a series id cannot end in a number\n",
-  )
-  const twoDigits = run(dir, "next-id", "--project", "p", "add-thing-42-05")
-  expect(twoDigits.stderr).toBe(
-    "theway: invalid change id 'add-thing-42': ends in a number (-42); a series id cannot end in a number\n",
-  )
-  for (const res of [bad, ordinal, number, twoDigits]) expect(res.stderr).not.toContain("--series")
-  expect(run(dir, "next-id", "--project", "Bad/p", "add-thing").stderr).toStartWith("theway: invalid project 'Bad/p': ")
-  for (const count of ["0", "-1", "1.5", "x"]) {
-    const res = run(dir, "next-id", "--project", "p", "add-thing", "--count", count)
-    expect(res.status).toBe(1)
-    expect(res.stderr).toContain("must be a positive integer")
-  }
-  mkdirSync(join(dir, "projects", "p", "changes", "add-thing-98"), { recursive: true })
-  expect(run(dir, "next-id", "--project", "p", "add-thing").stdout).toBe("add-thing-99\n")
-  const past = run(dir, "next-id", "--project", "p", "add-thing", "--count", "2")
-  expect(past.status).toBe(1)
-  expect(past.stdout).toBe("")
-  expect(past.stderr).toBe("theway: series add-thing would go past -99\n")
 })
 
 /** The environment of a child that runs git in `cwd`: every `GIT_*` variable removed. */
@@ -803,29 +306,24 @@ test("project takes --project over the derived key and exits 1 for an invalid or
   let cwd = physical(home())
   while (cwd.length <= 200) cwd = join(cwd, "d".repeat(40))
   mkdirSync(cwd, { recursive: true })
-  for (const args of [["project"], ["list"], ["path", "add-x"]]) {
-    const res = runIn(cwd, dir, ...args)
-    expect([res.status, res.stdout, res.stderr]).toEqual([
-      1,
-      "",
-      `theway: project key for ${cwd} is longer than 200 characters; pass --project <key>\n`,
-    ])
-  }
+  const derived = runIn(cwd, dir, "project")
+  expect([derived.status, derived.stdout, derived.stderr]).toEqual([
+    1,
+    "",
+    `theway: project key for ${cwd} is longer than 200 characters; pass --project <key>\n`,
+  ])
   const given = runIn(cwd, dir, "project", "--project", "abc-1")
   expect(given.stdout).toBe(`key: abc-1\ndir: ${join(dir, "projects", "abc-1")}\n`)
 })
 
-test("list, path and archive without --project use the derived key's folder under projects/", () => {
+test("project without --project prints the derived key and its folder under projects/", () => {
   const dir = home()
   const cwd = physical(home())
   git(cwd, "init", "-q")
   const key = keyFor(cwd)
-  put(join(dir, "projects", key, "changes", "add-x", "change.yaml"), changeYaml([true]))
-  expect(runIn(cwd, dir, "list").stdout).toStartWith(`theway changes — ${key}\n\nActive changes\n\n  add-x `)
-  expect(runIn(cwd, dir, "path", "add-x").stdout).toBe(`${join(dir, "projects", key, "changes", "add-x")}\n`)
-  const res = runIn(cwd, dir, "archive", "add-x")
-  expect(res.status).toBe(0)
-  expect(res.stdout).toStartWith(`Archived: ${join(dir, "projects", key, "changes", "archive")}${sep}`)
+  mkdirSync(join(dir, "projects", key), { recursive: true })
+  const res = runIn(cwd, dir, "project")
+  expect([res.status, res.stdout, res.stderr]).toEqual([0, `key: ${key}\ndir: ${join(dir, "projects", key)}\n`, ""])
 })
 
 test("a second repository whose key is already claimed is refused", () => {
@@ -840,20 +338,20 @@ test("a second repository whose key is already claimed is refused", () => {
   const dir = home()
   const key = keyFor(first)
   const folder = join(dir, "projects", key)
-  for (const args of [["project"], ["list"]]) runIn(first, dir, ...args)
+  runIn(first, dir, "project")
   expect(existsSync(folder)).toBe(false)
-  mkdirSync(join(folder, "changes"), { recursive: true })
-  expect(runIn(first, dir, "list").status).toBe(0)
+  mkdirSync(folder, { recursive: true })
+  expect(runIn(first, dir, "project").status).toBe(0)
   expect(readFileSync(join(folder, "root"), "utf-8")).toBe(`${first}\n`)
-  const refused = runIn(second, dir, "list")
+  const refused = runIn(second, dir, "project")
   expect([refused.status, refused.stdout, refused.stderr]).toEqual([
     1,
     "",
     `theway: project key ${key} is used by ${first}; pass --project <key> to use another key for ${second}\n`,
   ])
-  expect(runIn(second, dir, "list", "--project", key).status).toBe(0)
-  mkdirSync(join(dir, "projects", "other", "changes"), { recursive: true })
-  expect(runIn(second, dir, "list", "--project", "other").status).toBe(0)
+  expect(runIn(second, dir, "project", "--project", key).status).toBe(0)
+  mkdirSync(join(dir, "projects", "other"), { recursive: true })
+  expect(runIn(second, dir, "project", "--project", "other").status).toBe(0)
   expect(existsSync(join(dir, "projects", "other", "root"))).toBe(false)
 })
 

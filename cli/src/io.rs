@@ -451,20 +451,6 @@ pub fn remove_dir_all(dir: &Path) -> Result<(), PathError> {
     fs::remove_dir_all(dir).map_err(|e| PathError::new(dir, e))
 }
 
-/// Opens the file at `path` for writing and closes it, writing nothing: the error of a file that cannot be written,
-/// such as a read-only one.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "io.rs's write helpers are where the crate writes the filesystem"
-)]
-pub fn probe_write(path: &Path) -> Result<(), PathError> {
-    fs::OpenOptions::new()
-        .write(true)
-        .open(path)
-        .map(drop)
-        .map_err(|e| PathError::new(path, e))
-}
-
 /// Opens the file at `path` for reading and writing, created empty when missing and never truncated: the file a lock
 /// is taken on, which is opened for writing and not for appending, as locking on Windows needs.
 #[expect(

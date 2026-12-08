@@ -7,27 +7,17 @@ use serde_json::Value as Json;
 use std::path::Path;
 use std::process::ExitCode;
 
-use crate::commands::{archive, list, lock, next_id, path, unlock, validate_id, workflow};
+use crate::commands::{lock, path, unlock, workflow};
 use crate::error::CliError;
 use crate::io::{Env, read_bytes, shown};
-use crate::{authority, change, dashboard, install, output, project};
+use crate::{authority, dashboard, install, output, project};
 
-/// A `<change-id>` or `--home` value: any text but the empty one.
+/// A `--path` or `--home` value: any text but the empty one.
 fn non_empty(value: &str) -> Result<String, String> {
     if value.is_empty() {
         Err("must not be empty".to_string())
     } else {
         Ok(value.to_string())
-    }
-}
-
-/// A `--count` value: a positive integer, digits only.
-fn positive(value: &str) -> Result<u64, String> {
-    let digits =
-        value.chars().all(|c| c.is_ascii_digit()) && !value.starts_with('0') && !value.is_empty();
-    match value.parse::<u64>() {
-        Ok(n) if digits => Ok(n),
-        _ => Err("must be a positive integer".to_string()),
     }
 }
 
@@ -57,47 +47,9 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// List the active and archived changes of the project
-    #[command(args_override_self = true)]
-    List {
-        #[arg(long, value_name = "key", allow_hyphen_values = true)]
-        project: Option<String>,
-    },
-    /// Move a change to the archive
-    #[command(args_override_self = true)]
-    Archive {
-        #[arg(value_name = "change-id", value_parser = non_empty)]
-        change_id: String,
-        #[arg(long, value_name = "key", allow_hyphen_values = true)]
-        project: Option<String>,
-        #[arg(long)]
-        force: bool,
-    },
-    /// Check a change's change.yaml and print the change as JSON
-    #[command(args_override_self = true)]
-    Change {
-        #[arg(value_name = "change-id", value_parser = non_empty)]
-        change_id: String,
-        #[arg(long, value_name = "key", allow_hyphen_values = true)]
-        project: Option<String>,
-    },
-    /// Work on a change's tasks
-    #[command(
-        args_override_self = true,
-        subcommand_required = true,
-        arg_required_else_help = true
-    )]
-    Task {
-        #[command(subcommand)]
-        command: TaskCommand,
-    },
-    /// Print the data home, or a change's folder
+    /// Print the data home
     #[command(args_override_self = true)]
     Path {
-        #[arg(value_name = "change-id")]
-        change_id: Option<String>,
-        #[arg(long, value_name = "key", allow_hyphen_values = true)]
-        project: Option<String>,
         #[arg(long)]
         verbose: bool,
     },
@@ -159,72 +111,13 @@ enum Command {
         )]
         port: u16,
     },
-    /// Print the next free member IDs of a series
-    #[command(args_override_self = true)]
-    NextId {
-        #[arg(value_name = "series-id")]
-        series_id: String,
-        #[arg(long, value_name = "key", allow_hyphen_values = true)]
-        project: Option<String>,
-        #[arg(
-            long,
-            value_name = "n",
-            allow_hyphen_values = true,
-            value_parser = positive,
-            default_value_t = 1
-        )]
-        count: u64,
-    },
-    /// Check an ID against the change ID grammar
-    #[command(args_override_self = true)]
-    ValidateId {
-        #[arg(value_name = "id")]
-        id: String,
-        #[arg(long)]
-        series: bool,
-    },
-}
-
-#[derive(Subcommand)]
-enum TaskCommand {
-    /// Tick tasks of a change
-    #[command(args_override_self = true)]
-    Done {
-        #[arg(value_name = "change-id", value_parser = non_empty)]
-        change_id: String,
-        #[arg(value_name = "n", required = true)]
-        n: Vec<String>,
-        #[arg(long, value_name = "key", allow_hyphen_values = true)]
-        project: Option<String>,
-    },
 }
 
 impl Command {
     /// Runs the command with the environment `cli::run` resolved: a command that reads it reports its error.
     fn run(self, env: Result<Env, CliError>) -> Result<(), CliError> {
         match self {
-            Command::List { project } => list::cmd_list(&env?, project.as_deref()),
-            Command::Archive {
-                change_id,
-                project,
-                force,
-            } => archive::cmd_archive(&env?, &change_id, project.as_deref(), force),
-            Command::Change { change_id, project } => {
-                change::cmd_change(&env?, &change_id, project.as_deref())
-            }
-            Command::Task {
-                command:
-                    TaskCommand::Done {
-                        change_id,
-                        n,
-                        project,
-                    },
-            } => change::cmd_task_done(&env?, &change_id, &n, project.as_deref()),
-            Command::Path {
-                change_id,
-                project,
-                verbose,
-            } => path::cmd_path(&env?, change_id.as_deref(), project.as_deref(), verbose),
+            Command::Path { verbose } => path::cmd_path(&env?, verbose),
             Command::Project { project } => project::cmd_project(&env?, project.as_deref()),
             Command::Workflow {
                 name,
@@ -240,12 +133,6 @@ impl Command {
             Command::Install { home } => install::cmd_install(&env?, home.as_deref()),
             Command::Uninstall => install::cmd_uninstall(&env?),
             Command::Dashboard { port } => dashboard::run(&env?, port),
-            Command::NextId {
-                series_id,
-                project,
-                count,
-            } => next_id::cmd_next_id(&env?, &series_id, count, project.as_deref()),
-            Command::ValidateId { id, series } => validate_id::cmd_validate_id(&id, series),
         }
     }
 }

@@ -147,19 +147,9 @@ test("install with a custom home writes the pointer, leaves no ~/.theway and nam
   expect(existsSync(join(env.home, ".theway"))).toBe(false)
   expect(allow(env)).toEqual(["Bash(theway:*)", `Read(${rulePath(env.theway)}/**)`])
 
-  put(
-    join(env.theway, "projects", "proj", "changes", "add-x", "change.yaml"),
-    "version: theway.change/v1beta1\ndescription: d\ntasks:\n  - text: a\n    done: true\n  - text: b\n",
-  )
   const path = runInstalled(env, "path", "--verbose")
   expect(path.stdout).toBe(`${env.theway}\n`)
   expect(path.stderr).toBe(`theway: home ${env.theway} (from pointer)\n`)
-  expect(runInstalled(env, "path", "--project", "proj", "add-x").stdout).toBe(
-    `${join(env.theway, "projects", "proj", "changes", "add-x")}\n`,
-  )
-  expect(runInstalled(env, "list", "--project", "proj").stdout).toContain(
-    "add-x                1 files   1/2 tasks done",
-  )
   expect(existsSync(join(env.home, ".theway"))).toBe(false)
 })
 

@@ -4,7 +4,6 @@ use indexmap::IndexMap;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
-use crate::change::text::non_empty;
 use crate::ids::{Kind, ProjectKey, StepFileName, WorkflowName};
 use crate::io::{Overlay, read_text_in, shown};
 use crate::language::document::{
@@ -20,7 +19,7 @@ use crate::language::step::{
     ByKey, Ctx, FirstUse, LockSlot, Prompt, Step, check_step, lines_of, locate,
 };
 use crate::step_files::{file_of, searched};
-use crate::text::escaped;
+use crate::text::{escaped, non_empty};
 use crate::yaml::text::{Value, key_text, parse_yaml, scalar_text};
 
 /// The version of the language this one replaces.

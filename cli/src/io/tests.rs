@@ -4,8 +4,8 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use crate::io::{
-    claude_dirs, create_dir_all, home_from, probe_write, remove_dir_all, remove_file,
-    remove_if_empty, rename, temp_path, write_atomic, write_bytes,
+    claude_dirs, create_dir_all, home_from, remove_dir_all, remove_file, remove_if_empty, rename,
+    temp_path, write_atomic, write_bytes,
 };
 
 fn home() -> tempfile::TempDir {
@@ -111,15 +111,12 @@ fn the_write_helpers_write_move_and_remove_and_each_error_names_its_path() {
     let file = dir.join("f");
     write_bytes(&file, b"x").expect("write");
     assert_eq!(fs::read(&file).expect("read"), b"x");
-    probe_write(&file).expect("a writable file");
-    assert_eq!(fs::read(&file).expect("read"), b"x");
     let moved = dir.join("g");
     rename(&file, &moved).expect("rename");
     let gone = rename(&file, &moved).expect_err("nothing to move");
     assert_eq!(gone.path, file);
     remove_file(&moved).expect("remove");
     assert_eq!(remove_file(&moved).expect_err("nothing there").path, moved);
-    assert_eq!(probe_write(&moved).expect_err("no file").path, moved);
     let top = t.path().join("a");
     remove_dir_all(&top).expect("remove the tree");
     assert!(!top.exists());

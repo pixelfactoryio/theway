@@ -3,15 +3,12 @@
 use std::fmt;
 
 use crate::io::PathError;
-use crate::store::StoreError;
 
 /// Why a command failed.
 #[derive(Debug)]
 pub enum CliError {
     /// An I/O error on a path: `<path>: <error>`.
     Path(PathError),
-    /// A call the change store refused or could not finish.
-    Store(StoreError),
     /// A command that will not act on what it found.
     Refused(String),
     /// A one-line error.
@@ -42,7 +39,6 @@ impl fmt::Display for CliError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             CliError::Path(e) => e.fmt(f),
-            CliError::Store(e) => e.fmt(f),
             CliError::Refused(message) | CliError::Message(message) => f.write_str(message),
             CliError::Lines { errors, details } => {
                 let all: Vec<&str> = errors.iter().chain(details).map(String::as_str).collect();
@@ -57,12 +53,6 @@ impl std::error::Error for CliError {}
 impl From<PathError> for CliError {
     fn from(e: PathError) -> Self {
         CliError::Path(e)
-    }
-}
-
-impl From<StoreError> for CliError {
-    fn from(e: StoreError) -> Self {
-        CliError::Store(e)
     }
 }
 

@@ -3,10 +3,9 @@
 use indexmap::IndexMap;
 use regex::Regex;
 
-use crate::change::text::non_empty;
 use crate::language::rule;
 use crate::language::schema::{MODELS, is_param};
-use crate::text::{escaped, split_header};
+use crate::text::{escaped, non_empty, split_header};
 use crate::yaml::text::{Value, key_text, parse_yaml, scalar_text};
 
 pub(super) fn model_of(v: Option<&Value>) -> Option<String> {

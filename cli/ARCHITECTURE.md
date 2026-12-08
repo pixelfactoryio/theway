@@ -6,7 +6,7 @@ This document describes the `theway` binary: how its crate is laid out and the r
 
 `theway` is one binary built from one crate. It has two faces:
 
-- **The commands.** Each `theway <command>` reads the data home (the `THEWAY_HOME`, the pointer or `~/.theway`), the project of the current directory and its changes, prints its result on stdout and its warnings and errors on stderr, and exits. Most commands only read; `archive`, `task done`, `install`, `uninstall`, `lock`, `unlock` and the first run in a project (its key claim) write.
+- **The commands.** Each `theway <command>` reads the data home (the `THEWAY_HOME`, the pointer or `~/.theway`), the project of the current directory and the workflow and prompt files, prints its result on stdout and its warnings and errors on stderr, and exits. Most commands only read; `install`, `uninstall`, `lock`, `unlock`, `workflow` (a ref on its first use) and the first run in a project (its key claim) write.
 - **The dashboard.** `theway dashboard` serves a local HTTP app on `127.0.0.1`: a single page built into the binary, a read API over the home, a stream that tells the open pages when files under the home change, and the write routes of workflow and prompt files.
 
 The plugin files that install copies into Claude Code are embedded in the binary, so one file is the whole install.
@@ -14,7 +14,7 @@ The plugin files that install copies into Claude Code are embedded in the binary
 ## Entry points
 
 - `main.rs` calls `cli::run`, the crate's only export. `run` parses the command line with clap, resolves the environment once (`io::Env::resolve`) for the commands that need it, checks the installed plugin's version against its own before every command except install and uninstall, runs the command, and turns its `CliError` into stderr lines and the exit code.
-- Each command is a `cmd_<name>` function in its own module (`commands::list::cmd_list`, `commands::archive::cmd_archive`, `install::cmd_install`, …). It prints its results, warnings and errors through `output`. Three other places print, also through `output`: `cli::run` (the version, an unknown command's lines, a command's error and the plugin-version warning), `dashboard::run` (its warnings and the dashboard's URL) and `dashboard::write::read_settings` (a warning when `dashboard.json` is not valid settings).
+- Each command is a `cmd_<name>` function in its own module (`commands::path::cmd_path`, `commands::workflow::cmd_workflow`, `install::cmd_install`, …). It prints its results, warnings and errors through `output`. Three other places print, also through `output`: `cli::run` (the version, an unknown command's lines, a command's error and the plugin-version warning), `dashboard::run` (its warnings and the dashboard's URL) and `dashboard::write::read_settings` (a warning when `dashboard.json` is not valid settings).
 - `dashboard::run` starts the server. Its routes are declared in one place, `dashboard::server::routes`: the page and its assets, `/api/projects` for the projects, `/api/workflows` and `/api/prompts` with each file's routes, `/api/check`, `/api/workflows/edit`, `/api/new-file-text`, `/api/dashboard` and `/api/events`.
 
 ## Code map
@@ -27,7 +27,7 @@ The command line: every command and its arguments as clap types, and `run`, whic
 
 ### `error`
 
-`CliError`, the one error a command returns, and the lines it prints as. `PathError` and `StoreError` convert into it.
+`CliError`, the one error a command returns, and the lines it prints as. `PathError` converts into it.
 
 **Architecture Invariant:** a command's error is printed once, by `cli::run` through `output::error`.
 
@@ -45,7 +45,7 @@ The data home and the environment a command runs in (`Env`), path helpers (`norm
 
 ### `ids`
 
-Every ID grammar and the identifiers parsed once at a boundary: `ChangeId`, `ProjectKey`, `WorkflowName`, `PromptName`, `StepFileName` with its `Kind`, and the CLI parse helpers.
+Every ID grammar and the identifiers parsed once at a boundary: `ProjectKey`, `WorkflowName`, `PromptName`, `StepFileName` with its `Kind`, and the CLI parse helpers.
 
 **Architecture Invariant:** the grammar functions are private, so an identifier is built only by parsing; past the boundary, functions take the newtypes, not strings.
 
@@ -55,16 +55,6 @@ The project of the current directory: its root (through `git rev-parse`), its ke
 
 **Architecture Invariant:** the key claim is the one write of project resolution.
 
-### `store`
-
-The port in front of the change data: the `ChangeStore` trait, and in `store::files` the implementation over the folders of a home. Callers address a project by key, a change by `ChangeRef` and a file by name. `store::files` takes only the change file name from `change::names`, which holds names only.
-
-**Architecture Invariant:** the only module that knows the change folder layout (`changes/<id>`, `changes/archive/<ref>`); every other module gets a change folder from `dir_of`.
-
-#### `store::files`
-
-The `ChangeStore` implementation over the folders of a home: the projects, their change folders, the archive moves and the compare-and-swap writes of a change file.
-
 ### `assets`
 
 The plugin files embedded in the binary, read through `plugin_files`.
@@ -73,7 +63,7 @@ The plugin files embedded in the binary, read through `plugin_files`.
 
 ### `text`
 
-Text helpers: escaping, a prompt's header and a path's segments.
+Text helpers: escaping, the non-empty string check of a YAML value, a prompt's header and a path's segments.
 
 **Architecture Invariant:** reads no file, stream or environment.
 
@@ -95,41 +85,11 @@ Moving and removing the items of a block list as lines of text, so comments and 
 
 **Architecture Invariant:** works on text only.
 
-### `change`
-
-A change's `change.yaml` read and validated through the store, `theway change`, and `theway task done`: `plan_ticks` decides the edit, then one compare-and-swap `write_in` writes it.
-
-**Architecture Invariant:** never writes a change file except through the store's compare-and-swap.
-
-#### `change::names`
-
-A change's file name (`change.yaml`) and the series member pattern.
-
-**Architecture Invariant:** holds names only, no I/O.
-
-#### `change::text`
-
-The text of a `change.yaml`: its check, the lines of its issues, a change's status, and the edits `theway task done` makes.
-
-**Architecture Invariant:** reads no file, stream or environment.
-
 ### `commands`
 
-The single-file command modules: `archive`, `list`, `lock`, `next_id`, `path`, `unlock`, `validate_id` and `workflow`, one `theway <command>` each.
+The single-file command modules: `lock`, `path`, `unlock` and `workflow`, one `theway <command>` each.
 
 **Architecture Invariant:** a command prints only through `output`.
-
-#### `commands::archive`
-
-`theway archive`: `resolve` reads the change once, `plan` decides with the date passed in, `apply` moves the change through the store.
-
-**Architecture Invariant:** `plan` reads no clock and no disk; the move goes through `ChangeStore::archive`.
-
-#### `commands::list`
-
-`theway list`: the active and archived changes of the project, and the folders the store skipped.
-
-**Architecture Invariant:** reads only.
 
 #### `commands::lock`
 
@@ -143,21 +103,9 @@ The single-file command modules: `archive`, `list`, `lock`, `next_id`, `path`, `
 
 **Architecture Invariant:** runs no process; writes only `<home>/lock.yaml` and under `<home>/cache/`, holding the `lock::guard` lock from before it reads `lock.yaml` until it returns.
 
-#### `commands::next_id`
-
-`theway next-id`: the next free member IDs of a series.
-
-**Architecture Invariant:** reads only.
-
-#### `commands::validate_id`
-
-`theway validate-id`: checks a change or series ID.
-
-**Architecture Invariant:** reads nothing but its arguments.
-
 #### `commands::path`
 
-`theway path`: the data home, or a change folder from the store, with a warning when `THEWAY_HOME` and the pointer `Env` captured disagree.
+`theway path`: the data home, with a warning when `THEWAY_HOME` and the pointer `Env` captured disagree.
 
 **Architecture Invariant:** reads only, and reads the pointer only from `Env`.
 
@@ -295,7 +243,7 @@ The disk helpers install and uninstall share: write and run access, folder walks
 
 `theway dashboard`: the start project, the current-thread tokio runtime, the server's start and graceful stop, and the watch of the home: the server watches the home for as long as it runs and pushes a `changed` event to every open page through `/api/events` after each batch of file events. When the watch cannot start, it warns and serves without it.
 
-**Architecture Invariant:** no module but `lib` and `cli` depends on it; it is the only module that uses tokio, and its runtime is current-thread. It does not depend on `store` or `change`.
+**Architecture Invariant:** no module but `lib` and `cli` depends on it; it is the only module that uses tokio, and its runtime is current-thread.
 
 #### `dashboard::server`
 
@@ -319,7 +267,7 @@ The watch of the home: a recursive OS watcher (`notify`) through a 200 ms deboun
 
 What the routes read from a request: the JSON bodies, decoded with serde, and the path parameters of the file routes.
 
-**Architecture Invariant:** decodes and validates only: it reads no file and calls no store. A body that is not its route's shape is refused `400 invalid body`.
+**Architecture Invariant:** decodes and validates only: it reads no file. A body that is not its route's shape is refused `400 invalid body`.
 
 #### `dashboard::projects`
 
@@ -373,11 +321,11 @@ Every filesystem write goes through an `io` helper. The process environment, the
 
 ### Resolve, plan, apply
 
-An operation that writes is split into three steps: resolve reads every input once, plan decides every write and refusal without writing, apply performs the plan. It applies to install and uninstall, archive, task done, and the dashboard's workflow and prompt save and restore.
+An operation that writes is split into three steps: resolve reads every input once, plan decides every write and refusal without writing, apply performs the plan. It applies to install and uninstall, and the dashboard's workflow and prompt save and restore.
 
 ### Identifiers
 
-Change IDs, project keys, workflow and prompt names are newtypes parsed at the boundary: the command line, a route parameter, a request body. Past the boundary a function takes the newtype, never a string.
+Project keys, workflow and prompt names are newtypes parsed at the boundary: the command line, a route parameter, a request body. Past the boundary a function takes the newtype, never a string.
 
 ### YAML
 
@@ -393,7 +341,7 @@ The plugin (`.claude-plugin/`, `commands/` and `workflows/`, no data-home file) 
 
 ### The foundation layer
 
-`error`, `ids`, `io`, `output`, `project` and `store` depend on each other in a cycle: `error` wraps `PathError` and `StoreError`, `store::files` uses `project`'s folders, `project` prints through `output`. `store::files` takes only the change file name (`CHANGE_FILE`) from `change::names`, which holds names only and does no I/O, so the foundation layer depends on no command logic. They are one layer, below every command module and the dashboard.
+`error`, `ids`, `io`, `output` and `project` depend on each other in a cycle: `error` wraps `PathError`, `io`, `ids` and `output` return or print `CliError`, `project` reads through `io` and prints through `output`. The foundation layer depends on no command logic. They are one layer, below every command module and the dashboard.
 
 ### Testing
 

@@ -3,7 +3,6 @@ use std::path::Path;
 
 use super::CliError;
 use crate::io::PathError;
-use crate::store::{StoreCode, StoreError};
 
 #[test]
 fn a_one_line_error_renders_as_one_theway_line() {
@@ -30,15 +29,10 @@ fn lines_render_every_error_line_then_every_detail_line() {
 }
 
 #[test]
-fn path_and_store_errors_render_as_their_own_text() {
+fn a_path_error_renders_as_its_own_text() {
     let path = CliError::from(PathError::new(
         Path::new("/h/x"),
         io::Error::new(io::ErrorKind::NotFound, "gone"),
     ));
     assert_eq!(path.lines(), ["theway: /h/x: gone"]);
-    let store = CliError::from(StoreError::Refused(
-        StoreCode::Missing,
-        "x not found".into(),
-    ));
-    assert_eq!(store.lines(), ["theway: x not found"]);
 }

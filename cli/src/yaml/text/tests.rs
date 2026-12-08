@@ -27,7 +27,6 @@ fn an_alias_resolves_to_its_anchor_s_value() {
     let root = doc.root.as_ref().expect("a root");
     let alias = root.get("c").expect("c");
     assert!(matches!(alias.kind, NodeKind::Alias(id) if id > 0));
-    assert!(alias.anchored());
     let anchored = Value::Map(vec![(
         Value::Str("b".into()),
         Value::Seq(vec![Value::Int(1), Value::Int(2)]),
