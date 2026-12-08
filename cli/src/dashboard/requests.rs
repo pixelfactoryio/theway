@@ -77,12 +77,6 @@ pub struct NewFileBody {
     pub description: String,
 }
 
-/// `POST /api/changes/check`: a draft of a change's `change.yaml`.
-#[derive(Debug, Deserialize)]
-pub struct TextBody {
-    pub text: String,
-}
-
 /// `PUT` of a workflow or prompt file: its new text and the version it replaces (`null`: the file is absent).
 #[derive(Debug, Deserialize)]
 pub struct SaveBody {
@@ -94,14 +88,6 @@ pub struct SaveBody {
 /// `POST …/history/:id/restore`: the version the restore replaces (`null`: the file is absent).
 #[derive(Debug, Deserialize)]
 pub struct RestoreBody {
-    #[serde(deserialize_with = "nullable")]
-    pub base: Option<String>,
-}
-
-/// `PUT` of a change's file: its new text and the version it replaces (`null`: the file is absent, and is created).
-#[derive(Debug, Deserialize)]
-pub struct ChangeFileBody {
-    pub text: String,
     #[serde(deserialize_with = "nullable")]
     pub base: Option<String>,
 }
@@ -279,7 +265,6 @@ impl EditBody {
 pub struct Settings {
     pub pinned: Vec<String>,
     pub groups: Vec<Group>,
-    pub recent: Vec<String>,
     pub dismissed: Vec<String>,
 }
 
@@ -292,7 +277,7 @@ pub struct Group {
     pub projects: Vec<String>,
 }
 
-/// An entry of `pinned` and `recent`: `project:<key>` or `group:<id>`; the id's length is checked by `sidebar_id`.
+/// An entry of `pinned`: `project:<key>` or `group:<id>`; the id's length is checked by `sidebar_id`.
 static SIDEBAR_ID: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"^(?:project:[^\n\r\x{2028}\x{2029}]+|group:([^\n\r\x{2028}\x{2029}]+))$")
         .expect("SIDEBAR_ID")
@@ -304,7 +289,7 @@ fn utf16_len(s: &str) -> usize {
     s.encode_utf16().count()
 }
 
-/// Whether `s` is an entry of `pinned` and `recent`: a group id of 1 to 80 UTF-16 code units.
+/// Whether `s` is an entry of `pinned`: a group id of 1 to 80 UTF-16 code units.
 fn sidebar_id(s: &str) -> bool {
     SIDEBAR_ID
         .captures(s)
@@ -317,17 +302,13 @@ fn distinct(items: &[String], max: usize) -> bool {
 }
 
 impl Settings {
-    /// The settings with their group names trimmed, or `None` when they break a rule: `recent` 10 entries at most,
-    /// `pinned` 50, `groups` 50, `dismissed` 200; entries of a kind and ids of 1 to 80 UTF-16 code units; names of
+    /// The settings with their group names trimmed, or `None` when they break a rule: `pinned` 50 entries at most,
+    /// `groups` 50, `dismissed` 200; entries of a kind and ids of 1 to 80 UTF-16 code units; names of
     /// 1 to 80 once trimmed; no entry or group id twice; a project key in one group at most; no empty project key.
     pub fn validate(mut self) -> Option<Self> {
         let entries =
             |list: &[String], max| distinct(list, max) && list.iter().all(|s| sidebar_id(s));
-        if !entries(&self.pinned, 50)
-            || !entries(&self.recent, 10)
-            || self.dismissed.len() > 200
-            || self.groups.len() > 50
-        {
+        if !entries(&self.pinned, 50) || self.dismissed.len() > 200 || self.groups.len() > 50 {
             return None;
         }
         let mut ids = HashSet::new();

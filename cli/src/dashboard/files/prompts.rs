@@ -12,12 +12,12 @@ use crate::language::schema::{VERSION, matrix_of, prompt_ref};
 use crate::language::{
     Scope, WorkflowFileItem, list_prompt_files, parse_prompt_file, workflow_names,
 };
-use crate::store::ChangeStore;
+use crate::project::project_keys;
 use crate::text::{path_segments, split_header};
 use crate::yaml::text::{Doc, Value, parse_yaml};
 
-use crate::dashboard::changes::tilde;
 use crate::dashboard::context::Ctx;
+use crate::dashboard::context::tilde;
 use crate::dashboard::find_prompt::PromptInputRow;
 
 use super::workflows::list;
@@ -129,7 +129,7 @@ fn workflow_paths(ctx: &Ctx) -> Vec<(WorkflowName, Option<ProjectKey>, PathBuf)>
             .into_iter()
             .filter_map(|w| Some((w.name.workflow()?.clone(), None, w.path)))
             .collect();
-    for key in ctx.store.project_keys() {
+    for key in project_keys(&ctx.home) {
         for w in workflow_names(&ctx.home, Some(&key), None) {
             if w.scope == Scope::Project
                 && let Some(name) = w.name.workflow()
@@ -222,7 +222,7 @@ pub(super) fn prompt_files(ctx: &Ctx) -> Vec<(PromptName, Option<ProjectKey>)> {
         .into_iter()
         .map(|p| (p.name, None))
         .collect();
-    for key in ctx.store.project_keys() {
+    for key in project_keys(&ctx.home) {
         for p in list_prompt_files(&ctx.home, Some(&key), None) {
             if p.scope == Scope::Project {
                 out.push((p.name, Some(key.clone())));

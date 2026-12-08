@@ -388,15 +388,12 @@ test("the file routes answer 404 outside their own folder", async () => {
   })
 })
 
-test("a file, check or change-file route naming an unknown project answers 404 unknown project", async () => {
+test("a file or check route naming an unknown project answers 404 unknown project", async () => {
   const h = home()
   const unknown = { status: 404, body: { error: "unknown project" } }
   expect(await get(h, "/api/workflows/projects/-nope/agents")).toEqual(unknown)
   expect(
     await send(h, "POST", "/api/check", { kind: "workflows", project: "-nope", name: "agents", text: AGENTS }),
-  ).toEqual(unknown)
-  expect(
-    await send(h, "PUT", "/api/projects/-nope/changes/add-x/files/spec.md", { text: "# Spec\n", base: sha("") }),
   ).toEqual(unknown)
 })
 

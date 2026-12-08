@@ -111,6 +111,33 @@ test("an unknown path gets 404 not found", async () => {
   expect(await res.json()).toEqual({ error: "not found" })
 })
 
+test("the change routes answer as an unknown route does, even for a listed project and change", async () => {
+  const home = temp()
+  project(home, "-p", 1)
+  mkdirSync(join(home, "projects", "-p", "changes", "archive", "2026-01-01-old"), { recursive: true })
+  const dashboard = await dashboardOf(home)
+  const answer = async (method: string, path: string, body?: unknown) => {
+    const res = await dashboard.request(path, {
+      method,
+      ...(body === undefined ? {} : { headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }),
+    })
+    return [res.status, await res.json()]
+  }
+  const file = { text: "x", base: null }
+  for (const [method, path, body] of [
+    ["GET", "/api/projects/-p/changes", undefined],
+    ["GET", "/api/projects/-p/changes/archive/2026-01-01-old", undefined],
+    ["GET", "/api/projects/-p/changes/add-c0", undefined],
+    ["PUT", "/api/projects/-p/changes/add-c0/files/spec.md", file],
+    ["POST", "/api/changes/check", { text: "x" }],
+  ] as const) {
+    const unknown = await answer(method, method === "GET" ? "/api/nope" : "/api/nope/x", body)
+    expect([method, path, await answer(method, path, body)]).toEqual([method, path, unknown])
+    expect([method, path, unknown]).toEqual([method, path, [404, { error: "not found" }]])
+  }
+  expect(readdirSync(join(home, "projects", "-p", "changes", "add-c0"))).toEqual([])
+})
+
 test("each request answered 400 or more logs one line with its undecoded path; a 2xx logs nothing", async () => {
   const home = temp()
   const dashboard = await dashboardOf(home)
@@ -241,7 +268,7 @@ test("/app.css holds the interface and code fonts' @font-face rules, and only th
   }
 })
 
-test("GET /api/projects lists the projects by key with their label, active count, folder and start", async () => {
+test("GET /api/projects lists the projects by key with their label, folder and start, and no change count", async () => {
   const home = temp()
   const work = temp()
   // The folder name is the label.
@@ -262,7 +289,7 @@ test("GET /api/projects lists the projects by key with their label, active count
   const res = await (await dashboardOf(home, { cwd: theway })).request("/api/projects")
   expect(res.headers.get("content-type")).toBe("application/json; charset=utf-8")
   const body = (await res.json()) as {
-    projects: { key: string; label: string; active: number; path: string | null }[]
+    projects: { key: string; label: string; path: string | null }[]
     start: string | null
   }
   const prefix = `${keyOf(work)}-`
@@ -275,13 +302,12 @@ test("GET /api/projects lists the projects by key with their label, active count
     [keyOf(`${work}/gone/nowhere`), null],
   ])
   expect(body.start).toBe(keyOf(theway))
+  // Each project holds `i` active changes: none is counted.
   expect(body.projects).toEqual(
-    keys
-      .map((key, i) => ({ key, active: i }))
-      .sort((a, b) => (a.key < b.key ? -1 : 1))
-      .map(({ key, active }) => ({
+    [...keys]
+      .sort((a, b) => (a < b ? -1 : 1))
+      .map((key) => ({
         key,
-        active,
         label: key === keyOf(theway) ? "theway" : key === keyOf(deep) ? "c-d" : key.slice(prefix.length),
         path: folders.get(key) ?? null,
       })),
@@ -307,7 +333,7 @@ test("GET /api/projects returns the recorded root as path when the root file nam
   const body = (await (await get(home, "/api/projects")).json()) as {
     projects: { key: string; label: string; path: string | null }[]
   }
-  expect(body.projects).toEqual([{ key, label: "a.b", active: 0, path: recorded }])
+  expect(body.projects).toEqual([{ key, label: "a.b", path: recorded }])
 })
 
 test("GET /api/projects lists a project whose recorded root is a drive or filesystem root with no path", async () => {
@@ -319,7 +345,7 @@ test("GET /api/projects lists a project whose recorded root is a drive or filesy
   const body = (await (await get(home, "/api/projects")).json()) as {
     projects: { key: string; label: string; path: string | null }[]
   }
-  expect(body.projects).toEqual([{ key, label: key, active: 0, path: null }])
+  expect(body.projects).toEqual([{ key, label: key, path: null }])
 })
 
 test("one project's fallback label is its key without the leading -", async () => {
@@ -329,7 +355,7 @@ test("one project's fallback label is its key without the leading -", async () =
   expect(body.projects.map((p) => p.label)).toEqual(["no-such-folder-anywhere"])
 })
 
-const EMPTY_SETTINGS = { pinned: [], groups: [], recent: [], dismissed: [] }
+const EMPTY_SETTINGS = { pinned: [], groups: [], dismissed: [] }
 
 /** A `PUT /api/dashboard` with this server's Origin, the token and a JSON body. */
 const putSettings = async (home: string, body: unknown) =>
@@ -342,7 +368,6 @@ const putSettings = async (home: string, body: unknown) =>
 const SETTINGS = {
   pinned: ["project:-a", "group:work"],
   groups: [{ id: "work", name: "  Work  ", projects: ["-a", "-b"] }],
-  recent: ["project:-b", "group:work"],
   dismissed: ["suggest:-a,-b"],
 }
 
@@ -374,7 +399,7 @@ test("PUT /api/dashboard refuses a body that breaks a rule of the schema with 40
     ["unknown field", { ...SETTINGS, extra: true }],
     ["unknown group field", { ...SETTINGS, groups: [{ ...group("g", []), color: "red" }] }],
     ["project in two groups", { ...SETTINGS, groups: [group("a", ["-a"]), group("b", ["-b", "-a"])] }],
-    ["recent over 10", { ...SETTINGS, recent: Array.from({ length: 11 }, (_, i) => `project:-p${i}`) }],
+    ["recent, a removed field", { ...SETTINGS, recent: [] }],
     ["pinned over 50", { ...SETTINGS, pinned: Array.from({ length: 51 }, (_, i) => `project:-p${i}`) }],
     ["groups over 50", { ...SETTINGS, groups: Array.from({ length: 51 }, (_, i) => group(`g${i}`, [])) }],
     ["dismissed over 200", { ...SETTINGS, dismissed: Array.from({ length: 201 }, (_, i) => `s${i}`) }],
@@ -384,9 +409,9 @@ test("PUT /api/dashboard refuses a body that breaks a rule of the schema with 40
     ["empty id", { ...SETTINGS, groups: [group("", [])] }],
     ["duplicate group id", { ...SETTINGS, groups: [group("g", ["-a"]), group("g", ["-b"])] }],
     ["duplicate pinned id", { ...SETTINGS, pinned: ["project:-a", "project:-a"] }],
-    ["entry of no kind", { ...SETTINGS, recent: ["-a"] }],
+    ["entry of no kind", { ...SETTINGS, pinned: ["-a"] }],
     ["entry id over 80 UTF-16 units", { ...SETTINGS, pinned: [`group:${"\u{1F600}".repeat(41)}`] }],
-    ["missing field", { pinned: [], groups: [], recent: [] }],
+    ["missing field", { pinned: [], groups: [] }],
     ["wrong type", { ...SETTINGS, dismissed: [1] }],
     ["array body", []],
   ]
@@ -402,7 +427,7 @@ test("PUT /api/dashboard refuses a body that breaks a rule of the schema with 40
 
 test("PUT /api/dashboard takes a group entry whose id is 80 UTF-16 units", async () => {
   const home = temp()
-  const body = { ...EMPTY_SETTINGS, recent: [`group:${"\u{1F600}".repeat(40)}`] }
+  const body = { ...EMPTY_SETTINGS, pinned: [`group:${"\u{1F600}".repeat(40)}`] }
   expect(DashboardSettingsSchema.safeParse(body).success).toBe(true)
   const res = await putSettings(home, body)
   expect([res.status, await res.json()]).toEqual([200, body])
@@ -412,7 +437,8 @@ test("a dashboard.json that is not JSON or breaks a rule reads as the empty sett
   const home = temp()
   const path = join(home, "dashboard.json")
   const dashboard = await dashboardOf(home)
-  for (const text of ["{not json", JSON.stringify({ ...SETTINGS, recent: "x" })]) {
+  // A file that still holds `recent` breaks the schema too.
+  for (const text of ["{not json", JSON.stringify({ ...SETTINGS, recent: ["project:-a"] })]) {
     writeFileSync(path, text)
     const res = await get(home, "/api/dashboard")
     expect([res.status, await res.json()]).toEqual([200, EMPTY_SETTINGS])

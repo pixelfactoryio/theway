@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 
 use crate::change::{Ticks, apply_ticks, plan_ticks};
 use crate::ids::{ChangeId, ProjectKey};
-use crate::store::files::{file_store, sha256};
+use crate::io::sha256;
+use crate::store::files::file_store;
 use crate::store::{ChangeRef, ChangeStore, FileRead};
 
 const KEY: &str = "p";

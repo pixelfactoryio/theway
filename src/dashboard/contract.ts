@@ -5,82 +5,9 @@
  */
 import { z } from "zod"
 
-/** One task of a change. */
-export type ChangeTask = { text: string; done: boolean }
-
-/** One task of a change; its shape is `ChangeTask`. */
-export const ChangeTaskSchema = z.object({ text: z.string(), done: z.boolean() }) satisfies z.ZodType<ChangeTask>
-
 /** The status of an active change, or `archived`. */
 export const StatusSchema = z.enum(["invalid", "in-progress", "not-started", "ready", "archived"])
 export type Status = z.infer<typeof StatusSchema>
-
-/** One active change of `GET /api/projects/:key/changes`. */
-export const ActiveChangeSchema = z.object({
-  id: z.string(),
-  description: z.string().nullable(),
-  status: StatusSchema.exclude(["archived"]),
-  done: z.number(),
-  total: z.number(),
-  issues: z.array(z.string()),
-  updated: z.string(),
-})
-export type ActiveChange = z.infer<typeof ActiveChangeSchema>
-
-/**
- * One archived change of `GET /api/projects/:key/changes`: `date` from its folder's name, `updated` the modification
- * time of its `change.yaml` (when it was archived, for a change left untouched since), which orders one day's archives.
- */
-export const ArchivedChangeSchema = z.object({ dir: z.string(), id: z.string(), date: z.string(), updated: z.string() })
-export type ArchivedChange = z.infer<typeof ArchivedChangeSchema>
-
-/** The body of `GET /api/projects/:key/changes`: active by ID, archived newest first (by date, then by `updated`). */
-export const ChangeListSchema = z.object({
-  active: z.array(ActiveChangeSchema),
-  archived: z.array(ArchivedChangeSchema),
-})
-export type ChangeList = z.infer<typeof ChangeListSchema>
-
-/** One ordinal of a series. `archived` is the archive reference of an archived member, opaque to the client. */
-export const SeriesMemberSchema = z.object({
-  ordinal: z.string(),
-  /** The member's change ID; for an empty ordinal, the ID it would have. */
-  id: z.string(),
-  active: z.string().nullable(),
-  archived: z.string().nullable(),
-  status: StatusSchema.nullable(),
-  done: z.number().nullable(),
-  total: z.number().nullable(),
-})
-export type SeriesMember = z.infer<typeof SeriesMemberSchema>
-
-/** The body of `GET /api/projects/:key/changes/:id` and `…/changes/archive/:dir`. */
-export const ChangeDetailSchema = z.object({
-  id: z.string(),
-  /** The date of an archived change, `null` when active. */
-  archived: z.string().nullable(),
-  /** The archive reference of an archived change (its `…/changes/archive/:dir`), `null` when active. */
-  ref: z.string().nullable(),
-  description: z.string().nullable(),
-  status: StatusSchema,
-  done: z.number(),
-  total: z.number(),
-  issues: z.array(z.string()),
-  tasks: z.array(ChangeTaskSchema),
-  /** The modification time of `change.yaml`, or of the folder when the file is missing, as an ISO string. */
-  updated: z.string(),
-  folder: z.string(),
-  /** Each file's `version` (the SHA-256 of its bytes) on an active change only. */
-  files: z.array(z.object({ name: z.string(), text: z.string(), version: z.string().optional() })),
-  /** On an active change only: its `change.yaml`, `null` when it has none. */
-  /** The active change's `change.yaml`: its text, version and lines. */
-  changeFile: z
-    .object({ text: z.string(), version: z.string(), errors: z.array(z.lazy(() => FileErrorSchema)) })
-    .nullable()
-    .optional(),
-  series: z.object({ id: z.string(), members: z.array(SeriesMemberSchema) }).nullable(),
-})
-export type ChangeDetail = z.infer<typeof ChangeDetailSchema>
 
 /** One row of `GET /api/workflows`. */
 export const WorkflowRowSchema = z.object({
@@ -394,14 +321,10 @@ export type WorkflowEdited = z.infer<typeof WorkflowEditedSchema>
 /** The body of `POST /api/new-file-text`: the text an Empty new file starts with. */
 export const NewFileTextSchema = z.object({ text: z.string() })
 
-/** The body of a change file's check: its lines. */
-export const ChangeCheckSchema = z.object({ errors: z.array(FileErrorSchema) })
-
-/** One project of `GET /api/projects`: its key, label, number of active changes and folder (`null` when not found). */
+/** One project of `GET /api/projects`: its key, label and folder (`null` when not found). */
 export const ProjectSchema = z.object({
   key: z.string(),
   label: z.string(),
-  active: z.number(),
   path: z.string().nullable(),
 })
 export type Project = z.infer<typeof ProjectSchema>
@@ -437,7 +360,7 @@ export type ConflictBody = z.infer<typeof ConflictBodySchema>
 /** Whether a list holds no value twice. */
 const distinct = (values: string[]): boolean => new Set(values).size === values.length
 
-/** An entry of the sidebar's `pinned` and `recent`: `project:<key>` or `group:<id>`. */
+/** An entry of `pinned`: `project:<key>` or `group:<id>`. */
 const SidebarIdSchema = z.string().regex(/^(?:project:.+|group:.{1,80})$/)
 
 /** A hand-made group of the sidebar: its id, its name (trimmed) and the keys of its projects. */
@@ -449,9 +372,8 @@ export const DashboardGroupSchema = z.strictObject({
 export type DashboardGroup = z.infer<typeof DashboardGroupSchema>
 
 /**
- * The body of `GET` and `PUT /api/dashboard`, kept in `<home>/dashboard.json`: the sidebar's pinned entries, its groups
- * (a project key in one group at most), the recently opened entries, newest first, and the dismissed grouping
- * suggestions' keys.
+ * The body of `GET` and `PUT /api/dashboard`, kept in `<home>/dashboard.json`: the pinned entries, the groups (a
+ * project key in one group at most) and the dismissed grouping suggestions' keys.
  */
 export const DashboardSettingsSchema = z.strictObject({
   pinned: z.array(SidebarIdSchema).max(50).refine(distinct, "duplicate id"),
@@ -460,7 +382,6 @@ export const DashboardSettingsSchema = z.strictObject({
     .max(50)
     .refine((groups) => distinct(groups.map((g) => g.id)), "duplicate group id")
     .refine((groups) => distinct(groups.flatMap((g) => g.projects)), "a project key is in more than one group"),
-  recent: z.array(SidebarIdSchema).max(10).refine(distinct, "duplicate id"),
   dismissed: z.array(z.string()).max(200),
 })
 export type DashboardSettings = z.infer<typeof DashboardSettingsSchema>

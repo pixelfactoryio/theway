@@ -185,7 +185,7 @@ async fn a_body_past_the_collect_limit_gets_413_one_that_cannot_be_read_400() {
     .await;
     let mut stream = TcpStream::connect(addr).await.unwrap();
     let request = format!(
-        "POST /api/changes/check HTTP/1.1\r\nHost: 127.0.0.1:4870\r\nOrigin: http://127.0.0.1:4870\r\n\
+        "POST /api/check HTTP/1.1\r\nHost: 127.0.0.1:4870\r\nOrigin: http://127.0.0.1:4870\r\n\
          X-Theway-Token: {TOKEN}\r\nContent-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\nzz\r\n"
     );
     stream.write_all(request.as_bytes()).await.unwrap();

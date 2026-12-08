@@ -1,11 +1,8 @@
-import { cn } from "cn"
-import { Link } from "wouter"
-
 import { ChangeDialogs } from "@/components/change-dialogs"
 import { type CodeLanguage, DiffView } from "@/components/code-view"
 import type { FileDraft } from "@/components/file-draft"
 import { ErrorStrip } from "@/components/file-page"
-import { Button, buttonVariants } from "@/components/ui/button"
+import { Button } from "@/components/ui/button"
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { DIALOG_TITLE } from "@/components/ui-classes"
 import { useBelowSm } from "@/hooks/use-below-sm"
@@ -57,24 +54,6 @@ export function DeletedNotice() {
     <StateNotice tone="warning" title="This file was deleted on disk">
       Save writes it again.
     </StateNotice>
-  )
-}
-
-/** The strip shown when the open change was archived or deleted: a link to its archived copy when there is one. */
-export function ChangeGoneNotice({ archivedHref }: { archivedHref: string | null }) {
-  return (
-    <StateNotice
-      tone="info"
-      title="This change is no longer here"
-      action={
-        archivedHref !== null ? (
-          // `cn` drops the base's `border-transparent`, which `buttonVariants` alone keeps over the outline's border.
-          <Link href={archivedHref} className={cn(buttonVariants({ variant: "outline", size: "xs" }))}>
-            Open the archived copy
-          </Link>
-        ) : undefined
-      }
-    />
   )
 }
 

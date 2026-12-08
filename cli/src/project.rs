@@ -5,7 +5,7 @@ use std::process::{Command, Stdio};
 
 use crate::error::CliError;
 use crate::ids::{PROJECT_KEY_MAX, ProjectKey, parse_project_key};
-use crate::io::{Env, is_dir, normalize, read_text, shown, write_atomic};
+use crate::io::{Env, is_dir, names_or_none, normalize, read_text, shown, write_atomic};
 use crate::output::{print, warning};
 
 /// The trimmed stdout of `git rev-parse <flags>` in `cwd`, `None` when git fails or is missing.
@@ -60,6 +60,21 @@ pub fn project_root(env: &Env) -> Result<PathBuf, CliError> {
 /// The folder of a project under the home.
 pub fn project_dir(home: &Path, key: &ProjectKey) -> PathBuf {
     home.join("projects").join(key.as_str())
+}
+
+/// The project keys of a home: the non-hidden subfolders of `<home>/projects` whose name is a project key, sorted;
+/// none when that folder does not exist or cannot be read.
+pub fn project_keys(home: &Path) -> Vec<ProjectKey> {
+    let dir = home.join("projects");
+    let mut keys: Vec<ProjectKey> = names_or_none(&dir)
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|n| !n.starts_with('.'))
+        .filter(|n| is_dir(&dir.join(n)))
+        .filter_map(|n| ProjectKey::parse(&n).ok())
+        .collect();
+    keys.sort();
+    keys
 }
 
 /// The root recorded in `<home>/projects/<key>/root`, without its one trailing newline. `None` when the file is

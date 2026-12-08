@@ -2,7 +2,6 @@
 //! `<home>/projects/<key>/changes/archive/<ref>` for an archived one, `<ref>` being `<date>-<id>` for a dated archive.
 
 use regex::Regex;
-use sha2::{Digest, Sha256};
 use std::fs;
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
@@ -11,21 +10,13 @@ use crate::change::names::CHANGE_FILE;
 use crate::ids::{ChangeId, ProjectKey};
 use crate::io::{
     PathError, create_dir_all, is_dir, is_file, names_or_none, probe_write, read_names, rename,
-    write_atomic,
+    sha256, write_atomic,
 };
 use crate::project::project_dir;
 use crate::store::{
     ArchiveEntry, ChangeListing, ChangeRef, ChangeStore, FileRead, StoreCode, StoreError,
     WriteResult,
 };
-
-/// The SHA-256 of `data`, as hex: a file's version.
-pub fn sha256(data: &[u8]) -> String {
-    Sha256::digest(data)
-        .iter()
-        .map(|b| format!("{b:02x}"))
-        .collect()
-}
 
 /// An archive folder with a date: a date, `-`, then the change's ID.
 static DATED: LazyLock<Regex> =
@@ -190,18 +181,6 @@ impl FileStore {
 }
 
 impl ChangeStore for FileStore {
-    fn project_keys(&self) -> Vec<ProjectKey> {
-        let dir = self.home.join("projects");
-        let mut keys: Vec<ProjectKey> = visible_names(&dir)
-            .unwrap_or_default()
-            .into_iter()
-            .filter(|n| is_dir(&dir.join(n)))
-            .filter_map(|n| ProjectKey::parse(&n).ok())
-            .collect();
-        keys.sort();
-        keys
-    }
-
     fn active_ids(&self, key: &ProjectKey) -> Result<Vec<ChangeId>, StoreError> {
         Ok(active_dirs(&self.project(key))?
             .into_iter()

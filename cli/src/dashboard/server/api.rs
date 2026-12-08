@@ -1,5 +1,5 @@
-//! The route handlers: the read API, the stream of the home's changes, a draft's check and edit, each file's routes, a
-//! change's files and the settings.
+//! The route handlers: the read API, the stream of the home's changes, a draft's check and edit, each file's routes and
+//! the settings.
 
 use axum::Router;
 use axum::extract::rejection::PathRejection;
@@ -10,33 +10,28 @@ use axum::response::sse::{Event, KeepAlive, Sse};
 use axum::routing::{get, post};
 use futures_util::Stream;
 use futures_util::stream::unfold;
-use serde_json::{Value as Json, json};
+use serde_json::json;
 use std::convert::Infallible;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::broadcast::error::RecvError;
 
-use crate::change::text::change_text_errors;
-use crate::ids::{ChangeId, Kind, ProjectKey, StepFileName};
-use crate::store::ChangeStore;
+use crate::ids::{Kind, ProjectKey, StepFileName};
 
-use crate::dashboard::changes::{change_detail, dated_archives, list_changes};
-use crate::dashboard::context::{Answer, Ctx, listed_project};
+use crate::dashboard::context::{Answer, Ctx};
 use crate::dashboard::files::{check_draft, edit_workflow, prompt_file, refused, workflow_file};
 use crate::dashboard::new_file_text::empty_text;
 use crate::dashboard::projects::projects;
 use crate::dashboard::requests::{
-    ChangeFileBody, CheckBody, EditBody, FileAt, NewFileBody, RestoreBody, SaveBody, Settings,
-    TextBody, decode, invalid,
+    CheckBody, EditBody, FileAt, NewFileBody, RestoreBody, SaveBody, Settings, decode, invalid,
 };
 use crate::dashboard::write::{
-    list_versions, read_settings, read_version, restore_version, write_change_file, write_file,
-    write_settings,
+    list_versions, read_settings, read_version, restore_version, write_file, write_settings,
 };
 
 use super::guards::Collected;
 use super::respond::{not_found, ok, params, reply};
-use super::{HandlerError, S, Shared};
+use super::{S, Shared};
 
 /// How often an `/api/events` stream sends a keep-alive comment.
 const KEEP_ALIVE: Duration = Duration::from_secs(15);
@@ -66,71 +61,6 @@ pub(super) async fn api_projects(State(s): S) -> Response {
         .as_ref()
         .filter(|k| list.iter().any(|p| p["key"].as_str() == Some(k.as_str())));
     ok(json!({ "projects": list, "start": start }))
-}
-
-pub(super) async fn api_changes(
-    State(s): S,
-    p: Result<Path<String>, PathRejection>,
-) -> Result<Response, HandlerError> {
-    let Some(key) = params(p) else {
-        return Ok(not_found());
-    };
-    let key = match listed_project(&s.ctx, &key) {
-        Ok(k) => k,
-        Err(a) => return Ok(reply(a)),
-    };
-    Ok(ok(list_changes(&s.ctx, &key)?))
-}
-
-pub(super) async fn api_archive(
-    State(s): S,
-    p: Result<Path<(String, String)>, PathRejection>,
-) -> Result<Response, HandlerError> {
-    let Some((key, dir)) = params(p) else {
-        return Ok(not_found());
-    };
-    let key = match listed_project(&s.ctx, &key) {
-        Ok(k) => k,
-        Err(a) => return Ok(reply(a)),
-    };
-    let Some(archive) = dated_archives(&s.ctx, &key)
-        .into_iter()
-        .find(|e| e.reference == dir)
-    else {
-        return Ok(reply(Answer::error(
-            StatusCode::NOT_FOUND,
-            "unknown archive folder",
-        )));
-    };
-    Ok(ok(change_detail(
-        &s.ctx,
-        &key,
-        &archive.id,
-        Some(&archive),
-    )?))
-}
-
-pub(super) async fn api_change(
-    State(s): S,
-    p: Result<Path<(String, String)>, PathRejection>,
-) -> Result<Response, HandlerError> {
-    let Some((key, id)) = params(p) else {
-        return Ok(not_found());
-    };
-    let key = match listed_project(&s.ctx, &key) {
-        Ok(k) => k,
-        Err(a) => return Ok(reply(a)),
-    };
-    let Some(id) = ChangeId::parse(&id).ok().filter(|id| {
-        s.ctx
-            .store
-            .active_ids(&key)
-            .unwrap_or_default()
-            .contains(id)
-    }) else {
-        return Ok(reply(unknown_change()));
-    };
-    Ok(ok(change_detail(&s.ctx, &key, &id, None)?))
 }
 
 pub(super) async fn api_check(State(s): S, Extension(body): Extension<Collected>) -> Response {
@@ -169,18 +99,6 @@ pub(super) async fn api_new_file_text(Extension(body): Extension<Collected>) -> 
     }
 }
 
-pub(super) async fn api_change_check(Extension(body): Extension<Collected>) -> Response {
-    let b: TextBody = match decode(&body.0) {
-        Ok(b) => b,
-        Err(a) => return reply(a),
-    };
-    let errors: Vec<Json> = change_text_errors(&b.text)
-        .into_iter()
-        .map(|e| json!({ "text": e.text, "line": e.line }))
-        .collect();
-    ok(json!({ "errors": errors }))
-}
-
 type FileParams = Result<Path<FileAt>, PathRejection>;
 
 /// The project and the name of `kind` a file route names, parsed by `refused`.
@@ -190,11 +108,6 @@ fn file_of(
     at: &FileAt,
 ) -> Result<(Option<ProjectKey>, StepFileName), Answer> {
     refused(ctx, kind, at.key.as_deref(), &at.name)
-}
-
-/// The answer to a route naming a change the store does not list as active.
-fn unknown_change() -> Answer {
-    Answer::error(StatusCode::NOT_FOUND, "unknown change")
 }
 
 /// The answer to a route naming a file that is not listed.
@@ -285,35 +198,6 @@ pub(super) fn file_routes(kind: Kind, global: bool) -> Router<Arc<Shared>> {
         .route(&format!("{base}/history"), get(history))
         .route(&format!("{base}/history/{{id}}"), get(version))
         .route(&format!("{base}/history/{{id}}/restore"), post(restore))
-}
-
-pub(super) async fn api_change_file(
-    State(s): S,
-    p: Result<Path<(String, String, String)>, PathRejection>,
-    Extension(body): Extension<Collected>,
-) -> Response {
-    let Some((key, id, name)) = params(p) else {
-        return not_found();
-    };
-    let b: ChangeFileBody = match decode(&body.0) {
-        Ok(b) => b,
-        Err(a) => return reply(a),
-    };
-    let key = match listed_project(&s.ctx, &key) {
-        Ok(k) => k,
-        Err(a) => return reply(a),
-    };
-    let Ok(id) = ChangeId::parse(&id) else {
-        return reply(unknown_change());
-    };
-    reply(write_change_file(
-        &s.ctx,
-        &key,
-        &id,
-        &name,
-        &b.text,
-        b.base.as_deref(),
-    ))
 }
 
 pub(super) async fn api_settings(State(s): S) -> Response {

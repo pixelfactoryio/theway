@@ -7,7 +7,7 @@ This document describes the `theway` binary: how its crate is laid out and the r
 `theway` is one binary built from one crate. It has two faces:
 
 - **The commands.** Each `theway <command>` reads the data home (the `THEWAY_HOME`, the pointer or `~/.theway`), the project of the current directory and its changes, prints its result on stdout and its warnings and errors on stderr, and exits. Most commands only read; `archive`, `task done`, `install`, `uninstall`, `lock`, `unlock` and the first run in a project (its key claim) write.
-- **The dashboard.** `theway dashboard` serves a local HTTP app on `127.0.0.1`: a single page built into the binary, a read API over the home, a stream that tells the open pages when files under the home change, and the write routes of workflow, prompt and change files.
+- **The dashboard.** `theway dashboard` serves a local HTTP app on `127.0.0.1`: a single page built into the binary, a read API over the home, a stream that tells the open pages when files under the home change, and the write routes of workflow and prompt files.
 
 The plugin files that install copies into Claude Code are embedded in the binary, so one file is the whole install.
 
@@ -15,7 +15,7 @@ The plugin files that install copies into Claude Code are embedded in the binary
 
 - `main.rs` calls `cli::run`, the crate's only export. `run` parses the command line with clap, resolves the environment once (`io::Env::resolve`) for the commands that need it, checks the installed plugin's version against its own before every command except install and uninstall, runs the command, and turns its `CliError` into stderr lines and the exit code.
 - Each command is a `cmd_<name>` function in its own module (`commands::list::cmd_list`, `commands::archive::cmd_archive`, `install::cmd_install`, …). It prints its results, warnings and errors through `output`. Three other places print, also through `output`: `cli::run` (the version, an unknown command's lines, a command's error and the plugin-version warning), `dashboard::run` (its warnings and the dashboard's URL) and `dashboard::write::read_settings` (a warning when `dashboard.json` is not valid settings).
-- `dashboard::run` starts the server. Its routes are declared in one place, `dashboard::server::routes`: the page and its assets, `/api/projects/…` for projects and changes, `/api/workflows` and `/api/prompts` with each file's routes, `/api/check`, `/api/workflows/edit`, `/api/new-file-text`, `/api/changes/check`, `/api/dashboard` and `/api/events`.
+- `dashboard::run` starts the server. Its routes are declared in one place, `dashboard::server::routes`: the page and its assets, `/api/projects` for the projects, `/api/workflows` and `/api/prompts` with each file's routes, `/api/check`, `/api/workflows/edit`, `/api/new-file-text`, `/api/dashboard` and `/api/events`.
 
 ## Code map
 
@@ -39,7 +39,7 @@ The only writer to stdout and stderr: `print`, `warning`, `info`, `detail`, `err
 
 ### `io`
 
-The data home and the environment a command runs in (`Env`), path helpers (`normalize`, `resolve_path`), the read helpers, and the write helpers every other module writes through (`write_atomic`, `write_bytes`, `create_dir_all`, `rename`, `remove_file`, …).
+The data home and the environment a command runs in (`Env`), path helpers (`normalize`, `resolve_path`), the read helpers, a file's version (`sha256`), and the write helpers every other module writes through (`write_atomic`, `write_bytes`, `create_dir_all`, `rename`, `remove_file`, …).
 
 **Architecture Invariant:** the only module that writes the filesystem. `Env::resolve` is the only reader of the process environment, the current directory and the user's home folder for the commands; its readers (`home_dir`, `pointer_path`, `read_pointer`, `theway_home`) are private.
 
@@ -51,7 +51,7 @@ Every ID grammar and the identifiers parsed once at a boundary: `ChangeId`, `Pro
 
 ### `project`
 
-The project of the current directory: its root (through `git rev-parse`), its key, its folder under the home, and the claim of that key.
+The project of the current directory: its root (through `git rev-parse`), its key, its folder under the home, and the claim of that key; and the project keys of a home (`project_keys`).
 
 **Architecture Invariant:** the key claim is the one write of project resolution.
 
@@ -295,7 +295,7 @@ The disk helpers install and uninstall share: write and run access, folder walks
 
 `theway dashboard`: the start project, the current-thread tokio runtime, the server's start and graceful stop, and the watch of the home: the server watches the home for as long as it runs and pushes a `changed` event to every open page through `/api/events` after each batch of file events. When the watch cannot start, it warns and serves without it.
 
-**Architecture Invariant:** no module but `lib` and `cli` depends on it; it is the only module that uses tokio, and its runtime is current-thread.
+**Architecture Invariant:** no module but `lib` and `cli` depends on it; it is the only module that uses tokio, and its runtime is current-thread. It does not depend on `store` or `change`.
 
 #### `dashboard::server`
 
@@ -311,9 +311,9 @@ The watch of the home: a recursive OS watcher (`notify`) through a 200 ms deboun
 
 #### `dashboard::context`
 
-`Ctx`, what every route takes: the data home, its store, the user's home folder taken at start, and the write lock; and `Answer`, a route's status and JSON body.
+`Ctx`, what every route takes: the data home, the user's home folder taken at start, and the write lock; `Answer`, a route's status and JSON body; and `tilde`, a path under the user's home shown as `~`.
 
-**Architecture Invariant:** `listed_project` is where a route's project parameter is parsed and checked against the store's keys; no route uses a key it did not list.
+**Architecture Invariant:** `listed_project` is where a route's project parameter is parsed and checked against the home's project keys (`project::project_keys`); no route uses a key it did not list.
 
 #### `dashboard::requests`
 
@@ -327,12 +327,6 @@ The projects of a home as the sidebar lists them.
 
 **Architecture Invariant:** reads only.
 
-#### `dashboard::changes`
-
-The changes of a project and one change's page, with paths under the user's home shown as `~`.
-
-**Architecture Invariant:** reads through the store only.
-
 #### `dashboard::files`
 
 The workflow and prompt files as the dashboard reads them, the check of a draft and a workflow's edit. Its submodules: `workflows` (the workflows list and a workflow's check lines), `prompts` (the prompts list, their uses and a prompt's check lines) and `file` (one file's read, check and edit).
@@ -341,7 +335,7 @@ The workflow and prompt files as the dashboard reads them, the check of a draft 
 
 #### `dashboard::write`
 
-The dashboard's writes: workflow and prompt files with their history versions, a file of an active change, and the sidebar's settings.
+The dashboard's writes: workflow and prompt files with their history versions, and the sidebar's settings.
 
 **Architecture Invariant:** every path is built from listed or parsed names, never from the request; a workflow or prompt save or restore holds the home's write lock from its base check to its write.
 

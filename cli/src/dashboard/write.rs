@@ -1,8 +1,8 @@
 //! The dashboard's writes: a file saved or created under `<home>/workflows`, `<home>/prompts` or the same two folders
 //! of a project, the text it replaces kept as a version under `<home>/history/`, and those versions listed, read and
-//! restored; a file of an active change saved in place; and the sidebar's settings, `<home>/dashboard.json`, read and
-//! written. Every path is built from a listed project key, a listed change, a listed file name, a name matching the
-//! name rule and a version id matching its pattern, never taken from the request.
+//! restored; and the sidebar's settings, `<home>/dashboard.json`, read and written. Every path is built from a listed
+//! project key, a listed file name, a name matching the name rule and a version id matching its pattern, never taken
+//! from the request.
 
 use axum::http::StatusCode;
 use regex::Regex;
@@ -12,13 +12,12 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{LazyLock, PoisonError};
 
-use crate::ids::{ChangeId, ProjectKey, StepFileName};
+use crate::ids::{ProjectKey, StepFileName};
+use crate::io::sha256;
 use crate::io::{
     PathError, create_dir_all, is_file, read_bytes, read_names, remove_file, write_atomic,
 };
 use crate::output::warning;
-use crate::store::files::sha256;
-use crate::store::{ChangeStore, StoreCode, WriteResult};
 use crate::text::escaped;
 
 use super::context::{Answer, Ctx};
@@ -339,48 +338,11 @@ pub fn restore_version(
     }
 }
 
-/// `PUT /api/projects/:key/changes/:id/files/:name` once its project is listed: writes `text` to the file `name` of
-/// the active change `id` when its current version is `base`. With a `base`, `name` is `change.yaml` or one of the
-/// change's listed Markdown files, and must exist; the `base` check comes first; the same text writes nothing;
-/// otherwise the store writes the file in place, keeping its mode. With no `base` (`null`), the store creates the file
-/// when `name` passes the store's name rule and nothing is at its path: 409 `file exists` otherwise.
-/// `changes/` and the change folder are each listed once.
-pub fn write_change_file(
-    ctx: &Ctx,
-    key: &ProjectKey,
-    id: &ChangeId,
-    name: &str,
-    text: &str,
-    base: Option<&str>,
-) -> Answer {
-    let store = &ctx.store;
-    let active = store.active_ids(key).unwrap_or_default();
-    let Some(listing) = store.listing(key, id, &active) else {
-        return Answer::error(StatusCode::NOT_FOUND, "unknown change");
-    };
-    match store.write_in(&listing, name, text.as_bytes(), base) {
-        Err(e) if e.code() == Some(StoreCode::Missing) => {
-            Answer::error(StatusCode::NOT_FOUND, "unknown file")
-        }
-        Ok(WriteResult::Conflict(None)) => Answer::failed(
-            "cannot be read",
-            format!("cannot be read: {name} of the change {id} of {key}"),
-        ),
-        Ok(WriteResult::Conflict(Some(v))) => conflict("changed on disk", Some(&v)),
-        Ok(WriteResult::Exists(v)) => conflict("file exists", v.as_deref()),
-        Ok(WriteResult::Written(v) | WriteResult::Unchanged(v)) => {
-            Answer::ok(json!({ "version": v }))
-        }
-        Err(e) => cannot_write(&e),
-    }
-}
-
 /// The settings of a home with no `dashboard.json`.
 fn empty_settings() -> Settings {
     Settings {
         pinned: Vec::new(),
         groups: Vec::new(),
-        recent: Vec::new(),
         dismissed: Vec::new(),
     }
 }

@@ -11,7 +11,7 @@ afterEach(async () => {
   for (const d of temps.splice(0)) rmSync(d, { recursive: true, force: true })
 })
 
-const CHANGE_YAML = "version: theway.change/v1beta1\ndescription: Add a\ntasks:\n  - text: Write it\n"
+const WORKFLOW = "version: theway.workflow/v1beta1\ndescription: Ship it\n"
 
 /** Reads `body` until its text holds `wanted`, for at most `ms`; whether it did. */
 async function readUntil(body: ReadableStream<Uint8Array>, wanted: string, ms: number): Promise<boolean> {
@@ -36,16 +36,16 @@ async function readUntil(body: ReadableStream<Uint8Array>, wanted: string, ms: n
   }
 }
 
-test("GET /api/events sends changed once a change's change.yaml is rewritten", async () => {
+test("GET /api/events sends changed once a workflow file is rewritten", async () => {
   const home = physical(mkdtempSync(join(tmpdir(), "theway-events-")))
   temps.push(home)
-  const yaml = join(home, "projects", "-p", "changes", "add-a", "change.yaml")
-  put(yaml, CHANGE_YAML)
+  const yaml = join(home, "workflows", "ship.yaml")
+  put(yaml, WORKFLOW)
   const dashboard = await dashboardOf(home)
   const res = await dashboard.request("/api/events")
   expect(res.status).toBe(200)
   expect(res.headers.get("content-type")).toBe("text/event-stream")
   expect(res.headers.get("cache-control")).toBe("no-store")
-  writeFileSync(yaml, `${CHANGE_YAML}    done: true\n`)
+  writeFileSync(yaml, `${WORKFLOW}# edited\n`)
   expect(await readUntil(res.body as ReadableStream<Uint8Array>, "event: changed\n", 5000)).toBe(true)
 })

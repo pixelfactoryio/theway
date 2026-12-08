@@ -1,4 +1,4 @@
-//! The projects of a home as the dashboard lists them: key, label, number of active changes and folder.
+//! The projects of a home as the dashboard lists them: key, label and folder.
 
 use serde_json::{Value as Json, json};
 use std::collections::HashMap;
@@ -7,8 +7,7 @@ use std::sync::{LazyLock, Mutex, PoisonError};
 
 use crate::ids::{ProjectKey, key_of};
 use crate::io::{is_dir, read_names, shown};
-use crate::project::recorded_root;
-use crate::store::ChangeStore;
+use crate::project::{project_keys, recorded_root};
 
 use super::context::Ctx;
 
@@ -145,9 +144,9 @@ fn folder_in(ctx: &Ctx, key: &ProjectKey) -> Option<PathBuf> {
     }
 }
 
-/// Every project of a home, sorted by key, with its label, its number of active changes and its folder.
+/// Every project of a home, sorted by key, with its label and its folder.
 pub fn projects(ctx: &Ctx) -> Vec<Json> {
-    let keys = ctx.store.project_keys();
+    let keys = project_keys(&ctx.home);
     let found: HashMap<ProjectKey, Option<PathBuf>> = keys
         .iter()
         .map(|k| (k.clone(), folder_in(ctx, k)))
@@ -165,7 +164,6 @@ pub fn projects(ctx: &Ctx) -> Vec<Json> {
             json!({
                 "key": key,
                 "label": names[i],
-                "active": ctx.store.active_ids(key).map_or(0, |ids| ids.len()),
                 "path": path,
             })
         })

@@ -5,8 +5,6 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import type { z } from "zod"
 import {
-  ChangeDetailSchema,
-  ChangeListSchema,
   CheckBodySchema,
   ConflictBodySchema,
   FileBodySchema,
@@ -150,27 +148,6 @@ function parsed<S extends z.ZodType>(schema: S, body: unknown): z.infer<S> {
 test("GET /api/projects parses with ProjectListSchema", async () => {
   const body = parsed(ProjectListSchema, await call(home(), "GET", "/api/projects"))
   expect(body.projects.map((p) => p.key)).toEqual([KEY])
-})
-
-test("GET …/changes parses with ChangeListSchema", async () => {
-  const body = parsed(ChangeListSchema, await call(home(), "GET", `/api/projects/${KEY}/changes`))
-  expect(body.active.map((c) => c.id)).toEqual(["add-x-02"])
-  expect(body.archived.map((c) => c.id)).toEqual(["add-y", "add-x-01"])
-})
-
-test("GET …/changes/:id of an active series member parses with ChangeDetailSchema", async () => {
-  const body = parsed(ChangeDetailSchema, await call(home(), "GET", `/api/projects/${KEY}/changes/add-x-02`))
-  expect(body.changeFile?.version).toBe(sha(yaml("Second", [true, false])))
-  expect(body.files.map((f) => [f.name, typeof f.version])).toEqual([["spec.md", "string"]])
-  expect(body.series?.members.map((m) => m.status)).toEqual(["archived", "in-progress"])
-})
-
-test("GET …/changes/archive/:dir parses with ChangeDetailSchema", async () => {
-  const body = parsed(
-    ChangeDetailSchema,
-    await call(home(), "GET", `/api/projects/${KEY}/changes/archive/2026-01-02-add-y`),
-  )
-  expect([body.archived, body.status, body.series]).toEqual(["2026-01-02", "archived", null])
 })
 
 test("GET /api/workflows parses with WorkflowListSchema", async () => {

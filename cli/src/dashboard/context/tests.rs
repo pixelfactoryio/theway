@@ -1,6 +1,6 @@
 //! `tilde_path`: a path under the home written with `~`.
 
-use crate::dashboard::changes::tilde_path;
+use crate::dashboard::context::tilde_path;
 use std::path::{MAIN_SEPARATOR_STR as SEP, PathBuf};
 
 fn join(parts: &[&str]) -> String {
