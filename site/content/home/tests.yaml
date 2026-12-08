@@ -1,0 +1,21 @@
+version: theway.workflow/v1beta1
+description: Write the missing tests of one file and keep the suites passing
+inputs:
+  file:
+    description: The source file to test
+    required: true
+runs-on: agents
+steps:
+  - uses: prompts/write-tests.md
+    with:
+      file: ${{ inputs.file }}
+  - uses: prompts/run-suite.md
+    matrix:
+      suite: [unit, integration]
+    with:
+      suite: ${{ matrix.suite }}
+    on-fail:
+      uses: prompts/fix-tests.md
+      with:
+        file: ${{ inputs.file }}
+    tries: 2
