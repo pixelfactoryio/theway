@@ -22,7 +22,7 @@ export function SiteNav() {
           <Link href="/docs/concepts/workflows/" className={link}>
             Workflows
           </Link>
-          <Link href="/docs/commands/engineering/" className={link}>
+          <Link href="/docs/commands/workflow/" className={link}>
             Commands
           </Link>
         </div>

@@ -67,7 +67,6 @@ theway workflow tests --input file=src/rate-limit.js   # print resolved
 | `runs-on` | yes, unless `uses` is set | `agents` or `session`. Who does a step that sets none. See [Session or agents](./steps.mdx#session-or-agents). |
 | `steps` | yes, unless `uses` is set | Non-empty list of [steps](./steps.mdx#steps) |
 | `inputs` | no | Map of input name to declaration. See [Inputs](#inputs). |
-| `default` | no | `true` makes this the workflow that runs without `--workflow`. Only one workflow, across the project and the home, sets it. The shipped `develop` does. |
 | `uses` | no | A workflow of another repository, `<owner>/<repo>/<path>.yaml@<ref>`, whose inputs, `runs-on` and steps this workflow runs. Refused with `runs-on`, `steps` and `inputs`, and in a workflow of a repository. See [Repositories](./repositories.mdx#workflows-by-ref). |
 | `with` | no | Only with `uses`. Map of an input of that workflow to a non-empty string, a number or a boolean, with no `${{ … }}` reference. The value becomes the input's default, and the input is no longer required. |
 
@@ -84,9 +83,8 @@ Inputs are what you give a workflow when you run it, such as the file to test. T
 | `description` | required | One line |
 | `required` | `false` | Boolean |
 | `default` | none | String. Refused with `required: true`. |
-| `type` | `text` | `text` or `change`. A `change` value must be a valid [change ID](./changes.mdx#change-ids), and the workflow runs once per ID. |
 | `pattern` | none | A [regular expression](https://docs.rs/regex/latest/regex/#syntax) the value must match, checked before the run. It matches anywhere in the value. Write `^…$` to match the whole value. |
-| `each` | `false` | Boolean. `true` lets the input take several values: one run per value, in order. A blocked or failed run stops the values after it. Only one input of a workflow sets it, and none beside another input of `type: change`. |
+| `each` | `false` | Boolean. `true` lets the input take several values: one run per value, in order. A blocked or failed run stops the values after it. Only one input of a workflow sets it. |
 
 | Rule | |
 |---|---|
@@ -134,10 +132,36 @@ A workflow or a prompt applies to all your projects or to one project. A project
 | Rule | |
 |---|---|
 | File names | `workflows/<name>.yaml` and `prompts/<name>.md`. `<name>` is lowercase letters and digits, with words joined by single hyphens. |
-| `<key>` | The [project key](./changes.mdx#project-key) of the repository you run Claude Code in. |
-| A path inside a prompt (`prompts/change.md`, `standards/commits.md`) | The file in the project folder when it exists there, else the file in the home. |
-| A shipped file changed for one project | Copy it to the same path under `<home>/projects/<key>/`, such as `workflows/agents.yaml`, and edit the copy. |
-| A shipped file changed for every project | Edit it. Install keeps it. See [What install writes](../installation.mdx#what-install-writes). |
+| `<key>` | The [project key](#project-key) of the repository you run Claude Code in. |
+| A path inside a prompt (`prompts/run-tests.md`) | The file in the project folder when it exists there, else the file in the home. |
+| `<home>/projects/<key>/` | Created by the [workflow editor](../dashboard.mdx) with the project's first workflow or prompt, or by hand. |
+
+## Project key
+
+A project's own workflows and prompts sit in the home under its project key. The key is the absolute path of the project root with every character outside `[A-Za-z0-9]` replaced by `-`. `/home/you/code/my-api` gives `-home-you-code-my-api`.
+
+| Where the command runs | Project root |
+|---|---|
+| A git repository, one of its subfolders, a linked worktree | The main repository's root. They share one key. |
+| A bare repository, a separate git dir | Its worktree root |
+| A linked worktree of a `--separate-git-dir` repository, a submodule | Its own root, with its own key |
+| Outside git | The current directory |
+
+| Rule | |
+|---|---|
+| Symlinks | Resolved before the key is derived. |
+| Moved or re-cloned repository | A new path, a new key and an empty project. Two clones are two projects. |
+| `--project <key>` | Replaces the derived key on every subcommand that uses a project. Letters, digits and `-`, at most 200 characters. It neither reads nor writes `root`. |
+| Derived key over 200 characters | An error that asks for `--project`. |
+| Print the key | [`theway project`](../cli.mdx#project) |
+
+`/x/a-b` and `/x/a/b` give the same key, `-x-a-b`. The first command whose key folder exists records its root in `<home>/projects/<key>/root`. A command from another root then exits 1:
+
+```text
+theway: project key <key> is used by <recorded root>; pass --project <key> to use another key for <root>
+```
+
+Pass `--project` with another key, or edit or delete `root` after moving a repository.
 
 ## Moving from v1
 
@@ -157,8 +181,8 @@ theway: workflows/<name>.yaml: theway.workflow/v1 is no longer read: rewrite it 
 | `when: … block:` | The prompt answers `blocked` |
 | Gate entry | A step in your session that asks you and answers `blocked` on a stop |
 | `agents: true` / `false` | `runs-on: agents` / `session` |
-| `input: changes` / `input: request` | `inputs`, with `type: change` for a change ID |
-| Step params, `workflow.defaults.<step>.<param>` in `config.yaml` | `with` in the workflow, or the prompt header (`default`, `model`) |
+| `input: changes` / `input: request` | `inputs` |
+| Step params and their configured defaults | `with` in the workflow, or the prompt header (`default`, `model`) |
 | `pushes`, `access` | What the prompts say. `/theway:workflow` authorizes it. |
 
 `theway steps` and the schema modeline (`# yaml-language-server: $schema=…`) no longer exist.

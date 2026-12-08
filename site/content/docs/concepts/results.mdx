@@ -10,8 +10,8 @@ A step ends with a result, one of `pass`, `fail` or `blocked`, and a report. The
 | Result | Means | Then |
 |---|---|---|
 | `pass` | The job is done as the prompt asked. | The next step runs. |
-| `fail` | The job found or hit something that can be fixed without you, such as a confirmed review finding or a failed check. | The step's fix runs. Without a fix, or with no tries left, the run stops as failed. |
-| `blocked` | The job cannot continue without your decision, such as a choice the spec leaves open. | The run stops and brings you the question. It is never retried. |
+| `fail` | The job found or hit something that can be fixed without you, such as a failing test or a failed check. | The step's fix runs. Without a fix, or with no tries left, the run stops as failed. |
+| `blocked` | The job cannot continue without your decision, such as a failing test that shows a bug in the file under test, where fixing the file or changing the test is your choice. | The run stops and brings you the question. It is never retried. |
 
 | Rule | |
 |---|---|
@@ -37,23 +37,21 @@ Without a workflow, a failure in the middle of the process comes back to you. Yo
 | The step has no `on-fail` | A `fail` stops the run as failed. |
 
 ```yaml
-- uses: prompts/triage.md
-  with:
-    change: ${{ inputs.change }}
+- uses: prompts/run-tests.md
   on-fail:
-    uses: prompts/fix-review.md
+    uses: prompts/fix-tests.md
     with:
-      change: ${{ inputs.change }}
-  tries: 1
+      file: ${{ inputs.file }}
+  tries: 2
 ```
 
 ## Reports
 
-A report is what a step says when it ends, next to its result, such as the findings of a review or the question behind a `blocked`. Steps do not share a conversation, so the report is what one step hands to the next.
+A report is what a step says when it ends, next to its result, such as the failing tests of a suite or the question behind a `blocked`. Steps do not share a conversation, so the report is what one step hands to the next.
 
 | Rule | |
 |---|---|
-| Read by | Every later step, in order. An agent gets each one under `## <label> (round <n>): <result>`. A fix reads the report of the step that failed. In the shipped `agents` workflow, `ci` finds the pull request in the report of `open-pr`. |
+| Read by | Every later step, in order. An agent gets each one under `## <label> (round <n>): <result>`. A fix reads the report of the step that failed: `fix-tests` finds the failing tests in the report of `run-tests`. |
 | Content | The prompt says what the report holds for each result. |
 | Rounds | Each round of a retried step has its own report. |
 | At the end of a run | Every step with its result, then in full the report of the last step and of every step that failed or was blocked. |

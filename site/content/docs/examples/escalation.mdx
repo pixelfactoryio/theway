@@ -3,44 +3,37 @@ title: A blocked run
 description: "A step that needs your decision answers `blocked`, and the run stops with its question."
 ---
 
-`my-api` has the in-memory rate limit from [The engineering and develop workflows](./full-change.mdx). The request below runs through `engineering-light`, one of the shipped workflows, and holds a choice only you can make.
+When a test fails because the code under test has a bug, changing the test would hide the bug, and whether the code or the test is wrong is your call. The `fix-tests` prompt of [A workflow of your own](./own-workflow.mdx) fixes tests, never the file under test. When the failing test is right, it answers `blocked` with the bug, and the run stops.
 
 ## Request
 
 ```text
-/theway:engineering --light update-shared-rate-limits: share the rate limit across instances
+/theway:workflow --workflow tests src/rate-limit.js
 ```
 
 ## Report
 
-In the first step, Claude answers `blocked` before it writes a file. A decision is a choice the code, the docs and the request do not settle.
+`run-tests` fails on a test that `write-tests` added. `fix-tests` reads the test and the file, finds that the test is right, and answers `blocked` without editing either.
 
 ```text
-Workflow: engineering-light (/home/you/.theway/workflows/engineering-light.yaml)
-- 1.scaffold-light: blocked
+Workflow: tests (/home/you/.theway/workflows/tests.yaml)
+- 1.write-tests: pass
+- 2.run-tests: fail
+- 2.fix-tests: blocked
 
-1.scaffold-light: blocked
-escalated: the limiter keeps its counters in a Map per process (src/rate-limit.js), the README says "single instance, no proxy", and no shared store exists or is named in the request: which store to use (for example Redis, or a database table) is a decision; run /theway:engineering update-shared-rate-limits: share the rate limit across instances without --light
+2.run-tests: fail
+✖ limiter: a new window allows requests again
+  AssertionError: Expected values to be strictly equal:
+  false !== true
+
+2.fix-tests: blocked
+The test is right: check() keeps the count of a key after its window ends, so a client stays limited for good (src/rate-limit.js:12). The file has a bug; I did not edit it.
 ```
 
-## Full run
+## Your decision
 
-Without `--light`, Claude writes `spec.md` with the store as an open question and answers `blocked` before the review. Run the command again with the store you choose. The spec opens with:
-
-```md
-# Spec Analysis: Share the Rate Limit Across Instances
-
-## Solution
-
-**Problem:** Each instance of `my-api` counts requests in its own memory (`src/rate-limit.js`), so behind several instances a client gets the limit once per instance. The limit must hold across instances.
-
-**Proposed Solution:**
-
-The limiter keeps its fixed window, but reads and increments each IP's counter in a store every instance shares, behind the same `check(key)` interface.
-
-**Open question:** which store holds the counters? The code, the README and the request name none, and the project has no dependencies today. Redis adds a dependency and a service to run; a database table adds a database. The rest of the spec waits on this choice.
-```
+The run stops at `fix-tests`, and no later step runs. Fix `src/rate-limit.js`, or change the test when the behavior it checks is not the one you want. Then run the workflow again.
 
 ## See also
 
-[Results](../concepts/results.mdx#results), [The engineering-light workflow](./light-fix.mdx), [`/theway:engineering`](../commands/engineering.mdx).
+[Results](../concepts/results.mdx#results), [A workflow of your own](./own-workflow.mdx), [A failed step and its fix](./workflow.mdx).

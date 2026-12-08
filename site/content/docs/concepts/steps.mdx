@@ -3,7 +3,7 @@ title: Steps and prompts
 description: The jobs of a workflow, the instruction of each one, who does it and how many times it runs.
 ---
 
-A step is one job in the process, with a clear end, such as "implement the tasks", "review the diff" or "open the pull request". Each job is narrow enough to be judged. It ends with a [result](./results.mdx#results), and that end is where the workflow decides what comes next. One long instruction has no such checkpoints, so nothing can tell which part was done or skipped.
+A step is one job in the process, with a clear end, such as "write the missing tests", "run the suite" or "fix the failing tests". Each job is narrow enough to be judged. It ends with a [result](./results.mdx#results), and that end is where the workflow decides what comes next. One long instruction has no such checkpoints, so nothing can tell which part was done or skipped.
 
 ## Steps
 
@@ -42,7 +42,7 @@ The header is YAML between two `---` lines at the top of the prompt.
 | Body | Markdown. It must not be empty. |
 | An input that `with` leaves out | Takes its `default`, else `""`. |
 | A required input | Must be set to a non-empty value. |
-| A prompt with no header | A reference prompt. A step cannot use it. Other prompts tell the agent to read it, as with a review lens or a spec template. |
+| A prompt with no header | A reference prompt. A step cannot use it. Other prompts tell the agent to read it, as with a review checklist or a style guide. |
 
 ## Session or agents
 
@@ -55,11 +55,11 @@ A step is done by Claude in the session you are in, or by a separate agent start
 | Suits | Work that needs you or that you want to watch. | Work that should be independent, such as a review, and steps that run in parallel. |
 | Control | Claude follows the workflow's rules from the command's instructions. | A script goes through the steps and decides what comes next. |
 
-One workflow can mix both. In the shipped `agents` workflow, the branch is created in your session and the other steps are done by agents.
+One workflow can mix both. The `tests` workflow of [A workflow of your own](../examples/own-workflow.mdx) could write the tests in your session, where you watch them, and leave the runs and fixes of the suite to agents.
 
 ## Matrix
 
-A matrix runs one step several times, once per value in its list. Some jobs are better done several times from different angles than once from all angles. In the shipped `agents` workflow, two agents review the diff, one per lens, and adding an angle is adding a value to the list.
+A matrix runs one step several times, once per value in its list. Some jobs are better done several times from different angles than once from all angles. In [A failed step and its fix](../examples/workflow.mdx#matrix), two agents run the `unit` and `integration` suites of `my-api`, one per suite, and adding a suite is adding a value to the list.
 
 | Rule | |
 |---|---|

@@ -3,11 +3,6 @@
   "pages": [
     "own-workflow",
     "workflow",
-    "escalation",
-    "---Shipped workflows---",
-    "full-change",
-    "light-fix",
-    "series",
-    "standards"
+    "escalation"
   ]
 }

@@ -51,8 +51,6 @@ const ENTRIES: Entry[] = [
     files: REPOSITORY,
     allow: [
       // Describes the old demo recording, kept until it is re-recorded.
-      { file: "README.md", contains: "demo.gif" },
-      // Describes the old demo recording, kept until it is re-recorded.
       { file: "site/app/(home)/page.tsx", contains: "aria-label" },
     ],
   },
