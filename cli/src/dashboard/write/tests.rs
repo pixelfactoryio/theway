@@ -1,14 +1,7 @@
-use axum::http::StatusCode;
-use serde_json::json;
-use std::fs;
-use std::path::{Path, PathBuf};
-
-use crate::dashboard::context::{Answer, Ctx};
 use crate::dashboard::write::{
-    KEPT, Kept, Save, SaveInput, date_of, plan_save, stamp_of, version_id, write_change_file,
+    KEPT, Kept, Save, SaveInput, date_of, plan_save, stamp_of, version_id,
 };
-use crate::ids::{ChangeId, ProjectKey};
-use crate::store::files::sha256;
+use crate::io::sha256;
 
 /// The version id saved at second `n` of a fixed day, text hash `0…0`.
 fn id_at(n: u32) -> String {
@@ -143,100 +136,4 @@ fn a_version_id_written_on_disk_reads_as_its_time_another_name_as_none() {
     ] {
         assert_eq!(date_of(other), None, "{other}");
     }
-}
-
-/// A temp home with the project `-p` and its active change `add-a` holding `spec.md`; the change folder.
-fn change_home() -> (tempfile::TempDir, Ctx, PathBuf) {
-    let t = tempfile::Builder::new()
-        .prefix("theway-write-")
-        .tempdir()
-        .expect("temp dir");
-    let home = dunce::canonicalize(t.path()).expect("canonical");
-    let dir = home
-        .join("projects")
-        .join("-p")
-        .join("changes")
-        .join("add-a");
-    fs::create_dir_all(&dir).expect("mkdir");
-    fs::write(dir.join("spec.md"), "S").expect("write");
-    (t, Ctx::new(home, None), dir)
-}
-
-fn put_change_file(ctx: &Ctx, name: &str, text: &str, base: Option<&str>) -> Answer {
-    write_change_file(
-        ctx,
-        &ProjectKey::of("-p"),
-        &ChangeId::of("add-a"),
-        name,
-        text,
-        base,
-    )
-}
-
-fn names_in(dir: &Path) -> Vec<String> {
-    let mut names: Vec<String> = fs::read_dir(dir)
-        .expect("readdir")
-        .map(|e| e.expect("entry").file_name().to_string_lossy().into_owned())
-        .collect();
-    names.sort();
-    names
-}
-
-#[test]
-fn a_change_file_put_with_no_base_creates_change_yaml_or_a_markdown_file() {
-    let (_t, ctx, dir) = change_home();
-    for (name, text) in [("notes.md", "N"), ("change.yaml", "Y")] {
-        assert_eq!(
-            put_change_file(&ctx, name, text, None),
-            Answer::ok(json!({ "version": sha256(text.as_bytes()) })),
-            "{name}"
-        );
-        assert_eq!(fs::read_to_string(dir.join(name)).expect("read"), text);
-    }
-    assert_eq!(names_in(&dir), ["change.yaml", "notes.md", "spec.md"]);
-}
-
-#[test]
-fn a_change_file_put_with_no_base_refuses_a_name_outside_the_rule_with_404_and_writes_nothing() {
-    let (_t, ctx, dir) = change_home();
-    let changes = dir.parent().expect("changes").to_path_buf();
-    for name in [
-        "../x.md",
-        "a/b.md",
-        "a\\b.md",
-        ".hidden.md",
-        "x.txt",
-        "x\0.md",
-        "C:x.md",
-        "a:b.md",
-    ] {
-        assert_eq!(
-            put_change_file(&ctx, name, "x", None),
-            Answer::error(StatusCode::NOT_FOUND, "unknown file"),
-            "{name:?}"
-        );
-    }
-    assert_eq!(names_in(&dir), ["spec.md"]);
-    assert_eq!(names_in(&changes), ["add-a"]);
-}
-
-#[test]
-fn a_change_file_put_with_no_base_over_an_existing_name_is_409_file_exists_and_leaves_it() {
-    let (_t, ctx, dir) = change_home();
-    assert_eq!(
-        put_change_file(&ctx, "spec.md", "T", None),
-        Answer::with(
-            StatusCode::CONFLICT,
-            json!({ "error": "file exists", "version": sha256(b"S") })
-        )
-    );
-    assert_eq!(fs::read_to_string(dir.join("spec.md")).expect("read"), "S");
-    fs::create_dir(dir.join("folder.md")).expect("mkdir");
-    assert_eq!(
-        put_change_file(&ctx, "folder.md", "T", None),
-        Answer::with(
-            StatusCode::CONFLICT,
-            json!({ "error": "file exists", "version": null })
-        )
-    );
 }

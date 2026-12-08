@@ -54,12 +54,29 @@ pub enum StoreCode {
 /// A call the store refused, or the I/O error that stopped it.
 #[derive(Debug)]
 pub enum StoreError {
-    Refused(StoreCode, String),
+    Refused(
+        #[cfg_attr(
+            not(test),
+            expect(
+                dead_code,
+                reason = "only the tests use it since the dashboard stopped reading changes"
+            )
+        )]
+        StoreCode,
+        String,
+    ),
     Io(PathError),
 }
 
 impl StoreError {
     /// The refusal's code, `None` for an I/O error.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "only the tests use it since the dashboard stopped reading changes"
+        )
+    )]
     pub fn code(&self) -> Option<StoreCode> {
         match self {
             StoreError::Refused(code, _) => Some(*code),
@@ -103,8 +120,6 @@ impl ChangeListing {
 /// Synchronous access to the change data of a home. An `id`, `ref` or file `name` is accepted only when the store
 /// lists it itself (`active_ids`, `archived`, `file_names`); any other is treated as absent.
 pub trait ChangeStore {
-    /// The project keys, sorted.
-    fn project_keys(&self) -> Vec<ProjectKey>;
     /// The active change IDs of the project, sorted, a folder whose name is not a valid change ID left out; none when
     /// it has no `changes` folder, the error when that folder cannot be read.
     fn active_ids(&self, key: &ProjectKey) -> Result<Vec<ChangeId>, StoreError>;
@@ -117,6 +132,13 @@ pub trait ChangeStore {
     fn skipped(&self, key: &ProjectKey) -> Vec<String>;
     /// `change.yaml` when present, then the Markdown files: `spec.md`, `design.md`, `notes.md` first, the others by
     /// name.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "only the tests use it since the dashboard stopped reading changes"
+        )
+    )]
     fn file_names(&self, key: &ProjectKey, change: &ChangeRef) -> Vec<String>;
     /// A listed file's bytes and version, `None` when it is absent or cannot be read.
     fn read_file(&self, key: &ProjectKey, change: &ChangeRef, name: &str) -> Option<FileRead>;
@@ -160,6 +182,13 @@ pub trait ChangeStore {
     /// renames the change into it. It checks nothing: the caller has checked the change and the destination.
     fn archive(&self, key: &ProjectKey, id: &ChangeId, date: &str) -> Result<String, StoreError>;
     /// The modification time of `change.yaml`, or of the change when it has none, in UTC.
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "only the tests use it since the dashboard stopped reading changes"
+        )
+    )]
     fn updated(&self, key: &ProjectKey, change: &ChangeRef) -> Result<String, StoreError>;
     /// The absolute folder of the change, whether or not it exists; agents work in it.
     fn dir_of(&self, key: &ProjectKey, change: &ChangeRef) -> Result<PathBuf, StoreError>;

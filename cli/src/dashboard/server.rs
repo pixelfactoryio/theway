@@ -1,7 +1,6 @@
 //! The dashboard's HTTP app: the Content-Security-Policy with a style nonce, the Host guard, the write guard, the page
 //! and its embedded assets, the read API over the home, the stream of the home's changes, the check and write routes
-//! of workflow and prompt files, the save route of a change's files, and the read and write routes of the sidebar's
-//! settings.
+//! of workflow and prompt files, and the read and write routes of the sidebar's settings.
 
 mod api;
 mod guards;
@@ -13,7 +12,7 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::middleware::{from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
-use axum::routing::{get, post, put};
+use axum::routing::{get, post};
 use serde_json::json;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -25,8 +24,8 @@ use super::context::Ctx;
 use super::files::{list_prompts, list_workflows};
 
 use api::{
-    api_archive, api_change, api_change_check, api_change_file, api_changes, api_check, api_edit,
-    api_events, api_new_file_text, api_projects, api_save_settings, api_settings, file_routes,
+    api_check, api_edit, api_events, api_new_file_text, api_projects, api_save_settings,
+    api_settings, file_routes,
 };
 use guards::{body_limit, error_log, host_guard, no_store, secure_headers, write_guard};
 use page::{APP_CSS, APP_JS, GEIST_MONO, INTER, asset, index};
@@ -131,18 +130,6 @@ fn routes(shared: Arc<Shared>) -> Router {
         .route("/favicon.ico", get(|| async { StatusCode::NO_CONTENT }))
         .route("/api/events", get(api_events))
         .route("/api/projects", get(api_projects))
-        // Route parameters arrive decoded (`%2F` is `/`), so each is checked against the names the store lists
-        // before it is passed to the store.
-        .route("/api/projects/{key}/changes", get(api_changes))
-        .route(
-            "/api/projects/{key}/changes/archive/{dir}",
-            get(api_archive),
-        )
-        .route("/api/projects/{key}/changes/{id}", get(api_change))
-        .route(
-            "/api/projects/{key}/changes/{id}/files/{name}",
-            put(api_change_file),
-        )
         .route(
             "/api/workflows",
             get(|State(s): S| async move { ok(list_workflows(&s.ctx)) }),
@@ -154,7 +141,6 @@ fn routes(shared: Arc<Shared>) -> Router {
         .route("/api/check", post(api_check))
         .route("/api/workflows/edit", post(api_edit))
         .route("/api/new-file-text", post(api_new_file_text))
-        .route("/api/changes/check", post(api_change_check))
         .route("/api/dashboard", get(api_settings).put(api_save_settings));
     for kind in [Kind::Workflows, Kind::Prompts] {
         for global in [true, false] {

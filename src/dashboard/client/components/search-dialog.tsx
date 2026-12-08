@@ -1,7 +1,6 @@
 import { Command as CommandPrimitive } from "cmdk"
 import {
   FileTextIcon,
-  FolderIcon,
   KeyboardIcon,
   type LucideIcon,
   MonitorIcon,
@@ -16,12 +15,11 @@ import { useLocation } from "wouter"
 
 import { useCopy } from "@/components/copy"
 import { EmptyNote } from "@/components/empty-note"
-import { StatusMark } from "@/components/status"
 import { Command, CommandEmpty, CommandGroup, CommandItem, CommandList } from "@/components/ui/command"
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "@/components/ui/dialog"
 import { Kbd } from "@/components/ui/kbd"
 import { useSidebar } from "@/components/ui/sidebar"
-import { useChangeLists, useLabel, useProjects, usePrompts, useWorkflows } from "@/data/queries"
+import { useLabel, usePrompts, useWorkflows } from "@/data/queries"
 import { copiesEntry, paletteCopyTarget } from "@/lib/copy-targets"
 import { type SearchEntry, searchGroups } from "@/lib/search"
 import { CutName } from "@/shell/cut-name"
@@ -98,10 +96,9 @@ function EntryDetail({ detail }: { detail: string }) {
   )
 }
 
-/** An entry's icon: a change's status, a workflow's, a prompt's or a project's icon as the sidebar draws them. */
+/** An entry's icon: a workflow's or a prompt's icon as the sidebar draws them. */
 function EntryIcon({ entry }: { entry: SearchEntry }) {
-  if (entry.status !== undefined) return <StatusMark status={entry.status} />
-  const Icon = entry.kind === "workflow" ? WorkflowIcon : entry.kind === "prompt" ? FileTextIcon : FolderIcon
+  const Icon = entry.kind === "workflow" ? WorkflowIcon : FileTextIcon
   return <Icon />
 }
 
@@ -112,13 +109,10 @@ type Action = { value: string; label: string; icon: LucideIcon; keys?: string[];
 function Results({ close }: { close: () => void }) {
   const [, navigate] = useLocation()
   const [query, setQuery] = useState("")
-  const projects = useProjects().data?.projects
-  const keys = projects?.map((p) => p.key) ?? []
-  const changes = [...useChangeLists(keys).lists].map(([key, list]) => ({ key, list }))
   const workflows = useWorkflows().data?.workflows
   const prompts = usePrompts().data?.prompts
   const label = useLabel()
-  const groups = searchGroups({ changes, workflows, prompts, projects, label })
+  const groups = searchGroups({ workflows, prompts, label })
   const list = useRef<HTMLDivElement>(null)
   const { copy } = useCopy()
   // ⌘C (Ctrl+C) with no text selected in the input copies the highlighted entry (`paletteCopyTarget`), the palette
@@ -192,7 +186,7 @@ function Results({ close }: { close: () => void }) {
             requestAnimationFrame(() => list.current?.scrollTo({ top: 0 }))
           }}
           onKeyDown={copyHighlighted}
-          placeholder="Go to a change, workflow, prompt or project, or run an action"
+          placeholder="Go to a workflow or a prompt, or run an action"
           className="h-full min-w-0 flex-1 bg-transparent text-heading text-foreground outline-none"
         />
         <Kbd className="border bg-background font-normal">Esc</Kbd>
@@ -263,8 +257,7 @@ function Results({ close }: { close: () => void }) {
 }
 
 /**
- * The ⌘K search, a command menu: jumps to a change of any project (active or archived), a workflow, a prompt or a
- * project, or runs an action. Cmd+K (Ctrl+K off macOS) toggles it anywhere an editor has not taken the key (the
+ * The ⌘K search, a command menu: jumps to a workflow or a prompt, or runs an action. Cmd+K (Ctrl+K off macOS) toggles it anywhere an editor has not taken the key (the
  * Markdown editor's Mod-k inserts a link and stops there).
  */
 export function SearchDialog() {
@@ -294,7 +287,7 @@ export function SearchDialog() {
       >
         <DialogHeader className="sr-only">
           <DialogTitle>Search</DialogTitle>
-          <DialogDescription>Jump to a change, workflow, prompt or project</DialogDescription>
+          <DialogDescription>Jump to a workflow or a prompt</DialogDescription>
         </DialogHeader>
         <Results close={() => setOpen(false)} />
       </DialogContent>

@@ -110,25 +110,8 @@ test("new-file-text gives an Empty file's text, its description written as YAML"
   expect((await post(h, "/api/new-file-text", { kind: "changes", description: "x" })).status).toBe(400)
 })
 
-test("changes/check gives a change.yaml text's lines", async () => {
-  const h = home()
-  const ok = await post(h, "/api/changes/check", {
-    text: "version: theway.change/v1beta1\ndescription: Do it\ntasks:\n  - text: a\n",
-  })
-  expect(ok.body).toEqual({ errors: [] })
-  const bad = await post(h, "/api/changes/check", { text: "version: theway.change/v1beta1\ntasks: []\n" })
-  expect((bad.body.errors as unknown[]).length).toBeGreaterThan(0)
-  expect((await post(h, "/api/changes/check", { text: 3 })).status).toBe(400)
-})
-
 /** The modules outside `src/dashboard/client` that the client may import, relative to `src/` and without extension. */
-const CLIENT_SHARED = [
-  "dashboard/contract",
-  "dashboard/find-prompt",
-  "core/change-names",
-  "core/language-schema",
-  "core/text",
-]
+const CLIENT_SHARED = ["dashboard/contract", "dashboard/find-prompt", "core/language-schema", "core/text"]
 
 test("the dashboard's client imports from outside its folder only the shared modules, and never the yaml package", () => {
   const src = join(import.meta.dirname, "..", "src")

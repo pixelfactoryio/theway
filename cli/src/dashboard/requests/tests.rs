@@ -4,8 +4,8 @@ use serde::de::DeserializeOwned;
 use serde_json::{Value as Json, json};
 
 use crate::dashboard::requests::{
-    ChangeFileBody, CheckBody, EditBody, FieldValue, InputKey, NewFileBody, PromptKey, RestoreBody,
-    SaveBody, Settings, StepKey, TextBody, WorkflowEdit, WorkflowKey, decode,
+    CheckBody, EditBody, FieldValue, InputKey, NewFileBody, PromptKey, RestoreBody, SaveBody,
+    Settings, StepKey, WorkflowEdit, WorkflowKey, decode,
 };
 use crate::ids::Kind;
 
@@ -292,30 +292,26 @@ fn each_present_but_nullable_field_is_refused_when_missing_and_read_as_none_when
 
 #[test]
 fn a_body_that_is_not_an_object_of_its_route_s_shape_is_refused() {
-    assert!(decode::<TextBody>(b"{").is_err());
-    assert!(decode::<TextBody>(b"null").is_err());
-    assert!(decode::<TextBody>(br#"["x"]"#).is_err());
-    assert!(decode::<ChangeFileBody>(br#"["x", "v"]"#).is_err());
-    assert!(decode::<ChangeFileBody>(br#"{ "text": "x" }"#).is_err());
-    assert!(decode::<ChangeFileBody>(br#"{ "text": "x", "base": 1 }"#).is_err());
+    assert!(decode::<SaveBody>(b"{").is_err());
+    assert!(decode::<SaveBody>(b"null").is_err());
+    assert!(decode::<SaveBody>(br#"["x"]"#).is_err());
+    assert!(decode::<SaveBody>(br#"["x", "v"]"#).is_err());
+    assert!(decode::<SaveBody>(br#"{ "text": "x" }"#).is_err());
+    assert!(decode::<SaveBody>(br#"{ "text": "x", "base": 1 }"#).is_err());
     assert_eq!(
-        decode::<ChangeFileBody>(br#"{ "text": "x", "base": null }"#).map(|b| b.base),
-        Ok(None)
+        decode::<SaveBody>(br#" { "text": "x", "base": null }"#).map(|b| (b.text, b.base)),
+        Ok(("x".to_string(), None))
     );
     assert_eq!(
-        decode::<ChangeFileBody>(br#"{ "text": "x", "base": "v" }"#).map(|b| b.base),
+        decode::<SaveBody>(br#"{ "text": "x", "base": "v" }"#).map(|b| b.base),
         Ok(Some("v".to_string()))
-    );
-    assert_eq!(
-        decode::<TextBody>(br#" { "text": "x" }"#).map(|b| b.text),
-        Ok("x".to_string())
     );
     assert!(read::<NewFileBody>(&json!({ "kind": "changes", "description": "" })).is_none());
     assert_eq!(
         read::<NewFileBody>(&json!({ "kind": "workflows", "description": "" })).map(|b| b.kind),
         Some(Kind::Workflows)
     );
-    let refused = decode::<TextBody>(b"{").unwrap_err();
+    let refused = decode::<SaveBody>(b"{").unwrap_err();
     assert_eq!(
         (refused.status.as_u16(), refused.body),
         (400, json!({ "error": "invalid body" }))
@@ -326,7 +322,6 @@ fn settings() -> Json {
     json!({
         "pinned": ["project:-a", "group:work"],
         "groups": [{ "id": "work", "name": "  Work  ", "projects": ["-a", "-b"] }],
-        "recent": ["project:-b", "group:work"],
         "dismissed": ["suggest:-a,-b"],
     })
 }
@@ -345,17 +340,16 @@ fn settings_are_read_with_their_names_trimmed_in_the_schema_s_order() {
         json!({
             "pinned": ["project:-a", "group:work"],
             "groups": [{ "id": "work", "name": "Work", "projects": ["-a", "-b"] }],
-            "recent": ["project:-b", "group:work"],
             "dismissed": ["suggest:-a,-b"],
         })
     );
     assert_eq!(
         serde_json::to_string(&saved).unwrap(),
-        r#"{"pinned":["project:-a","group:work"],"groups":[{"id":"work","name":"Work","projects":["-a","-b"]}],"recent":["project:-b","group:work"],"dismissed":["suggest:-a,-b"]}"#
+        r#"{"pinned":["project:-a","group:work"],"groups":[{"id":"work","name":"Work","projects":["-a","-b"]}],"dismissed":["suggest:-a,-b"]}"#
     );
     let forty = format!("group:{}", "\u{1F600}".repeat(40));
     let mut edge = settings();
-    edge["recent"] = json!([forty]);
+    edge["pinned"] = json!([forty]);
     assert!(validated(&edge).is_some());
 }
 
@@ -386,14 +380,7 @@ fn settings_with_a_missing_or_unknown_field_or_breaking_a_rule_are_refused() {
             "groups",
             json!([group("a", json!(["-a"])), group("b", json!(["-b", "-a"]))]),
         ),
-        with(
-            "recent",
-            json!(
-                (0..11)
-                    .map(|i| format!("project:-p{i}"))
-                    .collect::<Vec<_>>()
-            ),
-        ),
+        with("recent", json!([])),
         with(
             "pinned",
             json!(
@@ -430,8 +417,8 @@ fn settings_with_a_missing_or_unknown_field_or_breaking_a_rule_are_refused() {
             json!([group("g", json!(["-a"])), group("g", json!(["-b"]))]),
         ),
         with("pinned", json!(["project:-a", "project:-a"])),
-        with("recent", json!(["-a"])),
-        with("recent", json!(["group:a\u{2028}b"])),
+        with("pinned", json!(["-a"])),
+        with("pinned", json!(["group:a\u{2028}b"])),
         with(
             "pinned",
             json!([format!("group:{}", "\u{1F600}".repeat(41))]),

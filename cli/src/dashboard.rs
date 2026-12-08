@@ -1,6 +1,5 @@
 //! `theway dashboard`: the HTTP server, its API over the home, and the workflow views and edits it serves.
 
-pub mod changes;
 pub mod context;
 pub mod files;
 pub mod find_prompt;

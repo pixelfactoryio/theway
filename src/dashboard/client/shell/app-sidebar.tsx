@@ -1,8 +1,6 @@
 import { cn } from "cn"
 import {
   ChevronDownIcon,
-  ChevronRightIcon,
-  Clock3Icon,
   CircleHelpIcon,
   FileTextIcon,
   LayoutGridIcon,
@@ -26,27 +24,19 @@ import {
   SidebarGroupLabel,
   SidebarHeader,
   SidebarMenu,
-  SidebarMenuAction,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
   SidebarRail,
   SidebarTrigger,
   useSidebar,
 } from "@/components/ui/sidebar"
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip"
 import { version } from "@/data/api"
-import { useChangeLists, useLabel, useProjects, usePrompts, useSettings, useWorkflows } from "@/data/queries"
-import type { ChangeList } from "@/lib/changes"
+import { useProjects, usePrompts, useWorkflows } from "@/data/queries"
 import { GROUP_OPEN } from "@/lib/preferences"
-import { isAt, routeKeyOf, routeOf, to } from "@/lib/routes"
-import { countOf, type Entry, inProgressCount, pinnedEntries, recentEntries, toDo } from "@/lib/workspace"
-import { CutName } from "@/shell/cut-name"
+import { routeOf, to } from "@/lib/routes"
 import { useDialog } from "@/shell/dialogs"
 import { MOD } from "@/shell/platform"
-import { ProjectMark } from "@/shell/project-mark"
 import { useSearchOpen } from "@/shell/search"
 import { useStored } from "@/shell/storage"
 import { Shortcut } from "@/shell/shortcut"
@@ -106,12 +96,6 @@ function Row({
       </SidebarMenuButton>
     </SidebarMenuItem>
   )
-}
-
-/** Whether the address shows `href` (its search part ignored), or one of its sub-views. */
-function useShows(): (href: string) => boolean {
-  const [location] = useLocation()
-  return (href) => isAt(location, href)
 }
 
 /**
@@ -177,26 +161,11 @@ function Workspace() {
   )
 }
 
-/** Now and Search: Now counts the changes in progress across every project. */
-function Entries({ inProgress }: { inProgress: number | null }) {
+/** Search. */
+function Entries() {
   const { setOpen } = useSearchOpen()
-  const [location] = useLocation()
-  const active = routeOf(location).name === "now"
   return (
     <SidebarMenu className="gap-px">
-      <SidebarMenuItem data-nav-item="">
-        <SidebarMenuButton
-          render={<Link href={to.now()} />}
-          isActive={active}
-          aria-current={active ? "page" : undefined}
-          tooltip="Now"
-          className={ROW}
-        >
-          <RowIcon Icon={Clock3Icon} />
-          <span>Now</span>
-          <span className={COUNT}>{inProgress ?? ""}</span>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
       <SidebarMenuItem>
         <SidebarMenuButton onClick={() => setOpen(true)} tooltip="Search" className={ROW}>
           <RowIcon Icon={SearchIcon} />
@@ -233,144 +202,12 @@ function Section({ id, label, children }: { id: string; label: string; children:
   )
 }
 
-/**
- * A project or group row: its icon, its label (a group's project count after it) and its count to do. A group's row
- * keeps a 20px slot for its chevron, left of the count.
- */
-function EntryRow({ entry, open, active }: { entry: Entry; open: number | null; active: boolean }) {
-  return (
-    <SidebarMenuButton
-      render={<Link href={entry.href} />}
-      isActive={active}
-      aria-current={active ? "page" : undefined}
-      tooltip={entry.label}
-      // Under the shipped variant, which clears a chevron at the row's right edge: here it stands left of the count.
-      className={cn(ROW, "group-has-data-[sidebar=menu-action]/menu-item:pr-2")}
-      title={entry.label}
-    >
-      <ProjectMark label={entry.label} group={entry.kind === "group"} className="size-4" />
-      <CutName name={entry.label} />
-      {entry.kind === "group" ? (
-        <span className="shrink-0 text-xs text-muted-foreground group-data-[collapsible=icon]:hidden">
-          {countOf(entry.keys.length, "project")}
-        </span>
-      ) : null}
-      {entry.kind === "group" ? <span aria-hidden="true" className="ml-auto w-5 shrink-0" /> : null}
-      <span className={cn(COUNT, entry.kind === "group" && "ml-0 min-w-4 text-right")}>{open ?? ""}</span>
-    </SidebarMenuButton>
-  )
-}
-
-/** The `localStorage` key of a group's open state in the sidebar: `open` or `closed`. */
-const groupKey = (id: string): string => `theway-sidebar-group:${id}`
-
-/**
- * A pinned or recent entry; a group opens to list its projects, each its own page with its count to do. A group opens
- * by itself while one of its projects is shown, and keeps the state chosen with its chevron in this browser.
- */
-function Place({
-  entry,
-  lists,
-  label,
-  active,
-  activeKey,
-}: {
-  entry: Entry
-  lists: Map<string, ChangeList>
-  label: (key: string) => string
-  active: boolean
-  /** The repo the page shows, `null` on no repo's page. */
-  activeKey: string | null
-}) {
-  const open = (keys: readonly string[]): number | null =>
-    keys.every((k) => lists.has(k)) ? keys.reduce((n, k) => n + toDo(lists.get(k)), 0) : null
-  const inside = activeKey !== null && entry.keys.includes(activeKey)
-  const [chosen, setChosen] = useStored(groupKey(entry.id), GROUP_OPEN)
-  const expanded = chosen ?? inside
-  if (entry.kind !== "group") {
-    return (
-      <SidebarMenuItem data-nav-item="">
-        <EntryRow entry={entry} open={open(entry.keys)} active={active || inside} />
-      </SidebarMenuItem>
-    )
-  }
-  return (
-    <SidebarMenuItem data-nav-item="">
-      <EntryRow entry={entry} open={open(entry.keys)} active={active} />
-      <SidebarMenuAction
-        aria-label={expanded ? `Hide the projects of ${entry.label}` : `Show the projects of ${entry.label}`}
-        aria-expanded={expanded}
-        // In the 20px slot left of the count: past the row's 8px padding and the count's 16px.
-        className="top-1 right-6 text-muted-foreground"
-        onClick={() => {
-          setChosen(!expanded)
-        }}
-      >
-        <ChevronRightIcon className={cn("transition-transform", expanded && "rotate-90")} aria-hidden="true" />
-      </SidebarMenuAction>
-      {expanded ? (
-        <SidebarMenuSub className="mr-0 gap-px pr-0">
-          {entry.keys.map((k) => (
-            <SidebarMenuSubItem key={k} data-nav-item="">
-              <SidebarMenuSubButton
-                render={<Link href={to.project(k)} />}
-                isActive={k === activeKey}
-                title={label(k)}
-                className="text-sidebar-foreground hover:bg-sidebar-accent data-active:bg-selected data-active:text-foreground"
-              >
-                <CutName name={label(k)} className="flex-1" />
-                <span className={COUNT}>{open([k]) ?? ""}</span>
-              </SidebarMenuSubButton>
-            </SidebarMenuSubItem>
-          ))}
-        </SidebarMenuSub>
-      ) : null}
-    </SidebarMenuItem>
-  )
-}
-
-/** The pinned entries, then the recently opened ones not pinned, then All projects. */
-function Places({ lists }: { lists: Map<string, ChangeList> }) {
+/** All projects. */
+function Places() {
   const projects = useProjects()
-  const settings = useSettings()
-  const shows = useShows()
   const [location] = useLocation()
-  const list = projects.data?.projects ?? []
-  // Until the projects are known, no pinned or recent entry: a group would count none of its projects.
-  const pinned = projects.data !== undefined ? pinnedEntries(list, settings) : []
-  const recent = projects.data !== undefined ? recentEntries(list, settings) : []
-  const label = useLabel()
-  // The repo the page shows: its own page, or one of its changes.
-  const routeKey = routeKeyOf(location)
-  const activeKey = list.some((p) => p.key === routeKey) ? routeKey : null
-  const active = (e: Entry) => shows(e.href)
   return (
     <>
-      {pinned.length > 0 ? (
-        <Section id="pinned" label="Pinned">
-          <SidebarMenu className="gap-px">
-            {pinned.map((e) => (
-              <Place key={e.id} entry={e} lists={lists} label={label} active={active(e)} activeKey={activeKey} />
-            ))}
-          </SidebarMenu>
-        </Section>
-      ) : null}
-      {recent.length > 0 ? (
-        <Section id="recent" label="Recent">
-          <SidebarMenu className="gap-px">
-            {recent.map((e) => (
-              <Place
-                key={e.id}
-                entry={e}
-                lists={lists}
-                label={label}
-                active={active(e)}
-                activeKey={pinned.some((p) => activeKey !== null && p.keys.includes(activeKey)) ? null : activeKey}
-              />
-            ))}
-          </SidebarMenu>
-        </Section>
-      ) : null}
       <SidebarGroup className="px-2 pt-1 pb-0">
         <SidebarMenu className="gap-px">
           <Row
@@ -447,28 +284,21 @@ function Library() {
 const SIDEBAR_RAIL = "left-10 w-2 group-data-[side=left]:right-auto ltr:translate-x-0"
 
 /**
- * The sidebar, on the app's ground with no border: the workspace row (Search, New); Now and Search; the pinned and
- * recent projects and groups, then All projects; the Library; the version, Documentation, Settings and the button that
- * folds it. It never lists changes. Cmd/Ctrl+B, that button or a click on its edge folds it to a rail of icons, whose
+ * The sidebar, on the app's ground with no border: the workspace row (Search, New); Search; All projects; the
+ * Library; the version, Documentation, Settings and the button that folds it. Cmd/Ctrl+B, that button or a click on its edge folds it to a rail of icons, whose
  * edge (`SidebarRail`, out of the tab order) expands it on a click; below 768px it opens over the page.
  */
 export function AppSidebar() {
   const { state, isMobile } = useSidebar()
   const shown = version()
-  const projects = useProjects().data?.projects
-  const keys = projects?.map((p) => p.key) ?? []
-  const { lists, complete } = useChangeLists(keys)
-  // No count until the projects and every change list are known: an empty list of keys is complete at once.
-  const inProgress =
-    projects !== undefined && complete ? [...lists.values()].reduce((n, l) => n + inProgressCount(l), 0) : null
   return (
     <Sidebar collapsible="icon" variant="inset">
       <SidebarHeader className="gap-2 p-0">
         <Workspace />
-        <Entries inProgress={inProgress} />
+        <Entries />
       </SidebarHeader>
       <SidebarContent role="navigation" aria-label="Projects and library" data-nav-list="" className="-mx-2 gap-0">
-        <Places lists={lists} />
+        <Places />
         <Library />
       </SidebarContent>
       <SidebarFooter className="flex-row items-center gap-1 p-0 pl-2 group-data-[collapsible=icon]:w-8 group-data-[collapsible=icon]:flex-col group-data-[collapsible=icon]:pl-0">

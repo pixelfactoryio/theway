@@ -1,4 +1,4 @@
-import { Clock3Icon, FileTextIcon, LayoutGridIcon, type LucideIcon, WorkflowIcon } from "lucide-react"
+import { FileTextIcon, LayoutGridIcon, type LucideIcon, WorkflowIcon } from "lucide-react"
 import { createContext, type RefObject, useEffect, useRef } from "react"
 import { useLocation } from "wouter"
 
@@ -10,13 +10,12 @@ export type ShellDialog = "shortcuts" | "new-workflow" | "new-prompt" | null
 
 /**
  * The page header's copy, which the `C` key runs: the header's copy button registers it while it is mounted (on a
- * change's, a workflow's or a prompt's page), `null` on every other page. `null` outside the shell.
+ * workflow's or a prompt's page), `null` on every other page. `null` outside the shell.
  */
 export const HeaderCopyContext = createContext<RefObject<(() => void) | null> | null>(null)
 
 /** The pages G and a key goes to, as the shortcuts, the sheet and the search list them, with the sidebar's icon. */
 export const GO_TO: readonly { key: string; label: string; icon: LucideIcon; href: () => string }[] = [
-  { key: "n", label: "Now", icon: Clock3Icon, href: () => to.now() },
   { key: "a", label: "All projects", icon: LayoutGridIcon, href: () => to.projects() },
   { key: "w", label: "Workflows", icon: WorkflowIcon, href: () => to.workflows() },
   { key: "p", label: "Prompts", icon: FileTextIcon, href: () => to.prompts() },
@@ -46,7 +45,6 @@ export const SHORTCUTS: { title: string; rows: { keys: string[]; action: string 
       { keys: ["↑", "↓"], action: "Move in a list (J and K too)" },
       { keys: ["Enter"], action: "Open the item" },
       { keys: [ALT, "Click"], action: "On a band: collapse or expand every group" },
-      { keys: [ALT, "↑", "↓"], action: "Move the task that has the focus" },
     ],
   },
   {
@@ -92,8 +90,8 @@ function moveInList(delta: 1 | -1): boolean {
 }
 
 /**
- * The shell's single-key shortcuts, outside text fields and editors: `?` opens the sheet, G then N, A, W or P goes to
- * Now, All projects, Workflows or Prompts, ↑/↓ (or J/K) move in the list holding the focus, C runs the page header's
+ * The shell's single-key shortcuts, outside text fields and editors: `?` opens the sheet, G then A, W or P goes to
+ * All projects, Workflows or Prompts, ↑/↓ (or J/K) move in the list holding the focus, C runs the page header's
  * copy (`headerCopy`, nothing when the page has none). `dialogs` is the shell's dialog state: no key acts while a
  * dialog is shown.
  */

@@ -7,6 +7,8 @@ use std::fs;
 use std::io::{self, Write};
 use std::path::{Component, Path, PathBuf};
 
+use sha2::{Digest, Sha256};
+
 use crate::error::CliError;
 
 /// An I/O error with the path it happened on, printed as `<path>: <error>`.
@@ -277,6 +279,14 @@ pub fn read_names(dir: &Path) -> io::Result<Vec<String>> {
         .filter_map(Result::ok)
         .map(|e| e.file_name().to_string_lossy().into_owned())
         .collect())
+}
+
+/// The SHA-256 of `data`, as hex: a file's version.
+pub fn sha256(data: &[u8]) -> String {
+    Sha256::digest(data)
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect()
 }
 
 /// The names of a folder's entries, none when it does not exist; the error when it cannot be read.

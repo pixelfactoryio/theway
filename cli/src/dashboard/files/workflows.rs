@@ -11,12 +11,12 @@ use crate::language::{
     workflow_names,
 };
 use crate::output::warn_quiet;
-use crate::store::ChangeStore;
+use crate::project::project_keys;
 use crate::text::{Segment, join_and, path_segments};
 use crate::yaml::text::{Doc, parse_yaml};
 
-use crate::dashboard::changes::tilde;
 use crate::dashboard::context::Ctx;
+use crate::dashboard::context::tilde;
 use crate::dashboard::draw::FILE_PREFIX;
 
 use super::{by_file, own};
@@ -49,7 +49,7 @@ fn workflow_files(ctx: &Ctx) -> Vec<Listed> {
             context: global.clone(),
         })
         .collect();
-    for key in ctx.store.project_keys() {
+    for key in project_keys(&ctx.home) {
         let listed = std::rc::Rc::new(list(ctx, Some(&key), None));
         for item in listed.iter().filter(|i| i.scope == Scope::Project) {
             out.push(Listed {

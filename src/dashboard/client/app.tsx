@@ -1,6 +1,6 @@
 import { type CSSProperties, type ReactNode, useLayoutEffect, useMemo, useRef, useState } from "react"
 import { usePanelRef } from "react-resizable-panels"
-import { Redirect, Route, Router, Switch, useLocation, useSearch } from "wouter"
+import { Redirect, Route, Router, Switch, useLocation } from "wouter"
 
 import { SearchDialog } from "@/components/search-dialog"
 import { ShellDialogs } from "@/components/shell-dialogs"
@@ -10,13 +10,9 @@ import { SidebarProvider } from "@/components/ui/sidebar"
 import { TooltipProvider } from "@/components/ui/tooltip"
 import { HANDLE, SIDEBAR_HANDLE } from "@/components/ui-classes"
 import { useServerChanges } from "@/data/events"
-import { useProjects } from "@/data/queries"
 import { panelWidthCodec, sidebarCodec } from "@/lib/preferences"
 import { decoded, type Params, ROUTES, type RouteName, to } from "@/lib/routes"
-import { ChangesRoute } from "@/pages/change/route"
-import { NowPage } from "@/pages/workspace/now"
 import { ProjectsPage } from "@/pages/workspace/projects"
-import { ScopePage } from "@/pages/workspace/scope"
 import { PromptPage } from "@/pages/prompt/page"
 import { PromptsPage } from "@/pages/files/prompts"
 import { WorkflowPage } from "@/pages/workflow/page"
@@ -31,7 +27,6 @@ import { HeaderCopyContext, useGlobalKeys, type ShellDialog } from "@/shell/keys
 import { useIsMobile } from "@/hooks/use-mobile"
 import { rootScale } from "@/hooks/use-root-scale"
 import { PANEL_WIDTH, PanelArea, PanelProvider, rem, usePanelState, useWide } from "@/shell/panel"
-import { useRecordStart } from "@/shell/settings"
 import { StateNotice } from "@/shell/state"
 import { useStored } from "@/shell/storage"
 import { HeaderSlot } from "@/shell/top-bar"
@@ -79,18 +74,9 @@ function SkipLink() {
   )
 }
 
-/** A project's or group's page; `?archive` shows its whole archive. */
-function ScopeRoute({ id }: { id: string }) {
-  const all = new URLSearchParams(useSearch()).has("archive")
-  return <ScopePage key={id} id={id} all={all} />
-}
-
 /** What each route renders, from its decoded parameters. */
 const RENDER: Record<RouteName, (params: Params) => ReactNode> = {
-  now: () => <NowPage />,
   projects: () => <ProjectsPage />,
-  group: ({ id = "" }) => <ScopeRoute id={`group:${id}`} />,
-  changes: ({ key = "" }) => <ChangesRoute routeKey={key} />,
   workflows: () => <WorkflowsPage />,
   workflowGlobal: ({ name = "", tab }) => <WorkflowPage key={`/${name}`} project={null} name={name} tab={tab} />,
   workflowProject: ({ key = "", name = "", tab }) => (
@@ -101,8 +87,7 @@ const RENDER: Record<RouteName, (params: Params) => ReactNode> = {
   promptProject: ({ key = "", name = "", tab }) => (
     <PromptPage key={`${key}/${name}`} project={key} name={name} tab={tab} />
   ),
-  project: ({ key = "" }) => <ScopeRoute id={`project:${key}`} />,
-  fallback: () => <Redirect to={to.now()} replace />,
+  fallback: () => <Redirect to={to.workflows()} replace />,
 }
 
 /** The routes of `ROUTES`, in its order. */
@@ -189,7 +174,6 @@ function Shell() {
   const headerCopy = useRef<(() => void) | null>(null)
   useScrollMemory()
   useGlobalKeys(dialogs, headerCopy)
-  useRecordStart(useProjects().data?.start ?? null)
   const disconnected = useServerChanges()
 
   return (

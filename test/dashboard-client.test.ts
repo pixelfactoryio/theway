@@ -155,7 +155,7 @@ test("every runtime package the client adds is imported by a kept file", () => {
   }
 })
 
-const p = (key: string, label: string, active = 0): Project => ({ key, label, active, path: null })
+const p = (key: string, label: string): Project => ({ key, label, path: null })
 
 test("projects sort by label with localeCompare en base, ties by key", () => {
   const list = [p("-b", "Tower"), p("-z", "theway"), p("-a", "theway"), p("-c", "alpha")]

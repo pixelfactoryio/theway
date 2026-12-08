@@ -4,8 +4,9 @@ use std::path::{Path, PathBuf};
 use crate::commands::archive::{Note, Plan, Resolved, apply, plan, resolve};
 use crate::error::CliError;
 use crate::ids::{ChangeId, ProjectKey};
+use crate::io::sha256;
 use crate::store::FileRead;
-use crate::store::files::{file_store, sha256};
+use crate::store::files::file_store;
 
 const KEY: &str = "p";
 const DATE: &str = "2026-11-14";

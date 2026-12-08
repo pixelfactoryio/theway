@@ -87,15 +87,6 @@ const WRITES: {
     ok: { version: "v2" },
     keys: [["workflows"], ["prompts"], ["history", FILE], ["file", FILE]],
   },
-  {
-    name: "saveChangeFile",
-    run: (w) => w.saveChangeFile("-p", "add-a", "spec.md", "t", "v1"),
-    method: "PUT",
-    path: "/api/projects/-p/changes/add-a/files/spec.md",
-    sent: { text: "t", base: "v1" },
-    ok: { version: "v2" },
-    keys: [["change", "/api/projects/-p/changes/add-a"], ["changes", "-p"], ["projects"]],
-  },
 ]
 
 test("each write sends its request and, on a 200 its schema accepts, invalidates exactly its keys", async () => {
@@ -128,7 +119,7 @@ test("each write invalidates nothing on a 409, a 500, or a 200 whose body fails 
   }
 })
 
-const SETTINGS: DashboardSettings = { pinned: ["project:-p"], groups: [], recent: [], dismissed: [] }
+const SETTINGS: DashboardSettings = { pinned: ["project:-p"], groups: [], dismissed: [] }
 
 test("editSettings shows the edit at once and keeps the answer of a 200, invalidating nothing", async () => {
   const { client, invalidated } = spied()
@@ -168,8 +159,6 @@ test("editSettings on a 409, a 500 or a 200 whose body fails its schema invalida
 test("the query keys and API paths", () => {
   expect([
     queryKeys.projects(),
-    queryKeys.changes("-p"),
-    queryKeys.change("/api/x"),
     queryKeys.workflows(),
     queryKeys.prompts(),
     queryKeys.file("/api/x"),
@@ -178,8 +167,6 @@ test("the query keys and API paths", () => {
     queryKeys.settings(),
   ]).toEqual([
     ["projects"],
-    ["changes", "-p"],
-    ["change", "/api/x"],
     ["workflows"],
     ["prompts"],
     ["file", "/api/x"],
@@ -189,10 +176,6 @@ test("the query keys and API paths", () => {
   ])
   expect([
     apiPath.projects,
-    apiPath.changes("-p"),
-    apiPath.change("-p", "add-a"),
-    apiPath.archived("-p", "2026-01-01-add-a"),
-    apiPath.changeFile("-p", "add-a", "spec.md"),
     apiPath.workflows,
     apiPath.prompts,
     apiPath.file("workflows", null, "ship"),
@@ -204,10 +187,6 @@ test("the query keys and API paths", () => {
     apiPath.dashboard,
   ]).toEqual([
     "/api/projects",
-    "/api/projects/-p/changes",
-    "/api/projects/-p/changes/add-a",
-    "/api/projects/-p/changes/archive/2026-01-01-add-a",
-    "/api/projects/-p/changes/add-a/files/spec.md",
     "/api/workflows",
     "/api/prompts",
     "/api/workflows/global/ship",
@@ -218,5 +197,5 @@ test("the query keys and API paths", () => {
     "/api/prompts/global/review/history/1/restore",
     "/api/dashboard",
   ])
-  expect(apiPath.changeFile("a b", "x/y", "a?b")).toBe("/api/projects/a%20b/changes/x%2Fy/files/a%3Fb")
+  expect(apiPath.file("prompts", "a b", "a?b")).toBe("/api/prompts/projects/a%20b/a%3Fb")
 })

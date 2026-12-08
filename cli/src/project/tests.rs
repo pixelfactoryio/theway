@@ -1,7 +1,7 @@
 use std::fs;
 
 use crate::ids::ProjectKey;
-use crate::project::{Claim, claim_key, project_dir, recorded_root};
+use crate::project::{Claim, claim_key, project_dir, project_keys, recorded_root};
 
 const ROOT: &str = "/work/app";
 
@@ -102,4 +102,16 @@ fn an_unwritable_folder_warns_that_the_root_cannot_be_recorded_and_still_resolve
         "{warning}"
     );
     assert!(!file.exists());
+}
+
+#[test]
+fn project_keys_lists_the_non_hidden_project_folders_whose_name_is_a_valid_key_sorted() {
+    let t = tempfile::tempdir().expect("temp dir");
+    let h = t.path();
+    assert_eq!(project_keys(h), Vec::<ProjectKey>::new());
+    for n in ["-b", "-a", ".hidden", "ab"] {
+        fs::create_dir_all(h.join("projects").join(n)).expect("mkdir");
+    }
+    fs::write(h.join("projects").join("-file"), "x").expect("write");
+    assert_eq!(project_keys(h), ["-a", "-b", "ab"].map(ProjectKey::of));
 }

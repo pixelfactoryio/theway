@@ -1,17 +1,15 @@
 import { expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { parse } from "regexparam"
 import { matchRoute } from "wouter"
 import {
-  CHANGE_ROUTES,
   decoded,
-  isAt,
-  leavesChange,
   leavesFile,
   linkHref,
   locationOf,
   pageOf,
   ROUTES,
-  routeKeyOf,
   routeOf,
   type RouteName,
   to,
@@ -35,29 +33,6 @@ const pick = (params: Record<string, string | undefined>, keys: string[]): Recor
 
 /** Every builder with parameters, for one sample value: its address, its route, and the patterns it must match. */
 const built = (s: string): { address: string; route: RouteName; checks: [string, Record<string, string>][] }[] => [
-  { address: to.project(s), route: "project", checks: [[patternOf("project"), { key: s }]] },
-  { address: to.group(s), route: "group", checks: [[patternOf("group"), { id: s }]] },
-  {
-    address: to.change(s, s),
-    route: "changes",
-    checks: [
-      [patternOf("changes"), { key: s }],
-      [CHANGE_ROUTES.change, { key: s, id: s }],
-    ],
-  },
-  {
-    address: to.change(s, s, s),
-    route: "changes",
-    checks: [[CHANGE_ROUTES.change, { key: s, id: s, tab: s }]],
-  },
-  {
-    address: to.archived(s, s, s),
-    route: "changes",
-    checks: [
-      [patternOf("changes"), { key: s }],
-      [CHANGE_ROUTES.archived, { key: s, dir: s, tab: s }],
-    ],
-  },
   {
     address: to.file("workflows", null, s, s),
     route: "workflowGlobal",
@@ -97,98 +72,54 @@ test("every builder's address matches its route through wouter, its parameters d
 })
 
 test("the builders encode every parameter and end in their search part", () => {
-  expect([to.now(), to.projects(), to.workflows(), to.prompts()]).toEqual([
-    "/?",
-    "/projects?",
-    "/workflows?",
-    "/prompts?",
-  ])
-  expect(to.project("-p")).toBe("/-p?")
-  expect(to.project("-p", { archive: true })).toBe("/-p?archive")
-  expect(to.group("a b")).toBe("/group/a%20b?")
-  expect(to.group("g", { archive: true })).toBe("/group/g?archive")
-  expect(to.change("-p", "add-a")).toBe("/-p/changes/add-a?")
-  expect(to.change("-p", "add-a", "a/b")).toBe("/-p/changes/add-a/a%2Fb?")
-  expect(to.archived("-p", "2026-01-01-add-a", "tasks")).toBe("/-p/changes/archive/2026-01-01-add-a/tasks?")
+  expect([to.projects(), to.workflows(), to.prompts()]).toEqual(["/projects?", "/workflows?", "/prompts?"])
+  // A project's workflows: the Workflows list filtered on that project.
+  expect(to.workflows("acme")).toBe("/workflows?applies=acme")
+  expect(to.workflows("a b&c")).toBe("/workflows?applies=a%20b%26c")
+  expect(routeOf(to.workflows("acme")).name).toBe("workflows")
   expect(to.file("workflows", null, "ship")).toBe("/workflows/global/ship?")
   expect(to.file("prompts", "-p", "review", "history")).toBe("/prompts/projects/-p/review/history?")
 })
 
-test("the static routes name their own route, not a project's", () => {
-  expect(["/", "/projects", "/workflows", "/prompts"].map((p) => routeOf(p).name)).toEqual([
-    "now",
+test("the static routes name their own route; any other address is the fallback", () => {
+  expect(["/projects", "/workflows", "/prompts"].map((p) => routeOf(p).name)).toEqual([
     "projects",
     "workflows",
     "prompts",
   ])
-  expect(routeOf("/a/b/c/d/e/f").name).toBe("fallback")
+  for (const path of ["/", "/acme", "/group/g1", "/acme/changes/add-foo", "/a/b/c/d/e/f"])
+    expect([path, routeOf(path).name]).toEqual([path, "fallback"])
+  // The fallback goes to the Workflows list.
+  const app = readFileSync(join(import.meta.dirname, "..", "src", "dashboard", "client", "app.tsx"), "utf-8")
+  expect(app).toContain("fallback: () => <Redirect to={to.workflows()} replace />")
 })
 
-test("pageOf and routeKeyOf of every builder's address", () => {
-  const cases: [string, ReturnType<typeof pageOf>, string | null][] = [
-    [to.now(), null, null],
-    [to.projects(), null, "projects"],
-    [to.workflows(), null, "workflows"],
-    [to.prompts(), null, "prompts"],
-    [to.project("-p"), null, "-p"],
-    [to.project("-p", { archive: true }), null, "-p"],
-    [to.group("g"), null, null],
-    [to.group("g", { archive: true }), null, null],
-    [to.change("-p", "add-a"), { kind: "change", key: "-p", id: "add-a" }, "-p"],
-    [to.change("-p", "add-a", "spec"), { kind: "change", key: "-p", id: "add-a" }, "-p"],
-    [to.archived("-p", "2026-01-01-add-a"), { kind: "archived", key: "-p", dir: "2026-01-01-add-a" }, "-p"],
-    [to.archived("-p", "2026-01-01-add-a", "tasks"), { kind: "archived", key: "-p", dir: "2026-01-01-add-a" }, "-p"],
-    [to.file("workflows", null, "x"), { kind: "file", fileKind: "workflows", project: null, name: "x" }, null],
-    [to.file("workflows", "-p", "x", "yaml"), { kind: "file", fileKind: "workflows", project: "-p", name: "x" }, null],
-    [to.file("prompts", null, "x", "history"), { kind: "file", fileKind: "prompts", project: null, name: "x" }, null],
-    [to.file("prompts", "-p", "x"), { kind: "file", fileKind: "prompts", project: "-p", name: "x" }, null],
+test("pageOf of every builder's address", () => {
+  const cases: [string, ReturnType<typeof pageOf>][] = [
+    [to.projects(), null],
+    [to.workflows(), null],
+    [to.workflows("-p"), null],
+    [to.prompts(), null],
+    ["/-p/changes/add-a?", null],
+    [to.file("workflows", null, "x"), { kind: "file", fileKind: "workflows", project: null, name: "x" }],
+    [to.file("workflows", "-p", "x", "yaml"), { kind: "file", fileKind: "workflows", project: "-p", name: "x" }],
+    [to.file("prompts", null, "x", "history"), { kind: "file", fileKind: "prompts", project: null, name: "x" }],
+    [to.file("prompts", "-p", "x"), { kind: "file", fileKind: "prompts", project: "-p", name: "x" }],
   ]
-  for (const [address, page, key] of cases) {
-    expect([address, pageOf(address), routeKeyOf(address)]).toEqual([address, page, key])
+  for (const [address, page] of cases) {
+    expect([address, pageOf(address)]).toEqual([address, page])
   }
   for (const s of SAMPLES) {
-    expect(pageOf(to.change(s, s, s))).toEqual({ kind: "change", key: s, id: s })
     expect(pageOf(to.file("prompts", s, s, s))).toEqual({ kind: "file", fileKind: "prompts", project: s, name: s })
-    expect(routeKeyOf(to.project(s))).toBe(s)
   }
 })
 
-test("an address's location is the decodeURI of its path; isAt holds for it and its sub-tabs, not for a sibling", () => {
+test("an address's location is the decodeURI of its path", () => {
   for (const s of SAMPLES) {
     for (const { address } of built(s)) {
       expect(locationOf(address)).toBe(decodeURI(address.slice(0, -1)))
       expect(locationOf(`#${address}`)).toBe(decodeURI(address.slice(0, -1)))
     }
-    const page = to.change("-p", s)
-    expect(isAt(locationOf(page), page)).toBe(true)
-    expect(isAt(locationOf(to.change("-p", s, "spec")), page)).toBe(true)
-    expect(isAt(locationOf(to.change("-p", `${s}c`)), page)).toBe(false)
-    const file = to.file("prompts", s, s)
-    expect(isAt(locationOf(to.file("prompts", s, s, "history")), file)).toBe(true)
-    expect(isAt(locationOf(to.file("prompts", s, "other")), file)).toBe(false)
-  }
-})
-
-test("only another project, another change or another kind of page leaves a change page", () => {
-  const page = { key: "-p", id: "add-a" }
-  for (const target of [
-    "/-p/changes/add-a",
-    "/-p/changes/add-a?",
-    "/-p/changes/add-a/spec?",
-    "/-p/changes/add-a/tasks?x=1",
-    "#/-p/changes/add-a/",
-  ]) {
-    expect([target, leavesChange(page, target)]).toEqual([target, false])
-  }
-  for (const target of [
-    "/-q/changes/add-a?",
-    "/-p/changes/add-b?",
-    "/-p/changes?",
-    "/-p/changes/archive/2026-01-01-add-a?",
-    "/workflows?",
-    "/",
-  ]) {
-    expect([target, leavesChange(page, target)]).toEqual([target, true])
   }
 })
 
@@ -221,12 +152,11 @@ test("a target leaves a file page when its kind, its global or projects/<key> pa
 test("a link's href is the address its click goes to: the search part before the hash, none when it is empty", () => {
   expect(linkHref(to.file("prompts", null, "change"), "/")).toBe("/#/prompts/global/change")
   expect(linkHref(to.workflows(), "/")).toBe("/#/workflows")
-  expect(linkHref(to.now(), "/")).toBe("/#/")
-  expect(linkHref(to.project("-k", { archive: true }), "/")).toBe("/?archive#/-k")
-  expect(linkHref(to.change("-k", "add-x"), "/app/")).toBe("/app/#/-k/changes/add-x")
-  expect(linkHref("#/group/badil?", "/")).toBe("/#/group/badil")
+  expect(linkHref(to.workflows("-k"), "/")).toBe("/?applies=-k#/workflows")
+  expect(linkHref(to.file("workflows", "-k", "ship"), "/app/")).toBe("/app/#/workflows/projects/-k/ship")
+  expect(linkHref("#/prompts?", "/")).toBe("/#/prompts")
   // The page it opens is the one the router matches: the hash path, decoded.
-  expect(routeOf(new URL(linkHref(to.group("a b"), "/"), "http://localhost").hash.slice(1)).params).toEqual({
-    id: "a b",
-  })
+  expect(
+    routeOf(new URL(linkHref(to.file("prompts", "a b", "x"), "/"), "http://localhost").hash.slice(1)).params,
+  ).toEqual({ key: "a b", name: "x" })
 })

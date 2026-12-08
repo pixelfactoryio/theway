@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { readFileSync } from "node:fs"
 import { join } from "node:path"
-import { linked, splitTask, wrapped } from "../src/dashboard/client/lib/change-edit"
+import { linked, wrapped } from "../src/dashboard/client/lib/change-edit"
 
 const CLIENT = join(import.meta.dirname, "..", "src", "dashboard", "client")
 
@@ -25,40 +25,4 @@ test("the formatting keys take precedence, prevent the default and stop the even
   expect(editor).toContain("preventDefault: true, stopPropagation: true")
   for (const key of ["Mod-b", "Mod-i", "Mod-e", "Mod-k"]) expect(editor).toContain(`"${key}"`)
   expect(editor).not.toMatch(/sonner|toast/)
-})
-
-test("the change page checks change.yaml through the server, and imports no YAML reader", () => {
-  const page = readFileSync(join(CLIENT, "pages", "change", "active.tsx"), "utf-8")
-  expect(page).not.toMatch(/core\/change-text"|from "yaml"/)
-  expect(page).toContain("writes.checkChange")
-})
-
-test("splitTask cuts a task at its first clause or sentence, outside code, within 160 characters", () => {
-  expect(splitTask("In `a.go` select the services: list the files, then pin them")).toEqual({
-    lead: "In `a.go` select the services",
-    detail: "list the files, then pin them",
-  })
-  expect(splitTask("Add the store; with tests")).toEqual({ lead: "Add the store", detail: "with tests" })
-  expect(splitTask("Wire the middleware. Keep the order.")).toEqual({
-    lead: "Wire the middleware.",
-    detail: "Keep the order.",
-  })
-  expect(splitTask("Set `key: value` in the file")).toEqual({ lead: "Set `key: value` in the file", detail: "" })
-  expect(splitTask("Return 429")).toEqual({ lead: "Return 429", detail: "" })
-  const long = `${"x".repeat(170)}: rest`
-  expect(splitTask(long)).toEqual({ lead: long, detail: "" })
-})
-
-test("splitTask falls back to the first ' (' or ', ' outside code, the lead at least 12 characters", () => {
-  expect(splitTask("Write `apps/package.json` (`name`, `private`) and the lockfile")).toEqual({
-    lead: "Write `apps/package.json`",
-    detail: "(`name`, `private`) and the lockfile",
-  })
-  expect(
-    splitTask("Move the handling into a helper shared with the unpin, then apply the order (files first)"),
-  ).toEqual({
-    lead: "Move the handling into a helper shared with the unpin",
-    detail: "then apply the order (files first)",
-  })
-  expect(splitTask("Add x, then y")).toEqual({ lead: "Add x, then y", detail: "" })
 })

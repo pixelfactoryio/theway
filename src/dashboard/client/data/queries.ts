@@ -1,8 +1,7 @@
-import { type QueryClient, type QueryKey, useQueries, useQuery, useQueryClient } from "@tanstack/react-query"
+import { type QueryClient, type QueryKey, useQuery, useQueryClient } from "@tanstack/react-query"
 import { useCallback, useMemo } from "react"
 
 import {
-  ChangeCheckSchema,
   type DashboardSettings,
   DashboardSettingsSchema,
   NewFileTextSchema,
@@ -10,7 +9,6 @@ import {
   WorkflowEditedSchema,
 } from "../../contract"
 import { failureOf, getJson, type Sent, sendJson } from "@/data/api"
-import { type ChangeList, ChangeDetailSchema, ChangeListSchema } from "@/lib/changes"
 import {
   CheckBodySchema,
   FileBodySchema,
@@ -37,23 +35,15 @@ const historyOf = (file: string): string => `${file}/history`
 /** The version `id` of the file at the API route `file`. */
 const versionOf = (file: string, id: string): string => `${historyOf(file)}/${enc(id)}`
 
-/** A change's API route. */
-const changeOf = (key: string, id: string): string => `/api/projects/${enc(key)}/changes/${enc(id)}`
-
 /** Every API route the client reads or writes, each parameter encoded. */
 export const apiPath = {
   projects: "/api/projects",
-  changes: (key: string): string => `/api/projects/${enc(key)}/changes`,
-  change: changeOf,
-  archived: (key: string, dir: string): string => `/api/projects/${enc(key)}/changes/archive/${enc(dir)}`,
-  changeFile: (key: string, id: string, name: string): string => `${changeOf(key, id)}/files/${enc(name)}`,
   workflows: "/api/workflows",
   prompts: "/api/prompts",
   file: fileOf,
   check: "/api/check",
   editWorkflow: "/api/workflows/edit",
   newFileText: "/api/new-file-text",
-  checkChange: "/api/changes/check",
   history: (kind: FileKind, project: string | null, name: string): string => historyOf(fileOf(kind, project, name)),
   version: (kind: FileKind, project: string | null, name: string, id: string): string =>
     versionOf(fileOf(kind, project, name), id),
@@ -63,11 +53,9 @@ export const apiPath = {
   events: "/api/events",
 } as const
 
-/** Every query key; `path` is the API route the query reads (a file's or a change's). */
+/** Every query key; `path` is the API route the query reads (a file's). */
 export const queryKeys = {
   projects: () => ["projects"] as const,
-  changes: (key: string) => ["changes", key] as const,
-  change: (path: string) => ["change", path] as const,
   workflows: () => ["workflows"] as const,
   prompts: () => ["prompts"] as const,
   file: (path: string) => ["file", path] as const,
@@ -76,62 +64,12 @@ export const queryKeys = {
   settings: () => ["dashboard-settings"] as const,
 }
 
-/** The settings while none are known: nothing pinned, grouped, opened or dismissed. */
-export const NO_SETTINGS: DashboardSettings = { pinned: [], groups: [], recent: [], dismissed: [] }
+/** The settings while none are known: nothing pinned, grouped or dismissed. */
+export const NO_SETTINGS: DashboardSettings = { pinned: [], groups: [], dismissed: [] }
 
 /** `GET /api/projects`. */
 export function useProjects() {
   return useQuery({ queryKey: queryKeys.projects(), queryFn: () => getJson(apiPath.projects, ProjectListSchema) })
-}
-
-/** Each project's change list (`GET /api/projects/:key/changes` of each of `keys`) and how their loads went. */
-export type ChangeLists = {
-  /** The loaded lists, in `keys` order. */
-  lists: Map<string, ChangeList>
-  /** A list is loading. */
-  pending: boolean
-  /** The keys whose list failed. */
-  failed: string[]
-  /** Every list has loaded. */
-  complete: boolean
-}
-
-/** The change lists of `keys`; see `ChangeLists`. */
-export function useChangeLists(keys: readonly string[]): ChangeLists {
-  const results = useQueries({
-    queries: keys.map((key) => ({
-      queryKey: queryKeys.changes(key),
-      queryFn: () => getJson(apiPath.changes(key), ChangeListSchema),
-    })),
-  })
-  const lists = new Map<string, ChangeList>()
-  const failed: string[] = []
-  results.forEach((r, i) => {
-    const key = keys[i] as string
-    if (r.data !== undefined) lists.set(key, r.data)
-    else if (r.isError) failed.push(key)
-  })
-  return {
-    lists,
-    pending: results.some((r) => r.isPending),
-    failed,
-    complete: results.every((r) => r.data !== undefined),
-  }
-}
-
-/** One project's change list, `GET /api/projects/:key/changes`, read while `enabled`. */
-export function useChangeList(key: string, enabled: boolean) {
-  return useQuery({
-    queryKey: queryKeys.changes(key),
-    queryFn: () => getJson(apiPath.changes(key), ChangeListSchema),
-    enabled,
-  })
-}
-
-/** An active change (`{ id }`) or an archived one (`{ dir }`): `GET /api/projects/:key/changes/…`. */
-export function useChange(key: string, ref: { id: string } | { dir: string }) {
-  const path = "dir" in ref ? apiPath.archived(key, ref.dir) : apiPath.change(key, ref.id)
-  return useQuery({ queryKey: queryKeys.change(path), queryFn: () => getJson(path, ChangeDetailSchema) })
 }
 
 /** `GET /api/workflows`. */
@@ -177,7 +115,7 @@ export function useSettingsQuery() {
   })
 }
 
-/** `GET /api/dashboard`: the sidebar's pins, groups, recents and dismissed suggestions, kept in the theway home. */
+/** `GET /api/dashboard`: the pins, groups and dismissed suggestions, kept in the theway home. */
 export function useSettings(): DashboardSettings {
   return useSettingsQuery().data ?? NO_SETTINGS
 }
@@ -226,9 +164,6 @@ export function writes(client: QueryClient) {
     newFileText: (kind: FileKind, description: string) =>
       sendJson("POST", apiPath.newFileText, { kind, description }, NewFileTextSchema),
 
-    /** `POST /api/changes/check`: the lines of a `change.yaml` text. */
-    checkChange: (text: string) => sendJson("POST", apiPath.checkChange, { text }, ChangeCheckSchema),
-
     /** `PUT` of a workflow or prompt file against its version `base` (`null`: the file is absent, and is created). */
     saveFile: async (kind: FileKind, project: string | null, name: string, text: string, base: string | null) => {
       const path = apiPath.file(kind, project, name)
@@ -248,15 +183,6 @@ export function writes(client: QueryClient) {
         await sendJson("POST", apiPath.restore(kind, project, name, id), { base }, SavedSchema),
         fileKeys(apiPath.file(kind, project, name)),
       ),
-
-    /** `PUT` of one file of an active change against its version `base` (`null`: the file is absent, and is created). */
-    saveChangeFile: async (key: string, id: string, name: string, text: string, base: string | null) =>
-      refresh(await sendJson("PUT", apiPath.changeFile(key, id, name), { text, base }, SavedSchema), [
-        // The change itself too: its panel shows the change as saved.
-        queryKeys.change(apiPath.change(key, id)),
-        queryKeys.changes(key),
-        queryKeys.projects(),
-      ]),
 
     /**
      * Writes the settings `edit` makes of the current ones (`PUT /api/dashboard`), shown at once and kept when the

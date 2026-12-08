@@ -1,16 +1,5 @@
-import { cn } from "cn"
-import {
-  ArrowUpRightIcon,
-  FolderIcon,
-  FoldersIcon,
-  LayoutGridIcon,
-  MoreHorizontalIcon,
-  PlusIcon,
-  StarIcon,
-  XIcon,
-} from "lucide-react"
+import { FolderIcon, FoldersIcon, LayoutGridIcon, MoreHorizontalIcon, PlusIcon, StarIcon, XIcon } from "lucide-react"
 import { type FormEvent, type ReactNode, useMemo, useState } from "react"
-import { useLocation } from "wouter"
 
 import { EmptyNote } from "@/components/empty-note"
 import { type BarField, FilterBar, NoMatch, useListFilter } from "@/components/filter-bar"
@@ -33,16 +22,13 @@ import {
 import { Input } from "@/components/ui/input"
 import { ScrollBody, useProjectsGate } from "@/components/workspace-rows"
 import { DIALOG_TITLE } from "@/components/ui-classes"
-import { type DashboardSettings, useChangeLists, useLabel, useSettings, useWrites } from "@/data/queries"
+import { type DashboardSettings, useLabel, useSettings, useWrites } from "@/data/queries"
 import { isNarrowed, NO_FILTER, NONE, passesAll, valueCounts } from "@/lib/list-filter"
 import { to } from "@/lib/routes"
 import {
   allEntries,
   countOf,
   type Entry,
-  inProgress,
-  latest,
-  notStarted,
   PROJECT_FIELDS,
   projectTree,
   projectValues,
@@ -112,32 +98,22 @@ function NameDialog({
 /** A pending name request: a new group of `keys`, or renaming group `id`. */
 type Naming = { kind: "new"; keys: string[] } | { kind: "rename"; id: string; name: string } | null
 
-/** All projects' columns: In progress, Not started and Last archived, then a row's actions. */
-const COLUMNS: ListColumn[] = [
-  { id: "inProgress", title: "In progress", className: COLUMN.count, align: "end" },
-  { id: "notStarted", title: "Not started", className: COLUMN.count, align: "end" },
-  { id: "lastArchived", title: "Last archived", className: COLUMN.count, align: "end" },
-  { id: "actions", title: "", className: COLUMN.actions, align: "end" },
-]
-
-/** A count of All projects: the ink while there is any, the secondary ink at zero. */
-const Count = ({ n }: { n: number }) => <span className={cn(n > 0 && "text-foreground")}>{n}</span>
+/** All projects' columns: a row's actions. */
+const COLUMNS: ListColumn[] = [{ id: "actions", title: "", className: COLUMN.actions, align: "end" }]
 
 const PROJECT_FIELD_LABEL: Record<(typeof PROJECT_FIELDS)[number], string> = { group: "Group", pinned: "Pinned" }
 
 /**
- * `#/projects`: every group and every project in none, the most recently archived first, one line each. A group is a
- * row that opens to its projects, indented beneath it, as a series does on Now; this browser remembers which are open.
+ * `#/projects`: every group and every project in none, by name, one line each. A group is a row that opens to its
+ * projects, indented beneath it; this browser remembers which are open. A project's row opens its workflows.
  */
 export function ProjectsPage() {
   const { projects, gate } = useProjectsGate()
   const list = useMemo(() => projects ?? [], [projects])
   const settings = useSettings()
   const edit = useWrites().editSettings
-  const { lists } = useChangeLists(list.map((p) => p.key))
   const [filter, setFilter] = useListFilter("projects", PROJECT_FIELDS)
   const choices = useCollapsed("projects")
-  const [, navigate] = useLocation()
   const [naming, setNaming] = useState<Naming>(null)
   const [error, setError] = useState<string | null>(null)
   /** The group last ungrouped, with the settings before it, for Undo; dropped by any other save. */
@@ -153,8 +129,7 @@ export function ProjectsPage() {
   }
   const label = useLabel()
   const valuesOf = (key: string, field: string) => projectValues(settings, key, field)
-  const byLatest = (a: string, b: string) =>
-    latest(lists, [b]).localeCompare(latest(lists, [a])) || label(a).localeCompare(label(b))
+  const byLabel = (a: string, b: string) => label(a).localeCompare(label(b))
   const needle = filter.q.trim().toLowerCase()
   const holds = (text: string) => text.toLowerCase().includes(needle)
   // Each entry with the projects the search keeps: a group's matching projects, or all of them when its name matches.
@@ -165,11 +140,9 @@ export function ProjectsPage() {
   const searchedKeys = searched.flatMap(({ keys }) => keys)
   // Then the projects the filters keep; an entry with none left is not listed.
   const entries = searched
-    .map(({ e, keys }) => ({ e, keys: keys.filter((k) => passesAll(k, filter.rules, valuesOf)).sort(byLatest) }))
+    .map(({ e, keys }) => ({ e, keys: keys.filter((k) => passesAll(k, filter.rules, valuesOf)).sort(byLabel) }))
     .filter(({ keys }) => keys.length > 0)
-    .sort(
-      (a, b) => latest(lists, b.e.keys).localeCompare(latest(lists, a.e.keys)) || a.e.label.localeCompare(b.e.label),
-    )
+    .sort((a, b) => a.e.label.localeCompare(b.e.label))
   const suggested = suggestions(list, settings)
   const shown = entries.reduce((n, { keys }) => n + keys.length, 0)
   const fields: BarField[] = PROJECT_FIELDS.map((id) => ({
@@ -203,11 +176,6 @@ export function ProjectsPage() {
       <DropdownMenuContent align="end" className="w-52">
         {e.kind === "group" && key === null ? (
           <>
-            <DropdownMenuItem onClick={() => navigate(e.href)}>
-              <ArrowUpRightIcon aria-hidden="true" />
-              Open group
-            </DropdownMenuItem>
-            <DropdownMenuSeparator />
             <DropdownMenuItem
               onClick={() => setNaming({ kind: "rename", id: e.id.slice("group:".length), name: e.label })}
             >
@@ -266,20 +234,8 @@ export function ProjectsPage() {
       <span className="max-w-max min-w-0 grow basis-0 truncate text-xs text-muted-foreground">{folder}</span>
     )
   }
-  const cells = (keys: readonly string[], actions: ReactNode) =>
-    COLUMNS.map((column) => ({
-      column,
-      content:
-        column.id === "inProgress" ? (
-          <Count n={inProgress(lists, keys)} />
-        ) : column.id === "notStarted" ? (
-          <Count n={notStarted(lists, keys)} />
-        ) : column.id === "lastArchived" ? (
-          latest(lists, keys) || "–"
-        ) : (
-          <RowActions>{actions}</RowActions>
-        ),
-    }))
+  const cells = (actions: ReactNode) =>
+    COLUMNS.map((column) => ({ column, content: <RowActions>{actions}</RowActions> }))
 
   return (
     <>
@@ -360,10 +316,10 @@ export function ProjectsPage() {
                     return (
                       <ListRow
                         key={r.id}
-                        head={{ href: to.project(r.key) }}
+                        head={{ href: to.workflows(r.key) }}
                         icon={<ProjectMark label={label(r.key)} />}
                         meta={path(r.key)}
-                        cells={cells(r.keys, [
+                        cells={cells([
                           ...(r.entry.kind === "project" ? [<span key="pin">{pin(r.entry)}</span>] : []),
                           <span key="menu">{menu(r.entry, r.key)}</span>,
                         ])}
@@ -382,7 +338,7 @@ export function ProjectsPage() {
                           {countOf(r.keys.length, "project")}
                         </span>
                       }
-                      cells={cells(r.keys, [
+                      cells={cells([
                         <span key="pin">{pin(r.entry)}</span>,
                         <span key="menu">{menu(r.entry, null)}</span>,
                       ])}
@@ -394,10 +350,10 @@ export function ProjectsPage() {
                           <ListRow
                             key={m.id}
                             member
-                            head={{ href: to.project(m.key as string) }}
+                            head={{ href: to.workflows(m.key as string) }}
                             icon={<FolderIcon aria-hidden="true" className="size-3.5 shrink-0 text-muted-foreground" />}
                             meta={path(m.key as string)}
-                            cells={cells(m.keys, <span>{menu(m.entry, m.key)}</span>)}
+                            cells={cells(<span>{menu(m.entry, m.key)}</span>)}
                           >
                             {label(m.key as string)}
                           </ListRow>

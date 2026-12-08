@@ -5,10 +5,10 @@ use serde_json::{Map, Value as Json, json};
 use std::fs;
 
 use crate::ids::{ProjectKey, PromptName, StepFileName, WorkflowName};
+use crate::io::sha256;
 use crate::io::{Overlay, is_file, read_bytes};
 use crate::language::RemoteFiles;
 use crate::language::schema::remote_ref;
-use crate::store::files::sha256;
 use crate::yaml::text::{Doc, Node};
 
 use crate::dashboard::context::{Answer, Ctx};

@@ -3,7 +3,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
 use crate::ids::{ChangeId, ProjectKey};
-use crate::store::files::{file_store, sha256};
+use crate::io::sha256;
+use crate::store::files::file_store;
 use crate::store::{
     ArchiveEntry, ChangeListing, ChangeRef, ChangeStore, StoreCode, StoreError, WriteResult,
 };
@@ -80,20 +81,6 @@ fn is_root(dir: &Path) -> bool {
     let uid = fs::metadata(&probe).expect("stat").uid();
     fs::remove_file(&probe).expect("rm");
     uid == 0
-}
-
-#[test]
-fn project_keys_lists_the_non_hidden_project_folders_whose_name_is_a_valid_key_sorted() {
-    let (_t, h) = home();
-    assert_eq!(file_store(&h).project_keys(), Vec::<ProjectKey>::new());
-    for n in ["-b", "-a", ".hidden", "ab"] {
-        fs::create_dir_all(h.join("projects").join(n)).expect("mkdir");
-    }
-    put(&h.join("projects").join("-file"), "x");
-    assert_eq!(
-        file_store(&h).project_keys(),
-        ["-a", "-b", "ab"].map(ProjectKey::of)
-    );
 }
 
 #[test]

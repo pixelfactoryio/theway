@@ -209,6 +209,13 @@ fn check_doc(doc: &Doc<'_>) -> ChangeCheck {
 
 /// The status of an active change, as the API names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only the tests use it since the dashboard stopped reading changes"
+    )
+)]
 pub enum ActiveStatus {
     Invalid,
     InProgress,
@@ -217,6 +224,13 @@ pub enum ActiveStatus {
 }
 
 impl ActiveStatus {
+    #[cfg_attr(
+        not(test),
+        expect(
+            dead_code,
+            reason = "only the tests use it since the dashboard stopped reading changes"
+        )
+    )]
     pub fn as_str(self) -> &'static str {
         match self {
             ActiveStatus::Invalid => "invalid",
@@ -228,6 +242,13 @@ impl ActiveStatus {
 }
 
 /// The status of an active change from its check: Invalid, Ready to archive, Not started, else In progress.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only the tests use it since the dashboard stopped reading changes"
+    )
+)]
 pub fn change_status(result: &ChangeCheck) -> ActiveStatus {
     let Ok(change) = result else {
         return ActiveStatus::Invalid;
@@ -245,6 +266,13 @@ pub fn change_status(result: &ChangeCheck) -> ActiveStatus {
 
 /// The start line of the node `segments` names in the document: a key's, a list item's; with `map`, the map's at the
 /// path.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only the tests use it since the dashboard stopped reading changes"
+    )
+)]
 fn start_of(doc: &Doc<'_>, segments: &[Segment], map: bool) -> Option<usize> {
     let root = doc.root.as_ref()?;
     let mut node = root;
@@ -272,6 +300,13 @@ fn start_of(doc: &Doc<'_>, segments: &[Segment], map: bool) -> Option<usize> {
 
 /// One issue of a `change.yaml`, with the 1-based line it names.
 #[derive(Clone, Debug, PartialEq, Eq)]
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only the tests use it since the dashboard stopped reading changes"
+    )
+)]
 pub struct TextError {
     pub text: String,
     pub line: Option<usize>,
@@ -280,6 +315,13 @@ pub struct TextError {
 /// The issues of `check_change_text(text)`, each with the 1-based line of the YAML node its path names, `None` when
 /// it names none: an invalid YAML on its error's line, `<path>.<key>: is required` on the map at `<path>` (the root's
 /// first line for a root key).
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "only the tests use it since the dashboard stopped reading changes"
+    )
+)]
 pub fn change_text_errors(text: &str) -> Vec<TextError> {
     let doc = Doc::parse(text);
     let Err(issues) = check_doc(&doc) else {

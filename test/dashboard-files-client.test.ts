@@ -280,7 +280,7 @@ test("a file's line count is its line breaks, and one more when it does not end 
 test("every file a page edits is the one file editor, which alone mounts the code view and its status bar", () => {
   const client = join(import.meta.dirname, "..", "src", "dashboard", "client")
   const read = (file: string) => readFileSync(join(client, file), "utf-8")
-  for (const page of ["pages/workflow/page.tsx", "pages/change/active.tsx", "pages/prompt/page.tsx"]) {
+  for (const page of ["pages/workflow/page.tsx", "pages/prompt/page.tsx"]) {
     expect([page, read(page).includes("<FileEditor")]).toEqual([page, true])
     expect([page, read(page).includes("<SaveControls")]).toEqual([page, true])
     expect([page, /EditableCodeView|<LiveMarkdown|<DraftStatus/.test(read(page))]).toEqual([page, false])
@@ -290,16 +290,11 @@ test("every file a page edits is the one file editor, which alone mounts the cod
 test("every item page passes its title once to the shared frame, and History is one tab", () => {
   const client = join(import.meta.dirname, "..", "src", "dashboard", "client")
   const read = (file: string) => readFileSync(join(client, file), "utf-8")
-  // No page pads a title of its own: its `ItemHeading` or `ChangeHeading` is the frame's `heading`, above every view.
-  for (const page of [
-    "pages/workflow/page.tsx",
-    "pages/prompt/page.tsx",
-    "pages/change/active.tsx",
-    "pages/change/archived.tsx",
-  ]) {
+  // No page pads a title of its own: its `ItemHeading` is the frame's `heading`, above every view.
+  for (const page of ["pages/workflow/page.tsx", "pages/prompt/page.tsx"]) {
     const text = read(page)
     expect([page, /PROSE_COLUMN\}>\{(title|heading)\}|pt-4 pb-3|pt-5 pb-3|pt-10/.test(text)]).toEqual([page, false])
-    for (const match of text.matchAll(/<(ItemHeading|ChangeHeading)\b/g)) {
+    for (const match of text.matchAll(/<ItemHeading\b/g)) {
       const before = text.slice(0, match.index).trimEnd()
       expect([page, match[0], /\bheading=\{[^{}]*$/.test(before)]).toEqual([page, match[0], true])
     }
@@ -328,10 +323,5 @@ test("files are edited whole; the workflow canvas's Markdown values use the one 
   // The shared field edits the workflow's Markdown values on its canvas.
   expect(read("components/markdown-field.tsx")).toContain("<LiveMarkdown")
   expect(read("components/workflow-fields.tsx")).toContain("<MarkdownField")
-  // A change's tasks and description have no field of their own: they are edited in change.yaml.
-  for (const file of ["components/task-list.tsx", "components/change-header.tsx"])
-    expect([file, read(file).includes("<MarkdownField")]).toEqual([file, false])
   expect(read("components/workflow-panel.tsx").match(/<DraftMarkdown\b/g)?.length).toBe(2)
-  for (const file of ["components/task-list.tsx", "components/change-header.tsx"])
-    expect([file, /\bApply\b|<Textarea|<Input\b/.test(read(file))]).toEqual([file, false])
 })
