@@ -1,11 +1,9 @@
 version: theway.workflow/v1beta1
 description: The tasks done inline in your session, on the working tree, nothing committed
-default: true
 inputs:
   change:
     description: The change to implement
     required: true
-    type: change
 runs-on: session
 steps:
   - uses: prompts/implement.md

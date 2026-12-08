@@ -46,7 +46,7 @@ export function fileMatches(file: { name: string; description?: string | null },
 export const PROMPT_FIELDS = ["kind", "applies", "model", "usedBy", "status"] as const
 
 /** The filter fields of the Workflows page, in the bar's order. */
-export const WORKFLOW_FIELDS = ["applies", "runsOn", "default", "usesPrompt", "status"] as const
+export const WORKFLOW_FIELDS = ["applies", "runsOn", "usesPrompt", "status"] as const
 
 /** The Applies to value of a global file. */
 export const GLOBAL = "global"
@@ -88,7 +88,6 @@ export function promptsByWorkflow(prompts: readonly PromptRow[]): Map<string, st
 export function workflowValues(row: WorkflowRow, field: string, uses: ReadonlyMap<string, string[]>): string[] {
   if (field === "applies") return [row.project ?? GLOBAL]
   if (field === "runsOn") return [row.runsOn ?? NONE]
-  if (field === "default") return [row.default ? "yes" : "no"]
   if (field === "usesPrompt") {
     const prompts = uses.get(fileValue(row.name, row.project)) ?? []
     return prompts.length === 0 ? [NONE] : prompts

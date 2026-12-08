@@ -4,7 +4,7 @@ use indexmap::IndexMap;
 use serde::Serialize;
 use std::path::PathBuf;
 
-use crate::language::schema::{InputKind, Matrix, RunsOn};
+use crate::language::schema::{Matrix, RunsOn};
 use crate::yaml::text::Value;
 
 /// A workflow input as declared, with its value: set when the document is resolved, else `None`. `pattern` is the
@@ -14,8 +14,6 @@ pub struct ResolvedInput {
     pub description: String,
     pub required: bool,
     pub default: Option<String>,
-    #[serde(rename = "type")]
-    pub kind: InputKind,
     pub pattern: Option<String>,
     pub each: bool,
     pub value: Option<String>,
@@ -73,7 +71,6 @@ pub struct ResolvedWorkflow {
     pub description: String,
     pub file: String,
     pub uses: Option<String>,
-    pub default: bool,
     pub inputs: IndexMap<String, ResolvedInput>,
     pub runs_on: RunsOn,
     pub resolved: bool,

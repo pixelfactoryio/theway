@@ -188,7 +188,6 @@ pub fn workflow_form(doc: &Doc<'_>) -> Option<Json> {
                     return json!({
                         "name": name,
                         "editable": editable,
-                        "type": "text",
                         "description": if editable { json!("") } else { Json::Null },
                         "required": if editable { json!(false) } else { Json::Null },
                         "default": if editable { json!("") } else { Json::Null },
@@ -202,15 +201,9 @@ pub fn workflow_form(doc: &Doc<'_>) -> Option<Json> {
                         _ => Json::Null,
                     }
                 };
-                let kind = if d.has("type") {
-                    select_value(doc, d.get("type"), true).map_or(Json::Null, Json::String)
-                } else {
-                    json!("text")
-                };
                 json!({
                     "name": name,
                     "editable": true,
-                    "type": kind,
                     "description": text_value(d.get("description")),
                     "required": required,
                     "default": text_value(d.get("default")),
@@ -219,18 +212,9 @@ pub fn workflow_form(doc: &Doc<'_>) -> Option<Json> {
             .collect(),
         _ => Vec::new(),
     };
-    let default = if !root.has("default") {
-        json!(false)
-    } else {
-        match root.get("default").and_then(Node::scalar) {
-            Some(Value::Bool(b)) => json!(b),
-            _ => Json::Null,
-        }
-    };
     Some(json!({
         "description": text_value(root.get("description")),
         "runsOn": select_value(doc, root.get("runs-on"), root.has("runs-on")),
-        "default": default,
         "inputsEditable": inputs_editable,
         "inputs": list,
     }))

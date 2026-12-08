@@ -7,7 +7,7 @@ use crate::ids::ProjectKey;
 use crate::language::schema::remote_workflow_ref;
 use crate::yaml::text::{Doc, Node};
 
-use super::draw::{draw_workflow, is_default_text};
+use super::draw::draw_workflow;
 use super::form::{step_form, workflow_form};
 
 /// The root `uses` of a workflow's parsed text when it names a workflow of another repository, else `None`.
@@ -51,7 +51,6 @@ pub fn workflow_view(
     json!({
         "drawing": drawing,
         "reason": reason,
-        "default": is_default_text(&doc),
         "anchors": Doc::has_anchors(text),
         "form": workflow_form(&doc),
         "steps": steps,

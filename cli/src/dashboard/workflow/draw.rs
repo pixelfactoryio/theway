@@ -9,7 +9,7 @@ use std::sync::LazyLock;
 use crate::dashboard::find_prompt::{PromptHead, RemoteHeads, find_prompt};
 use crate::ids::ProjectKey;
 use crate::language::schema::{
-    RunsOn, VERSION, is_default_workflow, matrix_of, prompt_ref, remote_prompt_ref, step_runs_on,
+    RunsOn, VERSION, matrix_of, prompt_ref, remote_prompt_ref, step_runs_on,
 };
 use crate::yaml::text::{Doc, Node, Value, key_text};
 
@@ -186,21 +186,6 @@ fn split_lines(lines: &[String]) -> Split {
     s
 }
 
-/// Whether a workflow's parsed text sets the default, as the Workflows table reads it: its YAML parses, its root is a map,
-/// its `version` is `theway.workflow/v1beta1` and its `default` is `true`, whatever its `steps`.
-pub fn is_default_text(doc: &Doc<'_>) -> bool {
-    if doc.error().is_some() {
-        return false;
-    }
-    match &doc.root {
-        Some(root) if root.is_map() => is_default_workflow(
-            root.get("version").and_then(Node::scalar),
-            root.get("default").and_then(Node::scalar),
-        ),
-        _ => false,
-    }
-}
-
 /// The drawing of a workflow's parsed text as JSON, or the reason it cannot be drawn: its YAML does not parse, its root is
 /// not a map, its `version` is not `theway.workflow/v1beta1`, or its `steps` is present and neither null nor a list.
 /// `lines` are the file's check lines (each without its own file's prefix); `prompts` the prompts list, `remote` the
@@ -272,7 +257,6 @@ pub fn draw_workflow(
                 let field = |key: &str| if d.is_map() { d.get(key) } else { None };
                 json!({
                     "name": name,
-                    "type": field("type").and_then(Node::str).unwrap_or("text"),
                     "required": matches!(field("required").and_then(Node::scalar), Some(Value::Bool(true))),
                     "default": field("default").and_then(Node::str),
                     "description": field("description").and_then(Node::str).unwrap_or(""),
@@ -428,7 +412,6 @@ pub fn draw_workflow(
         "steps": steps,
         "description": text_of("description"),
         "runsOn": text_of("runs-on"),
-        "default": matches!(root.get("default").and_then(Node::scalar), Some(Value::Bool(true))),
         "inputFields": input_fields,
     }))
 }

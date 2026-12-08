@@ -12,7 +12,6 @@ import { useFileDraft } from "@/components/file-draft"
 import { SavedStatus, UNKNOWN_FILE } from "@/components/file-page"
 import { PageLoading, PageUnknown } from "@/components/page-states"
 import { HistoryTab, useHistoryTab } from "@/components/history"
-import { RowChip } from "@/components/list-kit"
 import { PropertyCard, PropertyCards, PropertyList, PropertyRow } from "@/components/property-card"
 import { usePanelOpen } from "@/components/record-panel"
 import { StatusPill } from "@/components/status"
@@ -127,8 +126,6 @@ export function WorkflowPage({ project, name, tab }: { project: string | null; n
   const drawn: { drawing: Drawing } | { reason: string } | null =
     view === null ? null : view.drawing !== null ? { drawing: view.drawing } : { reason: view.reason ?? "" }
   const drawing = view?.drawing ?? null
-  // From the text, not the drawing: a default file that cannot be drawn still carries its badge.
-  const isDefault = view?.default ?? false
 
   // The Editor tab shows the draft's own view: a text typed on the YAML tab is checked at once when the tab opens.
   const { flush, recheck, current } = draft
@@ -355,7 +352,7 @@ export function WorkflowPage({ project, name, tab }: { project: string | null; n
   const shownStatus = fileStatus(errors.length)
   const panel = (
     <PropertyCards>
-      <StatusCard {...shownStatus} action={isDefault ? <RowChip>default</RowChip> : undefined} />
+      <StatusCard {...shownStatus} />
       {history ? (
         historyTab.panel
       ) : (

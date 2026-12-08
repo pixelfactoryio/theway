@@ -117,20 +117,19 @@ const pointer: Drawing = {
   steps: [],
   description: "Ship a change",
   runsOn: null,
-  default: false,
   inputFields: [],
 }
 
 test("the read-only Workflow card of a pointer has a Uses row with its ref and no Runs on or Inputs row", () => {
   const ref = "acme/tools/workflows/ship.yaml@v1"
   expect(text(renderToStaticMarkup(<WorkflowPanel drawing={pointer} uses={ref} />))).toBe(
-    `Workflow Description Ship a change Uses ${ref} Default No`,
+    `Workflow Description Ship a change Uses ${ref}`,
   )
   expect(renderToStaticMarkup(<WorkflowPanel drawing={pointer} uses={ref} />)).toContain(
     `<code class="font-mono text-xs break-all">${ref}</code>`,
   )
   expect(text(renderToStaticMarkup(<WorkflowPanel drawing={pointer} />))).toBe(
-    "Workflow Description Ship a change Runs on – Default No Inputs –",
+    "Workflow Description Ship a change Runs on – Inputs –",
   )
 })
 

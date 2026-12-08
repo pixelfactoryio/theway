@@ -138,7 +138,7 @@ pub(super) fn remove_input(text: &str, name: &str) -> String {
     })
 }
 
-/// Sets a field of input `name`: `type: text`, `required: false` and an empty `default` remove their key,
+/// Sets a field of input `name`: `required: false` and an empty `default` remove their key,
 /// `description` is always written, and turning `required` on removes `default`. A null declaration becomes a block
 /// map.
 pub(super) fn set_input_field(text: &str, name: &str, key: InputKey, value: &FieldValue) -> String {
@@ -171,7 +171,6 @@ pub(super) fn set_input_field(text: &str, name: &str, key: InputKey, value: &Fie
 /// Sets one field of a declaration map, as `set_input_field` says.
 fn set_field(d: &Mapping, key: InputKey, value: &FieldValue) -> Result<(), NoEdit> {
     let field = match key {
-        InputKey::Type => "type",
         InputKey::Description => "description",
         InputKey::Required => "required",
         InputKey::Default => "default",
@@ -192,13 +191,6 @@ fn set_field(d: &Mapping, key: InputKey, value: &FieldValue) -> Result<(), NoEdi
                 d.remove("default");
             } else {
                 d.remove("required");
-            }
-        }
-        InputKey::Type => {
-            if *value == FieldValue::Text("text".to_string()) {
-                d.remove("type");
-            } else {
-                write("type");
             }
         }
         InputKey::Default => {

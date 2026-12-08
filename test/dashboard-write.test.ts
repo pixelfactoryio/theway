@@ -248,65 +248,20 @@ test("check of a prompt gives its lines and the header fields a row gives, read 
   expect(reference.body).toEqual({ errors: [], header: false, description: null, model: null, inputs: [] })
 })
 
-test("a second default: both global files carry the line on their default key, in check, the file and the list routes", async () => {
+test("a workflow that sets default gets its unknown-key line on that key, in check, the file and the list routes", async () => {
   const h = home()
   put(join(h, "workflows", "agents.yaml"), flow("Agents", "default: true\n"))
-  put(join(h, "workflows", "other.yaml"), flow("Other", "default: true\n"))
-  const line = "workflows/agents.yaml and workflows/other.yaml both set default: true"
-  for (const name of ["agents", "other"]) {
-    const file = await get(h, `/api/workflows/global/${name}`)
-    expect(file.body.errors).toEqual([{ text: line, line: 4 }])
-  }
+  const line = "default: unknown key"
+  expect((await get(h, "/api/workflows/global/agents")).body.errors).toEqual([{ text: line, line: 4 }])
   const rows = (await get(h, "/api/workflows")).body.workflows as Record<string, unknown>[]
-  expect(rows.map((r) => [r.name, r.errors])).toEqual([
-    ["agents", [line]],
-    ["other", [line]],
-  ])
-  // The draft counts: dropping the key in a draft of other clears it for that draft.
-  const cleared = await call(h, "POST", "/api/check", {
-    kind: "workflows",
-    project: null,
-    name: "other",
-    text: flow("Other"),
-  })
-  expect(cleared.body.errors).toEqual([])
-  const added = await call(h, "POST", "/api/check", {
-    kind: "workflows",
-    project: null,
-    name: "third",
-    text: flow("Third", "default: true\n"),
-  })
-  expect(added.body.errors).toEqual([
-    { text: "workflows/agents.yaml, workflows/other.yaml and workflows/third.yaml both set default: true", line: 4 },
-  ])
-})
-
-test("a second default: with a project's file and a global file, only the project's file carries it, naming both", async () => {
-  const h = home()
-  put(join(h, "workflows", "agents.yaml"), flow("Agents", "default: true\n"))
-  put(join(h, "projects", KEY, "workflows", "mine.yaml"), flow("Mine", "default: true\n"))
-  const line = `workflows/agents.yaml and projects/${KEY}/workflows/mine.yaml both set default: true`
-  expect((await get(h, `/api/workflows/projects/${KEY}/mine`)).body.errors).toEqual([{ text: line, line: 4 }])
-  expect((await get(h, "/api/workflows/global/agents")).body.errors).toEqual([])
-  const rows = (await get(h, "/api/workflows")).body.workflows as Record<string, unknown>[]
-  expect(rows.map((r) => [r.name, r.project, r.errors])).toEqual([
-    ["agents", null, []],
-    ["mine", KEY, [line]],
-  ])
+  expect(rows.map((r) => [r.name, r.errors, "default" in r])).toEqual([["agents", [line], false]])
   const checked = await call(h, "POST", "/api/check", {
-    kind: "workflows",
-    project: KEY,
-    name: "mine",
-    text: flow("Mine", "default: true\n"),
-  })
-  expect(checked.body.errors).toEqual([{ text: line, line: 4 }])
-  const global = await call(h, "POST", "/api/check", {
     kind: "workflows",
     project: null,
     name: "agents",
     text: flow("Agents", "default: true\n"),
   })
-  expect(global.body.errors).toEqual([])
+  expect(checked.body.errors).toEqual([{ text: line, line: 4 }])
 })
 
 const history = (h: string, project: string | null, kind: string, name: string): string =>

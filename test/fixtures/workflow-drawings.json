@@ -5,7 +5,6 @@
     "steps": [],
     "description": null,
     "runsOn": null,
-    "default": false,
     "inputFields": []
   },
   "[\"uses: prompts/a.md\",\"uses: prompts/b.md\\n    on-fail: prompts/fix.md\\n    tries: 2\",\"uses: prompts/c.md\"]": {
@@ -100,7 +99,6 @@
     ],
     "description": null,
     "runsOn": null,
-    "default": false,
     "inputFields": []
   }
 }

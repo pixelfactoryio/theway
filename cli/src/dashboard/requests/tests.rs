@@ -131,10 +131,6 @@ fn each_edit_kind_reads_its_own_fields_and_ignores_others() {
             },
         ),
         (
-            json!({ "kind": "default", "on": true }),
-            WorkflowEdit::Default { on: true },
-        ),
-        (
             json!({ "kind": "add-input", "extra": 1 }),
             WorkflowEdit::AddInput,
         ),
@@ -157,14 +153,6 @@ fn each_edit_kind_reads_its_own_fields_and_ignores_others() {
                 name: "a".to_string(),
                 key: InputKey::Required,
                 value: FieldValue::Bool(true),
-            },
-        ),
-        (
-            json!({ "kind": "input-field", "name": "a", "key": "type", "value": "change" }),
-            WorkflowEdit::InputField {
-                name: "a".to_string(),
-                key: InputKey::Type,
-                value: FieldValue::Text("change".to_string()),
             },
         ),
     ];
@@ -192,10 +180,11 @@ fn each_edit_kind_refuses_a_missing_field_or_one_of_another_type() {
         json!({ "kind": "on-fail-model", "index": 0, "value": 1 }),
         json!({ "kind": "tries", "index": 0, "tries": "3" }),
         json!({ "kind": "workflow-key", "key": "version", "value": "d" }),
-        json!({ "kind": "default" }),
+        json!({ "kind": "default", "on": true }),
         json!({ "kind": "rename-input", "from": "a" }),
         json!({ "kind": "remove-input" }),
         json!({ "kind": "input-field", "name": "a", "key": "required", "value": 1 }),
+        json!({ "kind": "input-field", "name": "a", "key": "type", "value": "change" }),
         json!({ "kind": "toString" }),
         json!({ "index": 0 }),
         json!([]),

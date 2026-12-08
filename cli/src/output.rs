@@ -52,11 +52,6 @@ pub fn info(message: &str) {
     stderr(&format!("theway: {message}\n"));
 }
 
-/// Writes a warning line, `theway: warning: <file>: <text>; ignored`.
-pub fn warn_loud(file: &str, text: &str) {
-    warning(&format!("{file}: {text}; ignored"));
-}
-
 /// Drops every warning.
 pub fn warn_quiet(_file: &str, _text: &str) {}
 

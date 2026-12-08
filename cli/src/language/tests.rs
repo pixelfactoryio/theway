@@ -6,7 +6,7 @@ use crate::ids::{Kind, ProjectKey, StepFileName, WorkflowName};
 use crate::io::shown;
 use crate::language::resolve::WorkflowError;
 use crate::language::{
-    FirstUse, Scope, list_prompt_files, list_workflow_files, marked_path, resolve_workflow_file,
+    FirstUse, Scope, list_prompt_files, list_workflow_files, resolve_workflow_file,
     resolve_workflow_ref,
 };
 use crate::step_files::{dirs_of, file_of, searched};
@@ -61,7 +61,6 @@ fn v1beta1_list_workflow_files_lists_the_four_workflows_and_a_v1_file_with_its_e
                 w.name.as_str(),
                 w.scope,
                 w.description.as_deref(),
-                w.default,
                 w.error.clone(),
                 w.errors.clone(),
             )
@@ -74,7 +73,6 @@ fn v1beta1_list_workflow_files_lists_the_four_workflows_and_a_v1_file_with_its_e
                 "agents",
                 Scope::Global,
                 Some("Implement, review and open the PR through agents"),
-                false,
                 None,
                 vec![]
             ),
@@ -84,7 +82,6 @@ fn v1beta1_list_workflow_files_lists_the_four_workflows_and_a_v1_file_with_its_e
                 Some(
                     "The tasks done inline in your session, on the working tree, nothing committed"
                 ),
-                true,
                 None,
                 vec![]
             ),
@@ -92,7 +89,6 @@ fn v1beta1_list_workflow_files_lists_the_four_workflows_and_a_v1_file_with_its_e
                 "engineering",
                 Scope::Global,
                 Some("Investigate a request and write its spec and tasks, then review them"),
-                false,
                 None,
                 vec![]
             ),
@@ -100,7 +96,6 @@ fn v1beta1_list_workflow_files_lists_the_four_workflows_and_a_v1_file_with_its_e
                 "engineering-light",
                 Scope::Global,
                 Some("A short spec and 1 to 3 tasks, reviewed by one grounding critic"),
-                false,
                 None,
                 vec![]
             ),
@@ -140,7 +135,6 @@ fn v1beta1_list_workflow_files_lists_the_four_workflows_and_a_v1_file_with_its_e
         (
             old.scope,
             old.description.as_deref(),
-            old.default,
             old.error.as_deref(),
             old.errors.clone(),
             old.doc.is_none()
@@ -148,7 +142,6 @@ fn v1beta1_list_workflow_files_lists_the_four_workflows_and_a_v1_file_with_its_e
         (
             Scope::Global,
             Some("Old"),
-            false,
             Some(line),
             vec![line.to_string()],
             true
@@ -340,26 +333,6 @@ fn v1beta1_the_null_key_reads_the_global_folders_only_a_key_reads_as_before() {
             dir.join("workflows").to_string_lossy()
         )]))
     );
-    assert_eq!(
-        marked_path(None, &WorkflowName::of("agents"), Scope::Global),
-        "workflows/agents.yaml"
-    );
-    assert_eq!(
-        marked_path(
-            Some(&ProjectKey::of("p")),
-            &WorkflowName::of("agents"),
-            Scope::Global
-        ),
-        "workflows/agents.yaml"
-    );
-    assert_eq!(
-        marked_path(
-            Some(&ProjectKey::of("p")),
-            &WorkflowName::of("agents"),
-            Scope::Project
-        ),
-        "projects/p/workflows/agents.yaml"
-    );
 }
 
 #[test]
@@ -522,36 +495,40 @@ fn a_pattern_that_is_not_a_non_empty_string_or_does_not_compile_is_refused_and_n
 }
 
 #[test]
-fn a_change_input_checks_the_change_id_first_and_the_pattern_only_on_a_value_that_passed_it() {
+fn default_is_an_unknown_key_of_a_workflow() {
     let (_t, dir) = fixture_home();
-    let c = |default: &str| {
-        format!("  c: {{description: c, type: change, pattern: '^add-'{default}}}\n")
-    };
-    assert_eq!(
-        inputs_of(&dir, &c(""), &[("c", "Bad_ID")]),
-        Err(vec![
-            "--input c: must be lowercase letters and digits in words separated by single hyphens"
-                .to_string()
-        ])
+    put(
+        &dir.join("workflows").join("t.yaml"),
+        "version: theway.workflow/v1beta1\ndescription: t\ndefault: true\nruns-on: agents\nsteps:\n  - uses: prompts/ci.md\n",
     );
     assert_eq!(
-        inputs_of(&dir, &c(""), &[("c", "fix-foo")]),
-        Err(vec!["--input c: must match ^add-".to_string()])
+        resolve_workflow_file(
+            &dir,
+            None,
+            &WorkflowName::of("t"),
+            &IndexMap::new(),
+            None,
+            None
+        )
+        .map_err(WorkflowError::lines),
+        Err(lines(&["default: unknown key"]))
     );
-    assert_eq!(
-        inputs_of(&dir, &c(""), &[("c", "add-foo")]).map(|i| i["c"].2.clone()),
-        Ok(Some("add-foo".to_string()))
-    );
-    assert_eq!(
-        inputs_of(&dir, &c(", default: Bad_ID"), &[]),
-        Err(lines(&[
-            "inputs.c: default must be lowercase letters and digits in words separated by single hyphens"
-        ]))
-    );
-    assert_eq!(
-        inputs_of(&dir, &c(", default: fix-foo"), &[]),
-        Err(lines(&["inputs.c: default must match pattern"]))
-    );
+}
+
+#[test]
+fn type_is_an_unknown_key_of_a_workflow_input_whatever_its_value() {
+    let (_t, dir) = fixture_home();
+    for value in ["text", "change"] {
+        assert_eq!(
+            inputs_of(
+                &dir,
+                &format!("  c: {{description: c, type: {value}}}\n"),
+                &[]
+            ),
+            Err(lines(&["inputs.c: unknown key type"])),
+            "{value}"
+        );
+    }
 }
 
 #[test]
@@ -569,7 +546,7 @@ fn the_input_line_of_a_pattern_comes_after_the_unknown_name_line_and_before_the_
 }
 
 #[test]
-fn each_is_a_boolean_set_by_one_input_at_most_and_never_beside_another_change_input() {
+fn each_is_a_boolean_set_by_one_input_at_most() {
     let (_t, dir) = fixture_home();
     assert_eq!(
         inputs_of(&dir, "  x: {description: x, each: true}\n", &[("x", "a")]),
@@ -604,37 +581,25 @@ fn each_is_a_boolean_set_by_one_input_at_most_and_never_beside_another_change_in
             "inputs.d: each is already set by input a",
         ]))
     );
-    // The first `type: change` input in file order is named, whether it comes before or after.
+    // An `each: true` input beside other inputs gets no line of its own.
     assert_eq!(
         inputs_of(
             &dir,
-            "  x: {description: x, each: true, default: v}\n  c: {description: c, type: change}\n  d: {description: d, type: change}\n",
+            "  x: {description: x, each: true, default: v}\n  c: {description: c}\n  d: {description: d, pattern: '^a'}\n",
             &[]
-        ),
-        Err(lines(&[
-            "inputs.x: each is refused beside the type: change input c"
-        ]))
-    );
-    // `each: true` on the change input itself is accepted.
-    assert_eq!(
-        inputs_of(
-            &dir,
-            "  c: {description: c, type: change, each: true}\n  x: {description: x}\n",
-            &[("c", "add-foo")]
         )
-        .map(|i| i["c"].1),
-        Ok(true)
+        .map(|i| i.values().map(|r| r.1).collect::<Vec<_>>()),
+        Ok(vec![true, false, false])
     );
     // An error line stays with its input, in file order.
     assert_eq!(
         inputs_of(
             &dir,
-            "  c: {description: c, type: change}\n  x: {description: x, each: true, pattern: ''}\n  y: {description: y, each: 1}\n",
+            "  c: {description: c}\n  x: {description: x, each: true, pattern: ''}\n  y: {description: y, each: 1}\n",
             &[]
         ),
         Err(lines(&[
             "inputs.x: pattern must be a non-empty string",
-            "inputs.x: each is refused beside the type: change input c",
             "inputs.y: each must be true or false",
         ]))
     );
@@ -996,7 +961,6 @@ inputs:
     pattern: ^(stable|beta)$
   change:
     description: ch
-    type: change
 runs-on: agents
 steps:
   - uses: prompts/tag.md
@@ -1071,16 +1035,9 @@ fn a_workflow_by_ref_resolves_from_the_cache_with_its_repository_root_on_every_s
             doc.name.as_str(),
             doc.file.clone(),
             doc.uses.clone(),
-            doc.description.as_str(),
-            doc.default
+            doc.description.as_str()
         ),
-        (
-            RELEASE,
-            shown(&file),
-            None,
-            "Tag and publish a release",
-            false
-        )
+        (RELEASE, shown(&file), None, "Tag and publish a release")
     );
     let rows: Vec<_> = doc
         .steps
@@ -1126,11 +1083,26 @@ fn a_workflow_by_ref_resolves_from_the_cache_with_its_repository_root_on_every_s
             "description",
             "file",
             "uses",
-            "default",
             "inputs",
             "runs_on",
             "resolved",
             "steps"
+        ]
+    );
+    let input: Vec<&String> = full["inputs"]["change"]
+        .as_object()
+        .expect("map")
+        .keys()
+        .collect();
+    assert_eq!(
+        input,
+        [
+            "description",
+            "required",
+            "default",
+            "pattern",
+            "each",
+            "value"
         ]
     );
 }
@@ -1198,10 +1170,9 @@ fn a_workflow_by_ref_gives_the_lines_of_the_lock_the_cache_and_its_own_check_und
 }
 
 #[test]
-fn a_pointer_resolves_as_its_target_with_its_own_name_file_description_and_default_and_its_presets()
-{
+fn a_pointer_resolves_as_its_target_with_its_own_name_file_and_description_and_its_presets() {
     let (_t, dir, _root) = release_home();
-    let text = format!("{POINTER}default: true\nwith:\n  channel: stable\n  version: 2\n");
+    let text = format!("{POINTER}with:\n  channel: stable\n  version: 2\n");
     let doc = pointer(&dir, &text, &[]).expect("resolves");
     assert_eq!(
         (
@@ -1209,7 +1180,6 @@ fn a_pointer_resolves_as_its_target_with_its_own_name_file_description_and_defau
             doc.file.clone(),
             doc.uses.as_deref(),
             doc.description.as_str(),
-            doc.default,
             doc.resolved
         ),
         (
@@ -1217,7 +1187,6 @@ fn a_pointer_resolves_as_its_target_with_its_own_name_file_description_and_defau
             shown(&dir.join("workflows").join("rel.yaml")),
             Some(RELEASE),
             "Release",
-            true,
             true
         )
     );
@@ -1253,15 +1222,15 @@ fn a_pointer_resolves_as_its_target_with_its_own_name_file_description_and_defau
         ),
         (Some("beta"), "Tag beta, see notes/tag.md.\n")
     );
-    // A pointer setting default is listed as a default workflow, with its document.
+    // A pointer is listed with its document.
     let listed = list_workflow_files(&dir, Some(&ProjectKey::of("p")), &mut |_, _| {}, None);
     let item = listed
         .iter()
         .find(|w| w.name.as_str() == "rel")
         .expect("listed");
     assert_eq!(
-        (item.default, item.errors.clone(), item.doc.as_ref()),
-        (true, vec![], Some(&doc))
+        (item.errors.clone(), item.doc.as_ref()),
+        (vec![], Some(&doc))
     );
 }
 
@@ -1332,13 +1301,11 @@ fn a_pointer_gives_each_of_its_lines_and_only_those_then_its_target_lines() {
         ),
         (
             format!("{POINTER}with:\n  change: Not-An-Id\n  channel: nightly\n"),
-            vec![
-                format!(
-                    "{rel}: with.change: {}",
-                    crate::ids::ChangeId::parse("Not-An-Id").expect_err("invalid")
-                ),
-                format!("{rel}: with.channel: must match ^(stable|beta)$"),
-            ],
+            vec![format!("{rel}: with.channel: must match ^(stable|beta)$")],
+        ),
+        (
+            format!("{POINTER}default: true\n"),
+            vec![format!("{rel}: default: unknown key")],
         ),
         (
             "version: theway.workflow/v1beta1\nuses: x\nnope: 1\n".to_string(),

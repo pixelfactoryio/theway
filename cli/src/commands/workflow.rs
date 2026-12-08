@@ -7,15 +7,13 @@ use std::path::Path;
 use crate::error::CliError;
 use crate::ids::{ProjectKey, WorkflowName, parse_workflow_name};
 use crate::io::{Env, shown};
-use crate::language::{
-    FirstUse, list_workflow_files, marked_path, resolve_workflow_file, resolve_workflow_ref,
-};
+use crate::language::{FirstUse, resolve_workflow_file, resolve_workflow_ref};
 use crate::lock::file::read_lock;
 use crate::lock::guard::HomeLock;
 use crate::lock::plain::{Plain, lock_plain};
-use crate::output::{print, warn_loud, warning};
+use crate::output::{print, warning};
 use crate::project::project_key;
-use crate::text::{escaped, join_and};
+use crate::text::escaped;
 
 /// The `--input <name>=<value>` options in order, or the error that refuses one: a value without `=`, an empty name,
 /// or a name given twice.
@@ -36,35 +34,6 @@ fn parse_inputs(given: &[String]) -> Result<IndexMap<String, String>, CliError> 
         }
     }
     Ok(out)
-}
-
-/// The name of the workflow a run without a name uses: the one `theway.workflow/v1beta1` file of the project and the
-/// home (a project file hiding the global one) that sets `default: true`; or the lines that refuse: the v1 error of
-/// each v1 file when none sets it and v1 files are left, else that none sets it, or that several do.
-fn default_name(home: &Path, key: &ProjectKey) -> Result<WorkflowName, Vec<String>> {
-    let listed = list_workflow_files(home, Some(key), &mut warn_loud, None);
-    let marked: Vec<_> = listed.iter().filter(|w| w.default).collect();
-    match marked.as_slice() {
-        [] => {
-            let v1: Vec<String> = listed
-                .iter()
-                .filter(|w| w.v1)
-                .filter_map(|w| w.error.clone())
-                .collect();
-            if !v1.is_empty() {
-                return Err(v1);
-            }
-            Err(vec!["no workflow sets default: true".to_string()])
-        }
-        [one] => Ok(one.name.clone()),
-        many => {
-            let paths: Vec<String> = many
-                .iter()
-                .map(|w| marked_path(Some(key), &w.name, w.scope))
-                .collect();
-            Err(vec![format!("{} both set default: true", join_and(&paths))])
-        }
-    }
 }
 
 /// Resolves with `resolve` until no ref is left to lock: each ref the check found not locked is locked, and each
@@ -122,41 +91,29 @@ enum Wanted<'w> {
     Ref(&'w str),
 }
 
-/// `theway workflow [<name>] [--project <key>] [--input <name>=<value>]… [--compact]`: one
-/// `theway.workflow/v1beta1` workflow, checked and resolved, as JSON; the one that sets `default: true` when no name
-/// is given. A name holding a `/` is a workflow of a repository by ref, `<owner>/<repo>/<path>.yaml@<ref>`.
-/// `--compact` prints it without its prompt text. A ref the workflow uses that is not locked is locked on this first
-/// use, and a locked commit the cache lost is fetched again, as `theway lock <owner>/<repo>@<ref>` does: a warning
-/// gives the line of each, whether the check then passes or not. Only the refs of the workflow printed are locked:
-/// finding the one that sets `default: true` fetches nothing. A warning names each lock entry that holds a folder the
+/// `theway workflow <name> [--project <key>] [--input <name>=<value>]… [--compact]`: one
+/// `theway.workflow/v1beta1` workflow, checked and resolved, as JSON. A name holding a `/` is a workflow of a
+/// repository by ref, `<owner>/<repo>/<path>.yaml@<ref>`. `--compact` prints it without its prompt text. A ref the
+/// workflow uses that is not locked is locked on this first use, and a locked commit the cache lost is fetched again,
+/// as `theway lock <owner>/<repo>@<ref>` does: a warning gives the line of each, whether the check then passes or
+/// not. Only the refs of the workflow printed are locked. A warning names each lock entry that holds a folder the
 /// printed workflow reads. A workflow by ref reads nothing of the project: no project key is resolved or claimed, and
 /// `--project` is not read.
 pub fn cmd_workflow(
     env: &Env,
-    wanted: Option<&str>,
+    wanted: &str,
     over: Option<&str>,
     given: &[String],
     compact: bool,
 ) -> Result<(), CliError> {
     let home = &env.home;
-    let lines = |errors: Vec<String>| CliError::Lines {
-        errors,
-        details: Vec::new(),
-    };
-    // The project key, then the name, then the `--input` options, then the default workflow: the first that fails
-    // gives the error.
-    let (wanted, inputs) = match wanted {
-        Some(written) if written.contains('/') => (Wanted::Ref(written), parse_inputs(given)?),
-        named => {
-            let key = project_key(env, over, &mut warning)?;
-            let named = named.map(parse_workflow_name).transpose()?;
-            let inputs = parse_inputs(given)?;
-            let name = match named {
-                Some(name) => name,
-                None => default_name(home, &key).map_err(lines)?,
-            };
-            (Wanted::File(key, name), inputs)
-        }
+    // The project key, then the name, then the `--input` options: the first that fails gives the error.
+    let (wanted, inputs) = if wanted.contains('/') {
+        (Wanted::Ref(wanted), parse_inputs(given)?)
+    } else {
+        let key = project_key(env, over, &mut warning)?;
+        let name = parse_workflow_name(wanted)?;
+        (Wanted::File(key, name), parse_inputs(given)?)
     };
     let resolve = |first_use: Option<&FirstUse>| match &wanted {
         Wanted::File(key, name) => {

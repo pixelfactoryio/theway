@@ -973,7 +973,7 @@ test("v1beta1: --compact prints the resolved workflow without prompt text, descr
 
 test("v1beta1: --compact checks the workflow as without it", () => {
   const dir = fixtureHome()
-  for (const args of [["agents", "--input", "nope=1"], ["agents", "--input", "change=Bad ID"], ["missing"]]) {
+  for (const args of [["agents", "--input", "nope=1"], ["agents", "--input", "change="], ["missing"]]) {
     const plain = v1beta1(dir, ...args)
     const compact = v1beta1(dir, ...args, "--compact")
     expect(plain.status).toBe(1)
@@ -1024,11 +1024,11 @@ test("v1beta1: develop, engineering and engineering-light resolve", () => {
   expect(develop.steps[0]?.runs[0]?.with).toEqual({ change: "add-foo", commit: "no" })
 })
 
-test("v1beta1: --input refuses an invalid change ID and an undeclared input", () => {
+test("v1beta1: --input refuses an undeclared input, and an input with no pattern takes any value", () => {
   const dir = fixtureHome()
-  const bad = v1beta1(dir, "agents", "--input", "change=Bad_ID")
-  expect(bad.status).toBe(1)
-  expect(bad.stderr.startsWith("theway: --input change:")).toBe(true)
+  const any = v1beta1(dir, "agents", "--input", "change=Bad_ID")
+  expect([any.status, any.stderr]).toEqual([0, ""])
+  expect((JSON.parse(any.stdout) as V1beta1Doc).inputs.change?.value).toBe("Bad_ID")
   const nope = v1beta1(dir, "agents", "--input", "nope=x")
   expect(nope.status).toBe(1)
   expect(nope.stderr).toContain("theway: --input nope: workflows/agents.yaml declares no such input\n")
@@ -1047,41 +1047,16 @@ test("workflow exits 1 with invalid workflow name for a name that is not one", (
   }
 })
 
-test("workflow with no name resolves the one workflow that sets default: true, the shipped develop", () => {
+test("workflow with no name exits 1 through the argument parser and reads no workflow file", () => {
   const dir = fixtureHome()
+  put(join(dir, "workflows", "broken.yaml"), "version: [\n")
   const res = v1beta1(dir)
-  expect([res.status, res.stderr]).toEqual([0, ""])
-  expect((JSON.parse(res.stdout) as { name: string }).name).toBe("develop")
-  const given = v1beta1(dir, "--input", "change=add-foo")
-  expect([given.status, given.stderr]).toEqual([0, ""])
-  expect(given.stdout).toBe(v1beta1(dir, "develop", "--input", "change=add-foo").stdout)
-  const own = join(dir, "projects", "p", "workflows", "develop.yaml")
-  put(own, readFileSync(join(dir, "workflows", "develop.yaml"), "utf-8").replace("default: true\n", ""))
-  const none = v1beta1(dir)
-  expect([none.status, none.stdout, none.stderr]).toEqual([1, "", "theway: no workflow sets default: true\n"])
-})
-
-test("workflow with no name exits 1 naming both files when two workflows set default: true", () => {
-  const dir = fixtureHome()
-  const agents = join(dir, "workflows", "agents.yaml")
-  put(agents, readFileSync(agents, "utf-8").replace("inputs:\n", "default: true\ninputs:\n"))
-  const res = v1beta1(dir)
-  expect([res.status, res.stdout, res.stderr]).toEqual([
-    1,
-    "",
-    "theway: workflows/agents.yaml and workflows/develop.yaml both set default: true\n",
+  expect([res.status, res.stdout]).toEqual([1, ""])
+  expect(res.stderr.split("\n").slice(0, 2)).toEqual([
+    "error: the following required arguments were not provided:",
+    "  <name>",
   ])
-  rmSync(agents)
-  put(
-    join(dir, "projects", "p", "workflows", "mine.yaml"),
-    readFileSync(join(dir, "workflows", "develop.yaml"), "utf-8"),
-  )
-  const own = v1beta1(dir)
-  expect([own.status, own.stdout, own.stderr]).toEqual([
-    1,
-    "",
-    "theway: workflows/develop.yaml and projects/p/workflows/mine.yaml both set default: true\n",
-  ])
+  expect(res.stderr).not.toContain("broken")
 })
 
 test("workflow exits 1 on a v1 file with the line naming the new version, and the other workflows still resolve", () => {
@@ -1108,29 +1083,6 @@ test("workflow exits 1 on a file of the previous version with the line naming th
   ])
 })
 
-test("workflow with no name names the v1 files when no v1beta1 workflow sets default: true, and never takes a v1 file as the default", () => {
-  const dir = fixtureHome()
-  const develop = join(dir, "workflows", "develop.yaml")
-  // A kept v1 develop.yaml; the v1beta1 text is kept aside for mine.yaml below.
-  const current = readFileSync(develop, "utf-8")
-  put(develop, "version: theway.workflow/v1\ndescription: Old develop\nsteps:\n  - implement:\n")
-  const none = v1beta1(dir)
-  expect([none.status, none.stdout, none.stderr]).toEqual([
-    1,
-    "",
-    "theway: workflows/develop.yaml: theway.workflow/v1 is no longer read: rewrite it as theway.workflow/v1beta1\n",
-  ])
-  // A v1 file with default: true is not a default: the v1beta1 one still runs, with no "both set" error.
-  put(
-    join(dir, "workflows", "old.yaml"),
-    "version: theway.workflow/v1\ndefault: true\ndescription: Old\nsteps:\n  - implement:\n",
-  )
-  put(join(dir, "workflows", "mine.yaml"), current)
-  const one = v1beta1(dir)
-  expect([one.status, one.stderr]).toEqual([0, ""])
-  expect((JSON.parse(one.stdout) as { name: string }).name).toBe("mine")
-})
-
 test("steps is no longer a command", () => {
   const res = run(home(), "steps")
   expect(res.status).toBe(1)
@@ -1140,7 +1092,7 @@ test("steps is no longer a command", () => {
 const T_HEAD = `version: theway.workflow/v1beta1
 description: t
 inputs:
-  change: {description: c, required: true, type: change}
+  change: {description: c, required: true}
 runs-on: agents
 `
 const OPEN_PR = "  - uses: prompts/open-pr.md\n    with:\n      change: ${{ inputs.change }}\n"
@@ -1289,17 +1241,20 @@ test("v1beta1: a required workflow input given empty is not given", () => {
   ])
 })
 
-test("v1beta1: the default of a change input must be a valid change ID", () => {
+test("v1beta1: type on an input, whatever its value, and default on a workflow are unknown keys", () => {
   const dir = fixtureHome()
-  const head = T_HEAD.replace(
-    "{description: c, required: true, type: change}",
-    "{description: c, default: Bad_ID, type: change}",
-  )
-  const res = tWorkflow(dir, `${head}steps:\n${OPEN_PR}`)
-  expect([res.status, res.stdout]).toEqual([1, ""])
-  expect(res.stderr).toBe(
-    "theway: workflows/t.yaml: inputs.change: default must be lowercase letters and digits in words separated by single hyphens\n",
-  )
+  for (const value of ["text", "change"]) {
+    const head = T_HEAD.replace("{description: c, required: true}", `{description: c, type: ${value}}`)
+    const res = tWorkflow(dir, `${head}steps:\n${OPEN_PR}`)
+    expect([value, res.status, res.stdout, res.stderr]).toEqual([
+      value,
+      1,
+      "",
+      "theway: workflows/t.yaml: inputs.change: unknown key type\n",
+    ])
+  }
+  const res = tWorkflow(dir, `${T_HEAD}default: true\nsteps:\n${OPEN_PR}`)
+  expect([res.status, res.stdout, res.stderr]).toEqual([1, "", "theway: workflows/t.yaml: default: unknown key\n"])
 })
 
 /** Writes `workflows/t.yaml` with `inputs` and one `prompts/ci.md` step, and runs `theway workflow t` with `args`. */
@@ -1317,7 +1272,7 @@ test("v1beta1: an input's pattern checks each --input value, and the document pr
   const ok = inputsWorkflow(dir, x, "--input", "x=v12")
   expect([ok.status, ok.stderr]).toEqual([0, ""])
   const input = (JSON.parse(ok.stdout) as { inputs: Record<string, Record<string, unknown>> }).inputs.x
-  expect(Object.keys(input ?? {})).toEqual(["description", "required", "default", "type", "pattern", "each", "value"])
+  expect(Object.keys(input ?? {})).toEqual(["description", "required", "default", "pattern", "each", "value"])
   expect([input?.pattern, input?.each, input?.value]).toEqual(["^v[0-9]+$", false, "v12"])
   const compact = inputsWorkflow(dir, x, "--input", "x=v12", "--compact")
   expect((JSON.parse(compact.stdout) as { inputs: unknown }).inputs).toEqual({ x: input })
@@ -1335,12 +1290,12 @@ test("v1beta1: an empty --input value is an input not given", () => {
   const res = inputsWorkflow(dir, x, "--input", "x=", "--compact")
   expect([res.status, res.stderr]).toEqual([0, ""])
   expect((JSON.parse(res.stdout) as V1beta1Doc).inputs.x?.value).toBe("v1")
-  const c = "  c: {description: c, type: change, default: add-thing}\n"
+  const c = "  c: {description: c, default: add-thing}\n"
   const change = inputsWorkflow(dir, c, "--input", "c=", "--compact")
   expect([change.status, change.stderr]).toEqual([0, ""])
   expect((JSON.parse(change.stdout) as V1beta1Doc).inputs.c?.value).toBe("add-thing")
   // With no default, the value is empty and no rule checks it.
-  const bare = "  b: {description: b, type: change}\n  p: {description: p, pattern: '^v$'}\n"
+  const bare = "  b: {description: b}\n  p: {description: p, pattern: '^v$'}\n"
   const none = inputsWorkflow(dir, bare, "--input", "b=", "--input", "p=", "--compact")
   expect([none.status, none.stderr]).toEqual([0, ""])
   const inputs = (JSON.parse(none.stdout) as V1beta1Doc).inputs
@@ -1358,10 +1313,6 @@ test("v1beta1: pattern and each print their declaration lines, each for its case
       "  a: {description: a, each: true}\n  b: {description: b, each: true}\n",
       "inputs.b: each is already set by input a",
     ],
-    [
-      "  x: {description: x, each: true}\n  c: {description: c, type: change}\n",
-      "inputs.x: each is refused beside the type: change input c",
-    ],
   ]
   for (const [inputs, line] of cases) {
     expect([inputs, inputsWorkflow(dir, inputs)]).toMatchObject([
@@ -1371,7 +1322,7 @@ test("v1beta1: pattern and each print their declaration lines, each for its case
   }
   const fine = inputsWorkflow(
     dir,
-    "  c: {description: c, type: change, each: true, default: add-foo, pattern: '^add-'}\n  x: {description: x, default: v1, pattern: '^v'}\n",
+    "  c: {description: c, each: true, default: add-foo, pattern: '^add-'}\n  x: {description: x, default: v1, pattern: '^v'}\n",
   )
   expect([fine.status, fine.stderr]).toEqual([0, ""])
   expect((JSON.parse(fine.stdout) as { inputs: Record<string, { each: boolean }> }).inputs.c?.each).toBe(true)
@@ -1621,27 +1572,6 @@ test(
 )
 
 test(
-  "v1beta1: finding the default workflow locks nothing",
-  () => {
-    const { dir, fx, check } = firstUse()
-    try {
-      const repo = fx.repo("acme", "tools")
-      repo.commit("one", { "prompts/tag.md": TAG_PROMPT })
-      repo.git("tag", "v1")
-      put(join(dir, "workflows", "t.yaml"), `${REMOTE_HEAD}${REMOTE_STEP}`)
-      // The default workflow is found among every workflow file, t.yaml included, and is the only one checked for a run.
-      const byDefault = check("--compact")
-      expect([byDefault.status, byDefault.stderr]).toEqual([0, ""])
-      expect((JSON.parse(byDefault.stdout) as { name: string }).name).toBe("develop")
-      expect([existsSync(join(dir, "lock.yaml")), existsSync(join(dir, "cache"))]).toEqual([false, false])
-    } finally {
-      fx.remove()
-    }
-  },
-  LOCKING,
-)
-
-test(
   "v1beta1: a workflow by ref and a pointer lock on first use the repository they name and each one it uses, in the order read",
   () => {
     const { dir, fx, check, listing } = firstUse()
@@ -1858,13 +1788,11 @@ test(
 )
 
 test(
-  "v1beta1: a pointer resolves as its target with its presets, --input wins, and it runs as the default",
+  "v1beta1: a pointer resolves as its target with its presets, and --input wins",
   () => {
     const { dir } = lockedReleaseHome()
-    put(join(dir, "workflows", "rel.yaml"), `${POINTER}default: true\nwith:\n  channel: stable\n`)
-    // The shipped develop workflow sets default too: only the pointer may.
-    rmSync(join(dir, "workflows", "develop.yaml"))
-    const res = v1beta1(dir, "--input", "version=v2", "--compact")
+    put(join(dir, "workflows", "rel.yaml"), `${POINTER}with:\n  channel: stable\n`)
+    const res = v1beta1(dir, "rel", "--input", "version=v2", "--compact")
     expect([res.status, res.stderr]).toEqual([0, ""])
     const doc = JSON.parse(res.stdout) as {
       name: string
@@ -1879,9 +1807,8 @@ test(
     const over = JSON.parse(v1beta1(dir, "rel", "--input", "version=v2", "--input", "channel=beta").stdout) as {
       inputs: Record<string, { value: string | null }>
       description: string
-      default: boolean
     }
-    expect([over.inputs.channel?.value, over.description, over.default]).toEqual(["beta", "Release", true])
+    expect([over.inputs.channel?.value, over.description]).toEqual(["beta", "Release"])
   },
   LOCKING,
 )
@@ -2035,11 +1962,11 @@ test("v1beta1: a workflow by ref and a pointer of a folder entry warn once, reso
   expect((JSON.parse(res.stdout) as { resolved: boolean }).resolved).toBe(false)
 })
 
-test("v1beta1: a workflow that reads no folder prints no warning, nor does the default lookup", () => {
+test("v1beta1: a workflow that reads no folder prints no warning", () => {
   const { dir } = folderHome()
-  // Another workflow of the home reads the folder: neither the named nor the default workflow prints its warning.
+  // Another workflow of the home reads the folder: the named workflow prints no warning of it.
   put(join(dir, "workflows", "t.yaml"), `${REMOTE_HEAD}${REMOTE_STEP}`)
-  for (const args of [["agents"], [], ["--input", "change=add-foo"]]) {
+  for (const args of [["agents"], ["agents", "--input", "change=add-foo"]]) {
     const res = v1beta1(dir, ...args)
     expect([res.status, res.stderr]).toEqual([0, ""])
   }

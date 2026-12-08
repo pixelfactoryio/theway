@@ -8,8 +8,8 @@ use crate::store::{StoreCode, StoreError};
 #[test]
 fn a_one_line_error_renders_as_one_theway_line() {
     assert_eq!(
-        CliError::Message("no workflow sets default: true".into()).lines(),
-        ["theway: no workflow sets default: true"]
+        CliError::Message("--input x: given twice".into()).lines(),
+        ["theway: --input x: given twice"]
     );
     assert_eq!(
         CliError::Refused("x already exists — not archiving.".into()).lines(),

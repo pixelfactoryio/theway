@@ -21,7 +21,7 @@ use crate::dashboard::requests::{PromptKey, WorkflowEdit};
 
 use inputs::{add_input, remove_input, rename_input, set_input_field};
 use matrix::{rename_matrix_key, set_matrix, set_matrix_values};
-use node::{set_raw, set_str};
+use node::set_str;
 use on_fail::{set_on_fail, set_on_fail_model, set_on_fail_with, set_tries};
 use steps::{add_step, change_step_prompt, move_step, remove_step, set_step_key, set_step_with};
 
@@ -86,18 +86,6 @@ pub fn set_workflow_key(text: &str, key: &str, value: &str) -> String {
     })
 }
 
-/// Sets the workflow's `default`: `false` removes the key.
-pub fn set_default(text: &str, on: bool) -> String {
-    edit_text(text, |_, root| {
-        if on {
-            set_raw(root, "default", "true");
-        } else {
-            root.remove("default");
-        }
-        Ok(None)
-    })
-}
-
 // -------------------------------------------------------------------------------------------------------------------
 // The page's edits
 
@@ -151,7 +139,6 @@ pub fn apply_workflow_edit(text: &str, edit: &WorkflowEdit, prompts: &[PromptHea
         }
         WorkflowEdit::Tries { index, tries } => set_tries(text, *index, *tries),
         WorkflowEdit::WorkflowKey { key, value } => set_workflow_key(text, key.as_str(), value),
-        WorkflowEdit::Default { on } => set_default(text, *on),
         WorkflowEdit::AddInput => add_input(text),
         WorkflowEdit::RenameInput { from, to } => rename_input(text, from, to),
         WorkflowEdit::RemoveInput { name } => remove_input(text, name),

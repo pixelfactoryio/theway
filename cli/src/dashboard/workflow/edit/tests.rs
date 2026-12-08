@@ -9,9 +9,9 @@ use std::str::FromStr;
 use crate::dashboard::edit::inputs::next_input_name;
 use crate::dashboard::edit::{
     NoEdit, add_input, add_step, change_step_prompt, edit_text, move_step, remove_input,
-    remove_step, rename_input, rename_matrix_key, set_default, set_input_field, set_matrix,
-    set_matrix_values, set_on_fail, set_on_fail_model, set_on_fail_with, set_step_key,
-    set_step_with, set_tries, set_workflow_key,
+    remove_step, rename_input, rename_matrix_key, set_input_field, set_matrix, set_matrix_values,
+    set_on_fail, set_on_fail_model, set_on_fail_with, set_step_key, set_step_with, set_tries,
+    set_workflow_key,
 };
 use crate::dashboard::find_prompt::{PromptHead, PromptInputRow};
 use crate::dashboard::requests::{FieldValue, InputKey};
@@ -68,7 +68,6 @@ inputs:
   change: # the change
     description: The change
     required: true
-    type: change
 steps:
   # above the first
   - uses: prompts/implement.md # first trailing
@@ -511,8 +510,7 @@ fn tries_from_1_to_10_replaces_an_out_of_range_one_others_write_nothing() {
 }
 
 #[test]
-fn workflow_keys_description_always_written_its_folded_style_kept_default_false_removed_runs_on_set()
- {
+fn workflow_keys_description_always_written_its_folded_style_kept_runs_on_set() {
     let out = set_workflow_key(SOURCE, "description", "Short");
     assert!(out.contains("description: >-\n  Short\n"));
     assert_eq!(
@@ -523,15 +521,6 @@ fn workflow_keys_description_always_written_its_folded_style_kept_default_false_
         value(&set_workflow_key(SOURCE, "runs-on", "session"))["runs-on"],
         json!("session")
     );
-    let on = set_default(SOURCE, true);
-    assert_eq!(
-        keys(&value(&on)).last().map(String::as_str),
-        Some("default")
-    );
-    let off = set_default(&on, false);
-    assert_eq!(value(&off), value(SOURCE));
-    keeps_comments(SOURCE, &off, &[]);
-    keeps_comments(SOURCE, &on, &[]);
 }
 
 #[test]
@@ -607,12 +596,6 @@ fn inputs_add_input_input2_rename_in_place_required_removes_default_defaults_rem
         json!({ "description": "", "required": true })
     );
     t = set_input_field(&t, "input", InputKey::Required, &FieldValue::Bool(false));
-    t = set_input_field(&t, "input", InputKey::Type, &text_value("change"));
-    assert_eq!(
-        value(&t)["inputs"]["input"],
-        json!({ "description": "", "type": "change" })
-    );
-    t = set_input_field(&t, "input", InputKey::Type, &text_value("text"));
     t = set_input_field(&t, "input", InputKey::Description, &text_value(""));
     assert_eq!(value(&t)["inputs"]["input"], json!({ "description": "" }));
     // Removing every input removes inputs.
@@ -688,19 +671,18 @@ fn the_step_form_reads_each_key_and_marks_what_its_controls_cannot_show() {
     );
     assert_eq!(step_form(&Doc::parse(odd), 5, &prompts, None), None);
     let w = workflow_form(&Doc::parse(
-        "description: [x]\ndefault: maybe\ninputs:\n  a:\n  b: 1\n  c:\n    required: yes\n    type: other\n",
+        "description: [x]\ninputs:\n  a:\n  b: 1\n  c:\n    required: yes\n",
     ));
     assert_eq!(
         w,
         Some(json!({
             "description": null,
             "runsOn": null,
-            "default": null,
             "inputsEditable": true,
             "inputs": [
-                { "name": "a", "editable": true, "type": "text", "description": "", "required": false, "default": "" },
-                { "name": "b", "editable": false, "type": "text", "description": null, "required": null, "default": null },
-                { "name": "c", "editable": true, "type": "other", "description": "", "required": null, "default": "" },
+                { "name": "a", "editable": true, "description": "", "required": false, "default": "" },
+                { "name": "b", "editable": false, "description": null, "required": null, "default": null },
+                { "name": "c", "editable": true, "description": "", "required": null, "default": "" },
             ],
         }))
     );
@@ -730,10 +712,6 @@ fn a_step_that_starts_with_a_comment_after_its_dash_moves_and_is_removed_whole()
 
 #[test]
 fn a_boolean_or_a_number_set_on_a_key_with_no_value_is_written_after_a_space() {
-    assert_eq!(
-        set_default("description: x\ndefault:\nsteps: []\n", true),
-        "description: x\ndefault: true\nsteps: []\n"
-    );
     assert_eq!(
         set_tries(
             "version: theway.workflow/v1beta1\nsteps:\n  - uses: prompts/plain.md\n    tries:\n",
@@ -800,7 +778,6 @@ steps:
         (InputKey::Description, text_value("Another")),
         (InputKey::Default, text_value("v1")),
         (InputKey::Required, FieldValue::Bool(true)),
-        (InputKey::Type, text_value("change")),
     ] {
         let t = set_input_field(text, "tag", key, &v);
         assert_ne!(t, text);

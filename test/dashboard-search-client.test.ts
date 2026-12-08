@@ -7,7 +7,6 @@ const workflow = (name: string, project: string | null, description: string | nu
   name,
   project,
   description,
-  default: false,
   steps: 1,
   runsOn: "agents",
   errors: [],
