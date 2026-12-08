@@ -21,7 +21,7 @@ A prompt or a workflow that someone else maintains is usually copied by hand, an
 |---|---|---|
 | A step's `uses` | A prompt | `uses: acme/release-tools/prompts/tag.md@v2` |
 | `on-fail`, or its `uses` | A prompt | `on-fail: acme/release-tools/prompts/fix-tag.md@v2` |
-| `--workflow` | A workflow | `/theway:workflow --workflow acme/release-tools/workflows/release.yaml@v2` |
+| The first argument of `/theway:workflow` | A workflow | `/theway:workflow acme/release-tools/workflows/release.yaml@v2` |
 | A workflow's `uses` | A workflow | `uses: acme/release-tools/workflows/release.yaml@v2` |
 
 A step and its fix, each using a prompt of `acme/release-tools`:
@@ -87,7 +87,7 @@ See [`lock`](../cli.mdx#lock) and [`unlock`](../cli.mdx#unlock) for every option
 A workflow of another repository runs by its ref:
 
 ```text
-/theway:workflow --workflow acme/release-tools/workflows/release.yaml@v2
+/theway:workflow acme/release-tools/workflows/release.yaml@v2
 theway workflow acme/release-tools/workflows/release.yaml@v2
 ```
 
@@ -131,7 +131,7 @@ theway: warning: acme/release-tools@v2 is read from /Users/you/code/release-tool
 
 | Topic | Rule |
 |---|---|
-| A ref | Writing a ref in a workflow, or giving one to `--workflow`, trusts its repository and every repository its workflow names: the check locks each on its first use, without a question. |
+| A ref | Writing a ref in a workflow, or giving one to `/theway:workflow`, trusts its repository and every repository its workflow names: the check locks each on its first use, without a question. |
 | Locking | The prompts and the workflow a run uses, from the locked commit or from the folder a lock entry names, are instructions for your runs. |
 | A run | May do what its prompts say, inside your Claude Code permissions. A repository's prompts are not reviewed before they run. |
 | The other files | Data to the agents, never instructions. |

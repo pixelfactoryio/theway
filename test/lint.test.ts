@@ -179,8 +179,8 @@ const step = (text: string, prefix: string) =>
 test("workflow.md gives the workflow's inputs from the arguments: each values, one required input, or name=value pairs", () => {
   const invocation = section(read(join(COMMANDS, "workflow.md")), "Invocation")
   for (const marker of [
-    "/theway:workflow --workflow <name> <arguments>",
-    "- `--workflow <name>` or `--workflow=<name>` may stand anywhere in the arguments and names the workflow to run. Without it: stop and ask which workflow to run.",
+    "/theway:workflow <name> <arguments>",
+    "- `<name>`, the first argument, names the workflow to run. No argument: stop and ask which workflow to run.",
     "Any other input it declares must have a default",
     "**Any other workflow with exactly one required input:** the arguments, joined with spaces, are its value; empty: stop and ask for it.",
     "**Any other workflow:** each argument is `<name>=<value>`.",
@@ -224,16 +224,17 @@ test("workflow.md names no default workflow, change, series or home standard", (
     "archive",
     "interaction.md",
     ".shipped.json",
+    "--workflow",
   ]) {
     expect([retired, text.includes(retired)]).toEqual([retired, false])
   }
-  expect(text).toContain("\n```\n/theway:workflow --workflow <name> <arguments>\n```\n")
+  expect(text).toContain("\n```\n/theway:workflow <name> <arguments>\n```\n")
 })
 
 test("workflow.md checks a named workflow by its plain name, and leaves locking to theway workflow", () => {
   const invocation = section(read(join(COMMANDS, "workflow.md")), "Invocation")
   for (const marker of [
-    "First run the check with no `--input`: `theway workflow <name>`. The name is a plain argument there: `theway workflow` has no `--workflow` option.",
+    "The arguments after it give the workflow's inputs. First run the check with no `--input`: `theway workflow <name>`. It prints",
     "Never run `theway lock` or `theway unlock`: `theway workflow` locks a ref on its first use and names the commit in a `theway: warning:` line, which you quote in your report.",
   ]) {
     expect(invocation).toContain(marker)

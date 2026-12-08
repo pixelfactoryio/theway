@@ -8,7 +8,7 @@ With theway, you write that process as a workflow and Claude Code follows it. Ev
 
 A workflow is your development process, for Claude Code to follow. It decides which steps there are and in what order, who does each step, what happens when a step fails, and when the run stops and comes back to you.
 
-You run a workflow with `/theway:workflow --workflow <name>`.
+You run a workflow with `/theway:workflow <name>`.
 
 ## Features
 
@@ -81,7 +81,7 @@ Options, updates and uninstall: [Installation](https://pixelfactoryio.github.io/
 In a repository, start Claude Code and run a workflow of another repository. It changes no file and reports `Hello, world!`.
 
 ```text
-/theway:workflow --workflow pixelfactoryio/theway-hello-world/workflows/hello.yaml@v1
+/theway:workflow pixelfactoryio/theway-hello-world/workflows/hello.yaml@v1
 ```
 
 To write a workflow for your own process, see [A workflow of your own](https://pixelfactoryio.github.io/theway/docs/examples/own-workflow/).

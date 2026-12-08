@@ -110,12 +110,12 @@ test("the document scale: body leading within 120 to 145%, headings under the pa
 test("a workflow's header copies its run command, its inputs left to the user", () => {
   expect(workflowCommand("review")).toEqual({
     label: "Run this workflow",
-    command: "/theway:workflow --workflow review",
+    command: "/theway:workflow review",
   })
 })
 
 test("the header's run command is an always-visible copy button; any other commands are behind its chevron", () => {
-  const two = [workflowCommand("review"), { label: "Run with agents", command: "/theway:workflow --workflow agents" }]
+  const two = [workflowCommand("review"), { label: "Run with agents", command: "/theway:workflow agents" }]
   const several = renderToStaticMarkup(<RunCommandControl commands={two} />)
   expect(several).toContain('aria-label="Copy run command"')
   expect(several).toContain('aria-label="More run commands"')

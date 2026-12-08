@@ -55,7 +55,7 @@ steps:
 ```text
 theway workflow tests                                  # check, print
 theway workflow tests --input file=src/rate-limit.js   # print resolved
-/theway:workflow --workflow tests src/rate-limit.js    # run
+/theway:workflow tests src/rate-limit.js               # run
 ```
 
 ## Workflow keys
@@ -88,7 +88,7 @@ Inputs are what you give a workflow when you run it, such as the file to test. T
 
 | Rule | |
 |---|---|
-| Values | The arguments of [`/theway:workflow`](../commands/workflow.mdx#options). A run with a required input missing does not start. |
+| Values | The arguments of [`/theway:workflow`](../commands/workflow.mdx#arguments). A run with a required input missing does not start. |
 | To a step | A step passes values to its prompt with `with`. See [Steps](./steps.mdx#steps). |
 | Names | A workflow input name, a prompt input name and a matrix key are lowercase letters, digits and `_`, and start with a letter. |
 
