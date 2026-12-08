@@ -1,69 +1,76 @@
 ---
 title: A failed step and its fix
-description: "`matrix`, `on-fail` and `tries` in a run of the shipped `agents` workflow."
+description: "`matrix`, `on-fail` and `tries` in a run of the `tests` workflow."
 ---
 
-`add-rate-limiting`, the change from [The engineering and develop workflows](./full-change.mdx), runs through `agents`, one of the shipped workflows. In `agents`, the review step has a [matrix](../concepts/steps.mdx#matrix) and the triage step has a [fix](../concepts/results.mdx#failure-handling).
+`my-api` has two test suites, `unit` and `integration`. Run as one step, they give one result for both, and a failure in one hides whether the other passed. Here the `tests` workflow of [A workflow of your own](./own-workflow.mdx) runs its second step once per suite, with a [matrix](../concepts/steps.mdx#matrix), and keeps its [fix](../concepts/results.mdx#failure-handling).
 
 ## Request
 
 ```text
-/theway:workflow --workflow agents add-rate-limiting
+/theway:workflow --workflow tests src/rate-limit.js
 ```
 
 ## Matrix
 
-```yaml
-- uses: prompts/review.md
-  matrix:
-    lens: [prompts/conformance.md, prompts/correctness.md]
-  with:
-    change: ${{ inputs.change }}
-    lens: ${{ matrix.lens }}
+`<home>/prompts/run-suite.md`:
+
+```markdown
+---
+description: Run one test suite
+model: haiku
+inputs:
+  suite:
+    description: The test suite to run
+    required: true
+---
+
+Run `npm run test:${{ inputs.suite }}`. Edit nothing.
+
+Answer `pass` with the summary line, `fail` with the output of each failing test.
 ```
 
-Two agents review the diff in parallel, one per lens. A review agent always answers `pass` and puts its findings in its report.
+The second step of `<home>/workflows/tests.yaml`:
+
+```yaml
+- uses: prompts/run-suite.md
+  matrix:
+    suite: [unit, integration]
+  with:
+    suite: ${{ matrix.suite }}
+  on-fail:
+    uses: prompts/fix-tests.md
+    with:
+      file: ${{ inputs.file }}
+  tries: 2
+```
+
+Two agents run the suites in parallel, one per value. Each run gets its own label, `2.run-suite[unit]` and `2.run-suite[integration]`, and its own report.
 
 ## Fix
 
-```yaml
-- uses: prompts/triage.md
-  with:
-    change: ${{ inputs.change }}
-  on-fail:
-    uses: prompts/fix-review.md
-    with:
-      change: ${{ inputs.change }}
-  tries: 1
-```
-
-The triage agent checks each finding against the code and `spec.md`. `4.triage` is `fail` because it confirmed two of them. `fix-review` then runs once, and round 2 of triage checks the fix.
+The step fails when one of its runs fails. One failed run starts the fix once, and every run of the step then runs again, as round 2. Here `2.run-suite[integration]` fails, `fix-tests` fixes the test, and both suites pass in round 2.
 
 ## Report
 
 ```text
-Workflow: agents (/home/you/.theway/workflows/agents.yaml)
-- 1.branch: pass
-- 2.implement: pass
-- 3.review[prompts/conformance.md]: pass
-- 3.review[prompts/correctness.md]: pass
-- 4.triage: fail
-- 4.fix-review: pass
-- 4.triage (round 2): pass
-- 5.open-pr: pass
-- 6.ci: pass
+Workflow: tests (/home/you/.theway/workflows/tests.yaml)
+- 1.write-tests: pass
+- 2.run-suite[unit]: pass
+- 2.run-suite[integration]: fail
+- 2.fix-tests: pass
+- 2.run-suite[unit] (round 2): pass
+- 2.run-suite[integration] (round 2): pass
 
-4.triage: fail
-0 confirmed: the close test does not check that the sweep timer is cleared (test/rate-limit.test.js:41).
-1 confirmed: no HTTP test sends from two addresses (test/app.test.js).
-2 false_positive: Retry-After is max(1, ceil((resetAt - now) / 1000)), never 0 (src/rate-limit.js:14).
+2.run-suite[integration]: fail
+✖ app: the 11th request of a window gets 429
+  AssertionError: Expected values to be strictly equal:
+  200 !== 429
 
-6.ci: pass
-PR #12 https://github.com/example/my-api/pull/12: every check passed on 3f2c1a9.
+2.run-suite[integration] (round 2): pass
+npm run test:integration: 6 tests, 6 pass, 0 fail.
 ```
-
-The pull request stays open. You merge it.
 
 ## See also
 
-[Results and failure handling](../concepts/results.mdx), [Steps and prompts](../concepts/steps.mdx), [`/theway:workflow`](../commands/workflow.mdx), [A workflow of your own](./own-workflow.mdx), [A series](./series.mdx).
+[Results and failure handling](../concepts/results.mdx), [Steps and prompts](../concepts/steps.mdx), [`/theway:workflow`](../commands/workflow.mdx), [A workflow of your own](./own-workflow.mdx), [A blocked run](./escalation.mdx).

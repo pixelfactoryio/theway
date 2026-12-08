@@ -1,6 +1,6 @@
 ---
 title: Dashboard
-description: The workflow editor, and the changes of the shipped workflows.
+description: The workflow editor.
 ---
 
 import { DashboardShot } from '@/components/dashboard-shot';
@@ -25,16 +25,6 @@ theway dashboard [--port <n>]
 - The editor keeps the last 20 versions of a workflow or a prompt. Restore one after a change that made runs worse.
 - A step that uses a prompt of [another repository](./concepts/repositories.mdx), and a workflow that points to one, are read-only in the editor. Edit them on the YAML tab.
 
-## Changes of the shipped workflows
-
-Use the Now view to follow the open changes of every project, and open a change to read and edit its spec and its tasks.
-
-<DashboardShot shot="now" alt="The Now view with the open changes of two projects, grouped In progress, Not started and Ready to archive." className="my-6 rounded-xl border border-fd-border" />
-
-<DashboardShot shot="change" alt="A change with its rendered spec, five tasks with two done and its details." className="my-6 rounded-xl border border-fd-border" />
-
-- Do not add, move or remove tasks while a workflow runs on the change, because agents address tasks by number.
-
 ## See also
 
-[CLI](./cli.mdx#dashboard), [Workflows](./concepts/workflows.mdx), [Shipped workflows](./workflow.mdx), [Changes](./concepts/changes.mdx).
+[CLI](./cli.mdx#dashboard), [Workflows](./concepts/workflows.mdx).

@@ -5,25 +5,16 @@ description: "Every theway subcommand: options, output, exit codes and error mes
 
 ```text
 theway --version
-theway install [--home <path>] [--standards <keys>]
+theway install [--home <path>]
 theway uninstall
-theway list [--project <key>]
-theway archive <change-id> [--force] [--project <key>]
-theway change <change-id> [--project <key>]
-theway task done <change-id> <n>... [--project <key>]
-theway path [<change-id>] [--verbose] [--project <key>]
+theway path [--verbose]
 theway project [--project <key>]
-theway config [--project <key>]
-theway standards <engineering|develop|document> [--project <key>]
-theway context <engineering|develop|document> [<change-id>] [--project <key>]
-theway workflow [<name>] [--input <name>=<value>]... [--compact] [--project <key>]
+theway workflow <name> [--input <name>=<value>]... [--compact] [--project <key>]
 theway lock [--update] [<owner>/<repo>@<ref>...]
 theway lock <owner>/<repo>@<ref> --path <dir>
 theway unlock <owner>/<repo>@<ref>...
 theway dashboard [--port <n>]
 theway authority
-theway validate-id <id> [--series]
-theway next-id <series-id> [--count <n>] [--project <key>]
 ```
 
 ## Errors and warnings
@@ -57,7 +48,7 @@ Every command takes the data home from the first source below that is set.
 
 Other variables are under [Other locations](./installation.mdx#other-locations).
 
-A project's files are in `<home>/projects/<key>/`. [`theway project`](#project) prints the key.
+A project's own workflows and prompts are in `<home>/projects/<key>/`. [`theway project`](#project) prints the key.
 
 The home holds the lock of other repositories, written by [`theway lock`](#lock), [`theway unlock`](#unlock) and [`theway workflow`](#workflow) on a ref's first use or for a commit missing from the cache:
 
@@ -70,15 +61,14 @@ The home holds the lock of other repositories, written by [`theway lock`](#lock)
 ## install
 
 ```text
-theway install [--home <path>] [--standards <keys>]
+theway install [--home <path>]
 ```
 
-See [What install writes](./installation.mdx#what-install-writes) for the paths and [Questions](./installation.mdx#questions) for the prompts of a first install.
+Install creates the data home and its `workflows/` and `prompts/` folders when they are missing, and writes no file in the home. See [What install writes](./installation.mdx#what-install-writes) for the paths and [Questions](./installation.mdx#questions) for the question of a first install.
 
 | Option | Value |
 |---|---|
 | `--home <path>` | The data home. An absolute path, or one that starts with `~/`, or `~\` on Windows |
-| `--standards <keys>` | The opt-in standards that a new `config.yaml` turns on. Comma-separated `core_principles`, `sre`, `web_development`, `quality`, or `none` alone |
 
 Install exits 1 without writing anything under these conditions.
 
@@ -86,9 +76,6 @@ Install exits 1 without writing anything under these conditions.
 |---|---|
 | `--home` is neither absolute nor `~/` | `invalid --home '<value>': must be an absolute path or start with ~/; nothing was changed` |
 | `--home` and `THEWAY_HOME` differ | `--home <path> and THEWAY_HOME <path> differ; unset THEWAY_HOME or drop --home; nothing was changed` |
-| A `--standards` key is unknown | `unknown standard '<key>' in --standards; valid: core_principles, sre, web_development, quality, or none` |
-| `none` comes with other keys | `--standards none cannot be combined with other standards` |
-| `--standards` on a home that has a `config.yaml` | `--standards applies only to a first install; <home>/config.yaml exists, so set standards.<key>.enabled there instead; nothing was changed` |
 | The data home is unsafe | `refusing data home <path>: <reason>; set THEWAY_HOME or --home to a dedicated folder` |
 | The install folder holds another program named `theway` | `<path> exists and is not a theway binary; nothing was changed. Remove it, or set THEWAY_INSTALL_DIR to another folder` |
 | A question is cancelled | `install cancelled; nothing was changed` |
@@ -108,7 +95,7 @@ A failure during the writes stops install without a rollback.
 theway: install stopped: <reason>; already written: the theway binary at <path>, the plugin in <path>
 ```
 
-The line ends with `; nothing was written` when nothing was written. It ends with `; the previous plugin is in <path>` when the old plugin folder was moved aside. When the data home cannot be written, its own error line comes first.
+The line ends with `; nothing was written` when nothing was written. It ends with `; the previous plugin is in <path>` when the old plugin folder was moved aside.
 
 Warnings:
 
@@ -135,155 +122,21 @@ theway: uninstall stopped: <reason>; already removed: <item>, <item>
 
 The line ends with `; nothing was removed` when nothing was removed.
 
-## list
-
-```text
-theway list [--project <key>]
-```
-
-```text
-theway changes — -home-you-code-my-api
-
-Active changes
-
-  add-rate-limiting    3 files   1/3 tasks done
-  add-user-auth-01     1 files   invalid: version: must be theway.change/v1beta1
-
-Archived changes (1)
-
-  2026-11-02-add-redis-cache
-
-Summary: 2 active change(s), 1 archived.
-```
-
-A folder in `changes/` whose name is not a change ID is skipped with a warning.
-
-```text
-theway: warning: changes/<name> is not a valid change id; skipped
-```
-
-## archive
-
-```text
-theway archive <change-id> [--force] [--project <key>]
-```
-
-Moves `changes/<change-id>` to `changes/archive/YYYY-MM-DD-<change-id>`, with the local date.
-
-| Option | Effect |
-|---|---|
-| `--force` | Archives a change with open tasks or an invalid `change.yaml`, and prints a warning |
-
-Exit 1, nothing moved:
-
-```text
-theway: <path> not found
-theway: <path> already exists — not archiving.
-theway: add-rate-limiting has open tasks — not archiving.
-2. Answer 429 with a `Retry-After` header when the bucket is empty
-Tick them with theway task done, or re-run with --force.
-theway: add-rate-limiting has an invalid change.yaml — not archiving.
-changes/add-rate-limiting/change.yaml: tasks[1].done: must be true or false
-Fix it, or re-run with --force.
-theway: cannot move: <reason>
-```
-
-With `--force`:
-
-```text
-theway: warning: archiving with open tasks (--force):
-2. Answer 429 with a `Retry-After` header when the bucket is empty
-theway: warning: archiving with an invalid change.yaml (--force)
-```
-
-## change
-
-```text
-theway change <change-id> [--project <key>]
-```
-
-Checks `changes/<change-id>/change.yaml` and prints the change as JSON. The file format is on [Changes](./concepts/changes.mdx).
-
-Exit 0:
-
-```json
-{
-  "id": "add-rate-limiting",
-  "dir": "/home/you/.theway/projects/-home-you-code-my-api/changes/add-rate-limiting",
-  "description": "Limit requests per API key with a token bucket",
-  "tasks": [
-    { "n": 1, "text": "Add a token bucket per API key, kept in memory", "done": true },
-    { "n": 2, "text": "Answer 429 with a `Retry-After` header when the bucket is empty", "done": false },
-    { "n": 3, "text": "Read the limit and the burst from the settings", "done": false }
-  ]
-}
-```
-
-Exit 1, nothing on stdout, one line per error:
-
-```text
-theway: changes/<change-id>/change.yaml: <where>: <message>
-```
-
-| Where | Rule | Message |
-|---|---|---|
-| File | Exists, holds a YAML map | `not found` · `invalid YAML: <reason>` · `must be a map` |
-| Any node | No anchor `&name` and no alias `*name` | `anchors and aliases are not allowed` |
-| `version` | Required, `theway.change/v1beta1` | `must be theway.change/v1beta1` |
-| `description` | Required, non-empty, one line | `must be a non-empty string on one line` |
-| `tasks` | Required, at least one item | `must be a list with at least one task` |
-| `tasks[i]` | A map | `must be a map` |
-| `tasks[i].text` | Required, non-empty string | `must be a non-empty string` |
-| `tasks[i].done` | Optional, `true` or `false`, default `false` | `must be true or false` |
-| Any other key | At the root or in a task | `unknown key` |
-| A missing required key | | `is required` |
-
-- `tasks[i]` counts from 0. Task numbers on the command line count from 1.
-
-## task done
-
-```text
-theway task done <change-id> <n>... [--project <key>]
-```
-
-Sets `done: true` on each task numbered `<n>`, from 1. Only the `done` keys change. No command clears `done`.
-
-```text
-2/3 tasks done
-```
-
-Exit 1, nothing written, on an invalid `change.yaml` with the [`change`](#change) lines, or on a bad argument.
-
-```text
-theway: changes/<change-id>/change.yaml: task 01: not a task number
-theway: changes/<change-id>/change.yaml: task 9: no such task (1 to 3)
-theway: changes/<change-id>/change.yaml: changed on disk while ticking; run the command again
-theway: changes/<change-id>/change.yaml: cannot write: <reason>
-```
-
 ## path
 
 ```text
-theway path [<change-id>] [--verbose] [--project <key>]
+theway path [--verbose]
 ```
 
 | Form | Prints |
 |---|---|
 | `theway path` | The data home |
-| `theway path <change-id>` | `<home>/projects/<key>/changes/<change-id>`, whether it exists or not |
 | `--verbose` | Adds `theway: home <path> (from env\|pointer\|default)` on stderr |
 
 `theway path` warns when `THEWAY_HOME` and the pointer file name different homes. `theway install` run with that `THEWAY_HOME` rewrites the pointer.
 
 ```text
 theway: warning: THEWAY_HOME is <path> (from env) but <pointer file> holds <path> (from pointer); using <path>
-```
-
-`theway path` exits 1 on an invalid change ID.
-
-```text
-theway: invalid change id '..': must be lowercase letters and digits in words separated by single hyphens
-theway: invalid change id '<id>': must be at most 200 characters
 ```
 
 ## project
@@ -297,7 +150,7 @@ key: -home-you-code-my-api
 dir: /home/you/.theway/projects/-home-you-code-my-api
 ```
 
-The key is the project root's physical path with every character outside `[A-Za-z0-9]` replaced by `-`. The root of each kind of checkout is under [Project key](./concepts/changes.mdx#project-key).
+The key is the project root's physical path with every character outside `[A-Za-z0-9]` replaced by `-`. The root of each kind of checkout is under [Project key](./concepts/workflows.mdx#project-key).
 
 | Option | Effect |
 |---|---|
@@ -317,145 +170,68 @@ theway: project key for <root> is longer than 200 characters; pass --project <ke
 theway: project key <key> is used by <recorded root>; pass --project <key> to use another key for <root>
 ```
 
-## config
-
-```text
-theway config [--project <key>]
-```
-
-Prints the project's effective [configuration](./configuration.mdx) as YAML.
-
-Invalid entries are ignored with the warnings under [Layering](./configuration.mdx#layering), and the exit code stays 0.
-
-Exit 1, nothing on stdout:
-
-```text
-theway: config.yaml not found in <home>; run theway install, then /reload-plugins
-theway: <file>: cannot be read: <reason>
-theway: <file>: invalid YAML: duplicated key in mapping at line 3, column 3
-```
-
-`<file>` is `config.yaml` or `projects/<key>/config.yaml`.
-
-## standards
-
-```text
-theway standards <engineering|develop|document> [--project <key>]
-```
-
-Prints the absolute path of each enabled [standard](./concepts/standards.mdx) for the phase, one per line.
-
-```text
-/home/you/.theway/standards/tdd.md
-/home/you/.theway/projects/-home-you-code-my-api/standards/review.md
-```
-
-Nothing to print gives exit 0. A file that cannot be used is skipped with a warning, and the exit code stays 0.
-
-```text
-theway: warning: <path>: applies_to must list engineering, develop and/or document; skipped
-theway: warning: <path>: cannot be read: <reason>; skipped
-```
-
-Exit 1 on an invalid project key, on the `cannot be read` and `invalid YAML` messages of [`config`](#config), or on an invalid phase.
-
-```text
-theway: invalid phase '<value>': must be engineering, develop or document
-```
-
-## context
-
-```text
-theway context <engineering|develop|document> [<change-id>] [--project <key>]
-```
-
-Prints what the shipped prompts and `/theway:document` load for the phase, as one YAML document.
-
-| Key | Value |
-|---|---|
-| `home` | The data home, as [`path`](#path) prints it |
-| `project` | The key, as [`project`](#project) prints it |
-| `project_dir` | `<home>/projects/<key>` |
-| `change_dir` | With `<change-id>` only. `<project_dir>/changes/<change-id>` |
-| `standards` | The paths [`standards`](#standards) prints for the phase, `[]` when none |
-| `config` | The effective config, as [`config`](#config) prints it |
-
-```text
-home: /home/you/.theway
-project: -home-you-code-my-api
-project_dir: /home/you/.theway/projects/-home-you-code-my-api
-change_dir: /home/you/.theway/projects/-home-you-code-my-api/changes/add-redis-cache
-standards:
-  - /home/you/.theway/standards/tdd.md
-config:
-  standards:
-    ...
-```
-
-The warnings of `config` and `standards` go to stderr. Exit 1, nothing on stdout, with the messages of [`project`](#project), [`standards`](#standards), [`path`](#path) and [`config`](#config).
-
 ## workflow
 
 ```text
-theway workflow [<name>] [--input <name>=<value>]... [--compact] [--project <key>]
+theway workflow <name> [--input <name>=<value>]... [--compact] [--project <key>]
 ```
 
 Checks a [workflow](./concepts/workflows.mdx) and the prompts of its steps, and prints the resolved workflow as JSON.
 
 | Option | Effect |
 |---|---|
-| `<name>` | Reads `<home>/projects/<key>/workflows/<name>.yaml`, else `<home>/workflows/<name>.yaml`. Matches `^[a-z0-9]+(-[a-z0-9]+)*$` |
+| `<name>` | Required. Reads `<home>/projects/<key>/workflows/<name>.yaml`, else `<home>/workflows/<name>.yaml`. Matches `^[a-z0-9]+(-[a-z0-9]+)*$` |
 | `<owner>/<repo>/<path>.yaml@<ref>` | Reads the workflow of another repository from `<home>/cache/`, at the commit `<home>/lock.yaml` records for `<owner>/<repo>@<ref>`. A `<name>` holding a `/` takes this form |
-| No `<name>` | Reads the one workflow with `default: true`. The shipped one is `develop`. A project file hides the global file of its name |
 | `--input <name>=<value>` | Sets a workflow input. Repeatable |
-| `--compact` | Leaves out the prompt text, the descriptions and `with` as written |
+| `--compact` | Leaves out `version`, the descriptions of the workflow and its steps, the prompt text and `with` as written |
 
-- A step's `prompts/<name>.md` is read from the project folder first, then from the home. `*.default.yaml` and `*.default.md` files are never read.
+- A step's `prompts/<name>.md` is read from the project folder first, then from the home.
 - A step's `<owner>/<repo>/<path>.md@<ref>` is read from `<home>/cache/`, at the commit `<home>/lock.yaml` records for `<owner>/<repo>@<ref>`.
 - A ref that is not locked is locked on this first use, as [`theway lock <owner>/<repo>@<ref>`](#lock) does: the entry is added at the commit the ref names and that commit is written to the cache. A locked commit missing from the cache is fetched again at the locked SHA. An entry never moves.
-- This applies to every ref of the printed workflow: its steps and fixes, the workflow a ref `<name>` or a pointer names, and that workflow's steps and fixes. Finding the workflow with `default: true` fetches nothing.
+- This applies to every ref of the printed workflow: its steps and fixes, the workflow a ref `<name>` or a pointer names, and that workflow's steps and fixes.
 - Each ref locked or fetched again prints one warning on stderr, whether the check then passes or not: `theway: warning: {key}: locked to {sha}` or `theway: warning: {key}: restored {sha}`. A ref another `theway` locked in the meantime prints none.
 - In a workflow of a repository, a step's `prompts/<name>.md` is read from that repository only.
 - Each step and each `on_fail` has `root`: the folder of its prompt's repository in the cache, or `null` for a prompt of the project or the home.
-- A workflow whose root has `uses` prints the steps, inputs and `runs_on` of the workflow it points to, its `with` values as the inputs' defaults. Its `name`, `file`, `description` and `default` are its own.
+- A workflow whose root has `uses` prints the steps, inputs and `runs_on` of the workflow it points to, its `with` values as the inputs' defaults. Its `name`, `file` and `description` are its own.
 - `uses` is the ref a workflow points to, or `null`. For a workflow by ref, `name` is the ref as written and `file` is in the cache.
 - `"resolved"` is `true` when every required input is given, or when none is declared. `${{ inputs.… }}` and `${{ matrix.… }}` are then substituted. An unset input takes its `default`, else `""`.
 - Without `--input`, a workflow with a required input keeps its references, `"resolved"` is `false` and the input values are `null`.
 - Once any `--input` is given, a missing or empty required input is an error.
-- An empty value, `--input <name>=`, is an input not given: the input takes its `default`, and no pattern or change ID check applies to it.
+- An empty value, `--input <name>=`, is an input not given: the input takes its `default`, and no pattern check applies to it.
+- The document holds `name`, `version`, `description`, `file`, `uses`, `inputs`, `runs_on`, `resolved` and `steps`. Each input has `description`, `required`, `default`, `pattern`, `each` and `value`. Each step has `index`, `uses`, `file`, `root`, `description`, `runs_on`, `model`, `matrix`, `with`, `runs` (each a `label`, its `with` and its `prompt`), `on_fail` and `tries`.
 - A workflow given as `<owner>/<repo>/<path>.yaml@<ref>` uses no project: `--project` is not read, `git rev-parse` is not run, and nothing is written under `<home>/projects/`.
 
-`theway workflow agents --input change=add-rate-limiting --compact`, shortened:
+`theway workflow tests --input file=src/rate-limit.js --compact`, shortened:
 
 ```json
 {
-  "name": "agents",
-  "file": "/home/you/.theway/workflows/agents.yaml",
+  "name": "tests",
+  "file": "/home/you/.theway/workflows/tests.yaml",
   "uses": null,
   "resolved": true,
   "runs_on": "agents",
   "inputs": {
-    "change": { "description": "The change to implement", "required": true, "default": null, "type": "change", "pattern": null, "each": false, "value": "add-rate-limiting" }
+    "file": { "description": "The source file to test", "required": true, "default": null, "pattern": null, "each": false, "value": "src/rate-limit.js" }
   },
   "steps": [
     {
       "index": 0,
-      "uses": "prompts/branch.md",
-      "file": "/home/you/.theway/prompts/branch.md",
+      "uses": "prompts/write-tests.md",
+      "file": "/home/you/.theway/prompts/write-tests.md",
       "root": null,
-      "runs_on": "session",
-      "model": null,
+      "runs_on": "agents",
+      "model": "sonnet",
       "matrix": null,
-      "runs": [{ "label": "1.branch", "with": { "change": "add-rate-limiting" } }],
+      "runs": [{ "label": "1.write-tests", "with": { "file": "src/rate-limit.js" } }],
       "on_fail": null,
       "tries": null
     },
     {
-      "index": 3,
-      "uses": "prompts/triage.md",
+      "index": 1,
+      "uses": "prompts/run-tests.md",
       "...": "...",
-      "on_fail": { "uses": "prompts/fix-review.md", "file": "/home/you/.theway/prompts/fix-review.md", "root": null, "model": "opus", "label": "4.fix-review", "with": { "change": "add-rate-limiting" } },
-      "tries": 1
+      "on_fail": { "uses": "prompts/fix-tests.md", "file": "/home/you/.theway/prompts/fix-tests.md", "root": null, "model": "sonnet", "label": "2.fix-tests", "with": { "file": "src/rate-limit.js" } },
+      "tries": 2
     }
   ]
 }
@@ -465,11 +241,9 @@ Errors print one line each, in file order, nothing on stdout, exit 1. The rules 
 
 ```text
 theway: invalid workflow name '<name>'
-theway: no workflow sets default: true
-theway: workflows/agents.yaml and workflows/develop.yaml both set default: true
 theway: workflows/w.yaml: not found in <home>/projects/<key>/workflows or <home>/workflows
 theway: workflows/w.yaml: steps[0].uses: prompts/nope.md not found in <home>/projects/<key>/prompts or <home>/prompts
-theway: prompts/open-pr.md: body: ${{ inputs.nope }} names no input of this prompt
+theway: prompts/run-tests.md: body: ${{ inputs.nope }} names no input of this prompt
 theway: workflows/w.yaml: steps[0].uses: acme/tools@v2: cannot read https://github.com/acme/tools
 theway: workflows/w.yaml: steps[0].uses: acme/tools@v2: https://github.com/acme/tools has no tag or branch v2
 theway: workflows/w.yaml: steps[0].uses: prompts/tag.md not found in acme/tools@v2 (<home>/cache/acme/tools/<sha>)
@@ -491,22 +265,17 @@ theway: workflows/w.yaml: inputs.x: pattern is not a valid regular expression
 theway: workflows/w.yaml: inputs.x: default must match pattern
 theway: workflows/w.yaml: inputs.x: each must be true or false
 theway: workflows/w.yaml: inputs.y: each is already set by input x
-theway: workflows/w.yaml: inputs.x: each is refused beside the type: change input change
 theway: --input x: must be <name>=<value>
-theway: --input change: given twice
-theway: --input nope: workflows/agents.yaml declares no such input
+theway: --input file: given twice
+theway: --input nope: workflows/tests.yaml declares no such input
 theway: --input x: must match ^v[0-9]+$
-theway: --input change: required input is not given
+theway: --input file: required input is not given
 theway: workflows/w.yaml: theway.workflow/v1 is no longer read: rewrite it as theway.workflow/v1beta1
 ```
 
 A ref that cannot be locked on its first use prints the error line of [`theway lock`](#lock) after the file and the place of the ref. Git's own error lines follow the error lines.
 
-To fix the last error, rewrite the file as [Moving from v1](./concepts/workflows.mdx#moving-from-v1) says. Without `<name>`, a `.yaml` file whose name is invalid is skipped with a warning.
-
-```text
-theway: warning: workflows/<file>.yaml: not a valid workflow name; ignored
-```
+To fix the last error, rewrite the file as [Moving from v1](./concepts/workflows.mdx#moving-from-v1) says.
 
 ## lock
 
@@ -698,71 +467,8 @@ theway: <message>
 theway authority
 ```
 
-Prints the authority text. [`/theway:workflow`](./commands/workflow.mdx) puts this text in every agent prompt.
-
-| `.shipped.json` lists `standards/authority.md` | Prints |
-|---|---|
-| Yes | `<home>/standards/authority.md`, else `<home>/standards/authority.default.md` |
-| No, it is a user standard | `<home>/standards/authority.default.md` |
-
-An empty or whitespace-only file counts as missing. With nothing to print, the command exits 1.
-
-```text
-theway: no <path>; run theway install, then /reload-plugins
-```
-
-## validate-id
-
-```text
-theway validate-id <id> [--series]
-```
-
-Checks a [change ID](./concepts/changes.mdx#change-ids). Exit 0 when valid. Otherwise exit 1 with `theway: invalid change id '<id>': <reason>`.
-
-- An ID is lowercase kebab-case and starts with `add-`, `update-`, `refactor-`, `remove-` or `fix-`.
-- Without `--series`, it must not end in a one- or two-digit number.
-- With `--series`, it must end in a two-digit ordinal from `01`, as in `add-user-auth-01`.
-
-| Input | `<reason>` |
-|---|---|
-| `Add-x` | `uppercase letters are not allowed; use lowercase kebab-case` |
-| `add_x` | `underscores are not allowed; use kebab-case (-)` |
-| `new-x` | `must start with a verb prefix: add-, update-, refactor-, remove- or fix-` |
-| `add--x` | `must be kebab-case: lowercase [a-z0-9] segments joined by single hyphens` |
-| `add-x-01` | `ends in an ordinal (-01) but is not a series member; drop it or pass --series` |
-| `add-x-1` | `ends in a number (-1); ordinals are only for series members (--series), as -NN` |
-| `add-x-a --series` | `letter suffix (-a) is not allowed; series members end in a two-digit ordinal (-NN, e.g. -01)` |
-| `add-x-1 --series` | `series member must end in a zero-padded two-digit ordinal (-NN, e.g. -01)` |
-| `add-x-00 --series` | `series ordinal must start at 01, not 00` |
-| `add-x-01-02 --series` | `double ordinal (-01-02); a series member carries exactly one -NN` |
-
-## next-id
-
-```text
-theway next-id <series-id> [--count <n>] [--project <key>]
-```
-
-Prints the next `<n>` free member IDs of a [series](./concepts/changes.mdx#series), one per line.
-
-```text
-add-user-auth-04
-add-user-auth-05
-```
-
-| Option | Value |
-|---|---|
-| `<series-id>` | A trailing `-NN` is dropped first, so `add-user-auth-07` reads as `add-user-auth`. The rest must pass [`validate-id`](#validate-id) and must not end in a number |
-| `--count <n>` | A positive integer, default 1 |
-
-Numbering continues after the highest `NN` among `changes/<series-id>-NN` and `changes/archive/YYYY-MM-DD-<series-id>-NN`. A series with no member starts at `01`.
-
-Exit 1:
-
-```text
-theway: invalid change id 'add-thing-01': ends in a number (-01); a series id cannot end in a number
-theway: series add-user-auth would go past -99
-```
+Prints the Authority rule, a fixed text built into the binary. It reads no file. [`/theway:workflow`](./commands/workflow.mdx) puts this text in every agent prompt.
 
 ## See also
 
-[Installation](./installation.mdx), [Configuration](./configuration.mdx), [Changes](./concepts/changes.mdx), [Workflows](./concepts/workflows.mdx), [Standards](./concepts/standards.mdx).
+[Installation](./installation.mdx), [Workflows](./concepts/workflows.mdx), [Repositories](./concepts/repositories.mdx).

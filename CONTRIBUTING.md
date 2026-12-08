@@ -24,7 +24,7 @@ claude plugin validate plugin --strict
 
 - `cli/`: the theway binary, in Rust. Its [architecture](cli/ARCHITECTURE.md) describes the crate and the rules its modules keep.
 - `src/`: the dashboard's client and the modules it shares; the binary embeds the client's build.
-- `plugin/`: the Claude Code plugin (commands, templates).
+- `plugin/`: the Claude Code plugin: the `/theway:workflow` command and the script that runs its agent steps.
 - `bin/`: the npm launcher, which runs the release binary of the machine.
 - `dist/`: the licences, from `bun run build`. It is not committed.
 - `test/`: the tests.
@@ -33,7 +33,7 @@ claude plugin validate plugin --strict
 
 ```bash
 bun run build
-THEWAY_HOME=$(mktemp -d) cli/target/release/theway list
+THEWAY_HOME=$(mktemp -d) cli/target/release/theway path
 ```
 
 Point `THEWAY_HOME` at a temporary folder, and never run `install` or `uninstall` of a local build on your own machine: they write to your Claude Code setup.

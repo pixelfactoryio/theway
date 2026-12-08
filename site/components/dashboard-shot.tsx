@@ -1,8 +1,4 @@
 import Image, { type StaticImageData } from 'next/image';
-import changeDark from '@/assets/dashboard/change-dark.webp';
-import changeLight from '@/assets/dashboard/change-light.webp';
-import nowDark from '@/assets/dashboard/now-dark.webp';
-import nowLight from '@/assets/dashboard/now-light.webp';
 import workflowDark from '@/assets/dashboard/workflow-dark.webp';
 import workflowLight from '@/assets/dashboard/workflow-light.webp';
 
@@ -13,9 +9,7 @@ import workflowLight from '@/assets/dashboard/workflow-light.webp';
  * 17% of it), so its text stays readable: the crop runs off the right edge.
  */
 
-const shots: Record<'now' | 'change' | 'workflow', [StaticImageData, StaticImageData]> = {
-  now: [nowLight, nowDark],
-  change: [changeLight, changeDark],
+const shots: Record<'workflow', [StaticImageData, StaticImageData]> = {
   workflow: [workflowLight, workflowDark],
 };
 
