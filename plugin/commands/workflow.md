@@ -24,7 +24,7 @@ Run `theway path` and use the folder it prints as `<home>`, never a path from el
 ```
 
 - `<name>`, the first argument, names the workflow to run. No argument: stop and ask which workflow to run.
-- `<name>` is a workflow of the project or the home, or a workflow of another repository by ref, `<owner>/<repo>/<path>.yaml@<ref>`. A local workflow may itself point to one: `theway workflow` then prints the steps of the workflow it points to.
+- `<name>` is a workflow of the project or the home, or a workflow of another repository by ref: `<owner>/<repo>/<name>@<ref>` for the repository's `workflows/<name>.yaml`, or `<owner>/<repo>/<path>.yaml@<ref>` for a workflow file at another path. A local workflow may itself point to one: `theway workflow` then prints the steps of the workflow it points to.
 
 The arguments after it give the workflow's inputs. First run the check with no `--input`: `theway workflow <name>`. It prints the workflow's `inputs`, each with its `description`, `required`, `default`, `pattern` and `each`. On exit 1, quote the lines it wrote to stderr and stop. Then:
 

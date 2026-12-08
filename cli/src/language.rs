@@ -22,7 +22,8 @@ mod rule {
     pub const PARAM: &str =
         "must be a param name (lowercase letters, digits and _, starting with a letter)";
     pub const TRIES: &str = "must be an integer from 1 to 10";
-    pub const WORKFLOW_REF: &str = "must be <owner>/<repo>/<path>.yaml@<ref>";
+    pub const WORKFLOW_REF: &str =
+        "must be <owner>/<repo>/<name>@<ref> or <owner>/<repo>/<path>.yaml@<ref>";
     pub const WITH_VALUE: &str = "must be a non-empty string, a number or a boolean";
 }
 

@@ -1113,7 +1113,7 @@ fn a_workflow_by_ref_gives_the_lines_of_the_lock_the_cache_and_its_own_check_und
     let no_input: &[(&str, &str)] = &[];
     assert_eq!(
         by_ref(&dir, "acme/tools/workflows/release.md@v1", no_input),
-        Err(vec!["invalid workflow 'acme/tools/workflows/release.md@v1': must be a workflow name or <owner>/<repo>/<path>.yaml@<ref>".to_string()])
+        Err(vec!["invalid workflow 'acme/tools/workflows/release.md@v1': must be a workflow name, <owner>/<repo>/<name>@<ref> or <owner>/<repo>/<path>.yaml@<ref>".to_string()])
     );
     assert_eq!(
         by_ref(&dir, "acme/other/workflows/release.yaml@v1", no_input),
@@ -1166,6 +1166,66 @@ fn a_workflow_by_ref_gives_the_lines_of_the_lock_the_cache_and_its_own_check_und
             "{RELEASE}: acme/tools@v1 is locked to {SHA} and {} is missing; run theway lock acme/tools@v1",
             shown(&root)
         )])
+    );
+}
+
+#[test]
+fn a_workflow_by_name_resolves_as_its_workflows_yaml_with_the_ref_as_written() {
+    let (_t, dir, root) = release_home();
+    let pairs = [("version", "v2"), ("channel", "beta")];
+    let short = by_ref(&dir, "acme/tools/release@v1", &pairs).expect("resolves");
+    let full = by_ref(&dir, RELEASE, &pairs).expect("resolves");
+    assert_eq!(
+        (
+            short.name.as_str(),
+            &short.file,
+            &short.inputs,
+            &short.steps
+        ),
+        (
+            "acme/tools/release@v1",
+            &full.file,
+            &full.inputs,
+            &full.steps
+        )
+    );
+    assert_eq!(
+        short.file,
+        shown(&root.join("workflows").join("release.yaml"))
+    );
+    assert_eq!(
+        by_ref(&dir, "acme/tools/nope@v1", &[]),
+        Err(vec![format!(
+            "acme/tools/nope@v1: workflows/nope.yaml not found in acme/tools@v1 ({})",
+            shown(&root)
+        )])
+    );
+    // A pointer to the short form resolves as a pointer to the full form, with its `uses` as written.
+    let preset = "with:\n  channel: stable\n  version: 2\n";
+    let head = "version: theway.workflow/v1beta1\ndescription: Release\n";
+    let to_short = pointer(
+        &dir,
+        &format!("{head}uses: acme/tools/release@v1\n{preset}"),
+        &[],
+    )
+    .expect("resolves");
+    let to_full = pointer(&dir, &format!("{POINTER}{preset}"), &[]).expect("resolves");
+    assert_eq!(to_short.uses.as_deref(), Some("acme/tools/release@v1"));
+    assert_eq!(
+        (
+            &to_short.name,
+            &to_short.file,
+            &to_short.inputs,
+            to_short.runs_on,
+            &to_short.steps
+        ),
+        (
+            &to_full.name,
+            &to_full.file,
+            &to_full.inputs,
+            to_full.runs_on,
+            &to_full.steps
+        )
     );
 }
 
@@ -1243,7 +1303,7 @@ fn a_pointer_gives_each_of_its_lines_and_only_those_then_its_target_lines() {
         (
             format!("{head}uses: acme/tools/workflows/release.md@v1\n"),
             vec![format!(
-                "{rel}: uses: must be <owner>/<repo>/<path>.yaml@<ref>"
+                "{rel}: uses: must be <owner>/<repo>/<name>@<ref> or <owner>/<repo>/<path>.yaml@<ref>"
             )],
         ),
         (
@@ -1310,7 +1370,9 @@ fn a_pointer_gives_each_of_its_lines_and_only_those_then_its_target_lines() {
         (
             "version: theway.workflow/v1beta1\nuses: x\nnope: 1\n".to_string(),
             vec![
-                format!("{rel}: uses: must be <owner>/<repo>/<path>.yaml@<ref>"),
+                format!(
+                    "{rel}: uses: must be <owner>/<repo>/<name>@<ref> or <owner>/<repo>/<path>.yaml@<ref>"
+                ),
                 format!("{rel}: nope: unknown key"),
                 format!("{rel}: description: must be a non-empty string"),
             ],

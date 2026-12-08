@@ -67,12 +67,12 @@ theway workflow tests --input file=src/rate-limit.js   # print resolved
 | `runs-on` | yes, unless `uses` is set | `agents` or `session`. Who does a step that sets none. See [Session or agents](./steps.mdx#session-or-agents). |
 | `steps` | yes, unless `uses` is set | Non-empty list of [steps](./steps.mdx#steps) |
 | `inputs` | no | Map of input name to declaration. See [Inputs](#inputs). |
-| `uses` | no | A workflow of another repository, `<owner>/<repo>/<path>.yaml@<ref>`, whose inputs, `runs-on` and steps this workflow runs. Refused with `runs-on`, `steps` and `inputs`, and in a workflow of a repository. See [Repositories](./repositories.mdx#workflows-by-ref). |
+| `uses` | no | A workflow of another repository, `<owner>/<repo>/<name>@<ref>` or `<owner>/<repo>/<path>.yaml@<ref>`, whose inputs, `runs-on` and steps this workflow runs. Refused with `runs-on`, `steps` and `inputs`, and in a workflow of a repository. See [Repositories](./repositories.mdx#workflows-by-ref). |
 | `with` | no | Only with `uses`. Map of an input of that workflow to a non-empty string, a number or a boolean, with no `${{ … }}` reference. The value becomes the input's default, and the input is no longer required. |
 
 Any other key is an error.
 
-A workflow of another repository runs by its ref, `<owner>/<repo>/<path>.yaml@<ref>`, instead of a name. See [Workflows by ref](./repositories.mdx#workflows-by-ref).
+A workflow of another repository runs by its ref, `<owner>/<repo>/<name>@<ref>` or `<owner>/<repo>/<path>.yaml@<ref>`, instead of a name. See [Workflows by ref](./repositories.mdx#workflows-by-ref).
 
 ## Inputs
 

@@ -5,7 +5,7 @@ use regex::Regex;
 use serde::Serialize;
 use std::sync::LazyLock;
 
-use crate::ids::PromptName;
+use crate::ids::{PromptName, WorkflowName};
 use crate::lock::refs::RepoRef;
 use crate::yaml::text::{Value, key_text};
 
@@ -135,9 +135,19 @@ pub fn remote_prompt_ref(v: Option<&Value>) -> Option<RemoteRef> {
     remote_ref(v?.as_str()?, ".md")
 }
 
-/// The remote workflow a text names, `<owner>/<repo>/<path>.yaml@<ref>`, else `None`.
+/// The remote workflow a text names, else `None`: `<owner>/<repo>/<name>@<ref>`, `<name>` a workflow name, for the
+/// file `workflows/<name>.yaml` of the repository, or `<owner>/<repo>/<path>.yaml@<ref>` for a file at any path.
 pub fn remote_workflow_ref(text: &str) -> Option<RemoteRef> {
-    remote_ref(text, ".yaml")
+    let (left, reference) = text.split_once('@')?;
+    let mut parts = left.splitn(3, '/');
+    let (owner, repo, rest) = (parts.next()?, parts.next()?, parts.next()?);
+    match WorkflowName::parse(rest) {
+        Ok(name) => Some(RemoteRef {
+            repo: RepoRef::from_parts(owner, repo, reference)?,
+            path: format!("workflows/{name}.yaml"),
+        }),
+        Err(_) => remote_ref(text, ".yaml"),
+    }
 }
 
 /// Where a step runs from its `runs-on` value: the workflow's (`workflow`) when it is `None` (no `runs-on` key), where

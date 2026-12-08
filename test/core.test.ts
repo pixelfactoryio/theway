@@ -1312,6 +1312,36 @@ test(
 )
 
 test(
+  "v1beta1: <owner>/<repo>/<name>@<ref> is the repository's workflows/<name>.yaml, as a ref and as a pointer's uses",
+  () => {
+    const { dir, root } = lockedReleaseHome()
+    const short = "acme/tools/release@v1"
+    const args = ["--input", "version=v2", "--input", "channel=beta", "--compact"]
+    const res = v1beta1(dir, short, ...args)
+    expect([res.status, res.stderr]).toEqual([0, ""])
+    const doc = JSON.parse(res.stdout) as Record<string, unknown>
+    const full = JSON.parse(v1beta1(dir, RELEASE, ...args).stdout) as Record<string, unknown>
+    expect([doc.name, doc.file]).toEqual([short, join(root, "workflows", "release.yaml")])
+    expect({ ...doc, name: RELEASE }).toEqual(full)
+    put(join(dir, "workflows", "rel.yaml"), `version: theway.workflow/v1beta1\ndescription: Release\nuses: ${short}\n`)
+    const viaShort = v1beta1(dir, "rel", ...args)
+    expect([viaShort.status, viaShort.stderr]).toEqual([0, ""])
+    const pointed = JSON.parse(viaShort.stdout) as Record<string, unknown>
+    put(join(dir, "workflows", "rel.yaml"), POINTER)
+    const viaFull = JSON.parse(v1beta1(dir, "rel", ...args).stdout) as Record<string, unknown>
+    expect(pointed.uses).toBe(short)
+    expect({ ...pointed, uses: RELEASE }).toEqual(viaFull)
+    const nope = v1beta1(dir, "acme/tools/nope@v1")
+    expect([nope.status, nope.stdout, nope.stderr]).toEqual([
+      1,
+      "",
+      `theway: acme/tools/nope@v1: workflows/nope.yaml not found in acme/tools@v1 (${root})\n`,
+    ])
+  },
+  LOCKING,
+)
+
+test(
   "v1beta1: a workflow by ref and a pointer give their check lines with exit 1",
   () => {
     const { dir, root } = lockedReleaseHome()
@@ -1319,7 +1349,7 @@ test(
     const refCases: [string, string][] = [
       [
         "acme/tools/workflows/release.md@v1",
-        "invalid workflow 'acme/tools/workflows/release.md@v1': must be a workflow name or <owner>/<repo>/<path>.yaml@<ref>",
+        "invalid workflow 'acme/tools/workflows/release.md@v1': must be a workflow name, <owner>/<repo>/<name>@<ref> or <owner>/<repo>/<path>.yaml@<ref>",
       ],
       [
         "acme/tools/workflows/nope.yaml@v1",
@@ -1334,7 +1364,7 @@ test(
       [`${POINTER}steps: []\n`, [`${rel}: steps: refused together with uses`]],
       [
         "version: theway.workflow/v1beta1\ndescription: R\nuses: acme/tools/x.md@v1\n",
-        [`${rel}: uses: must be <owner>/<repo>/<path>.yaml@<ref>`],
+        [`${rel}: uses: must be <owner>/<repo>/<name>@<ref> or <owner>/<repo>/<path>.yaml@<ref>`],
       ],
       [`${POINTER}with:\n  nope: x\n`, [`${rel}: with: ${RELEASE} declares no input nope`]],
       [`${POINTER}with:\n  channel: nightly\n`, [`${rel}: with.channel: must match ^(stable|beta)$`]],
