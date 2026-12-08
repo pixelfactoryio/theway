@@ -218,7 +218,7 @@ Install moves nothing and removes nothing from the data home: what 0.30 left the
 | `<home>/workflows/engineering.yaml`, `engineering-light.yaml`, `develop.yaml`, `agents.yaml` and the prompts they use | They no longer run: `develop` and `agents` fail the check (`type`, `default`), and all four call removed subcommands. | Delete them, or replace each by a workflow that points to the same one of [`pixelfactoryio/theway-workflows`](https://github.com/pixelfactoryio/theway-workflows), as its README says. |
 | `<home>/config.yaml`, `config.default.yaml`, `.shipped.json`, `standards/`, `templates/`, every `*.default.md` and `*.default.yaml` | Not read. A `*.default.*` file in `workflows/` or `prompts/` has an invalid name: no run and no list of the workflow editor uses it. | Delete them. |
 | `<home>/projects/<key>/changes/` | Not read by theway. | Move them as the README of `pixelfactoryio/theway-workflows` says. |
-| `/theway:engineering`, `/theway:list`, `/theway:archive`, `/theway:document`, `/theway:workflow` without `--workflow` | Removed. | Run a workflow by name or by ref with `/theway:workflow --workflow`. |
+| `/theway:engineering`, `/theway:list`, `/theway:archive`, `/theway:document`, `/theway:workflow` with no workflow named | Removed. | Run a workflow by name or by ref: `/theway:workflow <name>`. |
 | `<home>/dashboard.json` | Read as empty, with a warning, until the dashboard writes it again: project groups and pins are reset. | Group and pin again. |
 | A workflow whose `version` is not `theway.workflow/v1beta1` | Not read. Running it gives an error. | Rewrite it as [Moving from v1](./concepts/workflows.mdx#moving-from-v1) says. |
 | A project folder at `<home>/<name>/` | Ignored. | Move it to the folder `theway project` prints. |

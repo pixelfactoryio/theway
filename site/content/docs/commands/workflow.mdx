@@ -6,22 +6,22 @@ description: "Run a workflow, in your session or through agents"
 ## Synopsis
 
 ```text
-/theway:workflow --workflow <name> [<input>=<value>]...
-/theway:workflow --workflow <name> <value>...
+/theway:workflow <name> [<input>=<value>]...
+/theway:workflow <name> <value>...
 ```
 
 ## Description
 
-Runs the steps of one [workflow](../concepts/workflows.mdx) in order. `--workflow` is required: without it, Claude asks which workflow to run. Before the first step, Claude runs [the check](../concepts/workflows.mdx#the-check-before-a-run) and stops on an error. At the end, Claude reports each step with its result, as [Reports](../concepts/results.mdx#reports) says.
+Runs the steps of one [workflow](../concepts/workflows.mdx) in order. The first argument names the workflow: without it, Claude asks which workflow to run. Before the first step, Claude runs [the check](../concepts/workflows.mdx#the-check-before-a-run) and stops on an error. At the end, Claude reports each step with its result, as [Reports](../concepts/results.mdx#reports) says.
 
 A step on `agents` runs through the Workflow tool, where a script goes through the steps and decides what comes next. Without the Workflow tool, Claude makes each agent call with the Agent tool under the same rules. Without either, Claude does the step in your session.
 
-## Options
+## Arguments
 
 | Argument | Meaning |
 |---|---|
-| `--workflow <name>`, `--workflow=<name>` | Required. The workflow to run, by name or by the ref of a workflow of [another repository](../concepts/repositories.mdx), `<owner>/<repo>/<path>.yaml@<ref>`. Accepted anywhere in the arguments. The command stops when the name is missing or the option is given twice. |
-| Other arguments | The workflow's [inputs](../concepts/workflows.mdx#inputs). |
+| `<name>` | Required, the first argument. The workflow to run, by name or by the ref of a workflow of [another repository](../concepts/repositories.mdx), `<owner>/<repo>/<path>.yaml@<ref>`. |
+| The arguments after it | The workflow's [inputs](../concepts/workflows.mdx#inputs). |
 
 | The workflow declares | The arguments are |
 |---|---|

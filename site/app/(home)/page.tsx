@@ -35,7 +35,7 @@ type Crop = { kind: 'file'; path: string; language: string; lines: Line[] } | { 
 
 /* One run of the tests workflow: the steps of the file crop above it, in the file's order. */
 const run: Entry[] = [
-  { kind: 'prompt', text: '/theway:workflow --workflow tests src/rate-limit.js' },
+  { kind: 'prompt', text: '/theway:workflow tests src/rate-limit.js' },
   { kind: 'report', label: '1.write-tests', result: 'pass', note: '4 tests' },
   { kind: 'report', label: '2.run-suite[unit]', result: 'pass' },
   { kind: 'report', label: '2.run-suite[integration]', result: 'fail', note: '1 failing' },

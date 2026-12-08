@@ -11,7 +11,7 @@ export type CopyTarget = { value: string; what: string }
 /** A workflow's command, without its inputs: the user adds them. */
 export const workflowCommand = (name: string): RunCommand => ({
   label: "Run this workflow",
-  command: `/theway:workflow --workflow ${name}`,
+  command: `/theway:workflow ${name}`,
 })
 
 /** What ⌘C copies on a palette entry: a workflow's or a prompt's name (the entry's `id` when its name is a description). */

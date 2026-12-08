@@ -20,14 +20,13 @@ Run `theway path` and use the folder it prints as `<home>`, never a path from el
 ## Invocation
 
 ```
-/theway:workflow --workflow <name> <arguments>
+/theway:workflow <name> <arguments>
 ```
 
-- `--workflow <name>` or `--workflow=<name>` may stand anywhere in the arguments and names the workflow to run. Without it: stop and ask which workflow to run.
+- `<name>`, the first argument, names the workflow to run. No argument: stop and ask which workflow to run.
 - `<name>` is a workflow of the project or the home, or a workflow of another repository by ref, `<owner>/<repo>/<path>.yaml@<ref>`. A local workflow may itself point to one: `theway workflow` then prints the steps of the workflow it points to.
-- `--workflow` with no name after it, or given twice: stop and say so.
 
-The other arguments give the workflow's inputs. First run the check with no `--input`: `theway workflow <name>`. The name is a plain argument there: `theway workflow` has no `--workflow` option. It prints the workflow's `inputs`, each with its `description`, `required`, `default`, `pattern` and `each`. On exit 1, quote the lines it wrote to stderr and stop. Then:
+The arguments after it give the workflow's inputs. First run the check with no `--input`: `theway workflow <name>`. It prints the workflow's `inputs`, each with its `description`, `required`, `default`, `pattern` and `each`. On exit 1, quote the lines it wrote to stderr and stop. Then:
 
 - **A workflow with an input that sets `each: true`:** every argument is one value of that input. No argument: the input's default is its only value; with no default, stop and ask for a value. The workflow runs once per value, in the order given, with that value as the input's value. Any other input it declares must have a default; otherwise stop and say so.
 - **Any other workflow with exactly one required input:** the arguments, joined with spaces, are its value; empty: stop and ask for it.
