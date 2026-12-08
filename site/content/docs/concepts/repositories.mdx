@@ -9,20 +9,22 @@ A prompt or a workflow that someone else maintains is usually copied by hand, an
 
 ```text
 <owner>/<repo>/<path>@<ref>
+<owner>/<repo>/<name>@<ref>
 ```
 
 | Part | Value |
 |---|---|
 | `<owner>/<repo>` | `https://github.com/<owner>/<repo>`. GitHub only. |
 | `<path>` | The file's path in the repository: a prompt (`.md`) or a workflow (`.yaml`). |
+| `<name>` | A workflow's name, in place of `<path>`: the file `workflows/<name>.yaml`. For a workflow only. |
 | `<ref>` | A tag, a branch or a full commit SHA. A tag wins over a branch of the same name. |
 
 | Place | Names | Example |
 |---|---|---|
 | A step's `uses` | A prompt | `uses: acme/release-tools/prompts/tag.md@v2` |
 | `on-fail`, or its `uses` | A prompt | `on-fail: acme/release-tools/prompts/fix-tag.md@v2` |
-| The first argument of `/theway:workflow` | A workflow | `/theway:workflow acme/release-tools/workflows/release.yaml@v2` |
-| A workflow's `uses` | A workflow | `uses: acme/release-tools/workflows/release.yaml@v2` |
+| The first argument of `/theway:workflow` | A workflow | `/theway:workflow acme/release-tools/release@v2` |
+| A workflow's `uses` | A workflow | `uses: acme/release-tools/release@v2` |
 
 A step and its fix, each using a prompt of `acme/release-tools`:
 
@@ -87,16 +89,18 @@ See [`lock`](../cli.mdx#lock) and [`unlock`](../cli.mdx#unlock) for every option
 A workflow of another repository runs by its ref:
 
 ```text
-/theway:workflow acme/release-tools/workflows/release.yaml@v2
-theway workflow acme/release-tools/workflows/release.yaml@v2
+/theway:workflow acme/release-tools/release@v2
+theway workflow acme/release-tools/release@v2
 ```
+
+`acme/release-tools/release@v2` is the file `workflows/release.yaml` of the repository. A workflow at another path takes the path: `acme/release-tools/ci/release.yaml@v2`.
 
 A pointer is a workflow of yours that runs a workflow of another repository under the pointer's own name:
 
 ```yaml
 version: theway.workflow/v1beta1
 description: Release with the shared process
-uses: acme/release-tools/workflows/release.yaml@v2
+uses: acme/release-tools/release@v2
 with:
   channel: stable
 ```
@@ -104,7 +108,7 @@ with:
 | Key of a pointer | Value |
 |---|---|
 | `version`, `description` | Required, as in any workflow. |
-| `uses` | The workflow it runs, `<owner>/<repo>/<path>.yaml@<ref>`, with that workflow's inputs, `runs-on` and steps. |
+| `uses` | The workflow it runs, `<owner>/<repo>/<name>@<ref>` or `<owner>/<repo>/<path>.yaml@<ref>`, with that workflow's inputs, `runs-on` and steps. |
 | `with` | Values for its inputs. Each becomes the input's default, and the input is no longer required. A value given to the run wins. |
 | `runs-on`, `steps`, `inputs` | Refused. |
 
@@ -118,7 +122,7 @@ with:
 | Topic | Rule |
 |---|---|
 | What it holds | Prompts and workflows, in any GitHub repository. |
-| Layout | The `prompts/<name>.md` of its workflows live in `prompts/` at the repository's root. A ref names any other file by its path. |
+| Layout | A workflow in `workflows/` at the repository's root runs by its name, `<owner>/<repo>/<name>@<ref>`. The `prompts/<name>.md` of its workflows live in `prompts/` at the root. A ref names any other file by its path. |
 | Versions | Release tags with semantic versioning, such as `v2.1.0`, and a major tag, `v2`, moved to the current release, as [GitHub advises](https://docs.github.com/en/actions/how-tos/create-and-publish-actions/manage-custom-actions). Users on `@v2` get the new commit when they run `theway lock --update`. |
 | Before publishing | `theway lock <owner>/<repo>@<ref> --path <dir>` locks the ref your workflows will use to your folder instead of a commit. Each `theway workflow` that reads the folder prints a warning. |
 | Its README | Lists what its prompts need on the machine, such as a runtime or a Claude Code permission rule. theway installs nothing for a repository. |

@@ -93,12 +93,12 @@ enum Wanted<'w> {
 
 /// `theway workflow <name> [--project <key>] [--input <name>=<value>]… [--compact]`: one
 /// `theway.workflow/v1beta1` workflow, checked and resolved, as JSON. A name holding a `/` is a workflow of a
-/// repository by ref, `<owner>/<repo>/<path>.yaml@<ref>`. `--compact` prints it without its prompt text. A ref the
-/// workflow uses that is not locked is locked on this first use, and a locked commit the cache lost is fetched again,
-/// as `theway lock <owner>/<repo>@<ref>` does: a warning gives the line of each, whether the check then passes or
-/// not. Only the refs of the workflow printed are locked. A warning names each lock entry that holds a folder the
-/// printed workflow reads. A workflow by ref reads nothing of the project: no project key is resolved or claimed, and
-/// `--project` is not read.
+/// repository by ref, `<owner>/<repo>/<name>@<ref>` or `<owner>/<repo>/<path>.yaml@<ref>`. `--compact` prints it
+/// without its prompt text. A ref the workflow uses that is not locked is locked on this first use, and a locked commit
+/// the cache lost is fetched again, as `theway lock <owner>/<repo>@<ref>` does: a warning gives the line of each,
+/// whether the check then passes or not. Only the refs of the workflow printed are locked. A warning names each lock
+/// entry that holds a folder the printed workflow reads. A workflow by ref reads nothing of the project: no project key
+/// is resolved or claimed, and `--project` is not read.
 pub fn cmd_workflow(
     env: &Env,
     wanted: &str,

@@ -181,7 +181,7 @@ Checks a [workflow](./concepts/workflows.mdx) and the prompts of its steps, and 
 | Option | Effect |
 |---|---|
 | `<name>` | Required. Reads `<home>/projects/<key>/workflows/<name>.yaml`, else `<home>/workflows/<name>.yaml`. Matches `^[a-z0-9]+(-[a-z0-9]+)*$` |
-| `<owner>/<repo>/<path>.yaml@<ref>` | Reads the workflow of another repository from `<home>/cache/`, at the commit `<home>/lock.yaml` records for `<owner>/<repo>@<ref>`. A `<name>` holding a `/` takes this form |
+| `<owner>/<repo>/<name>@<ref>`, `<owner>/<repo>/<path>.yaml@<ref>` | Reads the workflow of another repository from `<home>/cache/`, at the commit `<home>/lock.yaml` records for `<owner>/<repo>@<ref>`. The first form reads `workflows/<name>.yaml`. A `<name>` holding a `/` takes one of these forms |
 | `--input <name>=<value>` | Sets a workflow input. Repeatable |
 | `--compact` | Leaves out `version`, the descriptions of the workflow and its steps, the prompt text and `with` as written |
 
@@ -199,7 +199,7 @@ Checks a [workflow](./concepts/workflows.mdx) and the prompts of its steps, and 
 - Once any `--input` is given, a missing or empty required input is an error.
 - An empty value, `--input <name>=`, is an input not given: the input takes its `default`, and no pattern check applies to it.
 - The document holds `name`, `version`, `description`, `file`, `uses`, `inputs`, `runs_on`, `resolved` and `steps`. Each input has `description`, `required`, `default`, `pattern`, `each` and `value`. Each step has `index`, `uses`, `file`, `root`, `description`, `runs_on`, `model`, `matrix`, `with`, `runs` (each a `label`, its `with` and its `prompt`), `on_fail` and `tries`.
-- A workflow given as `<owner>/<repo>/<path>.yaml@<ref>` uses no project: `--project` is not read, `git rev-parse` is not run, and nothing is written under `<home>/projects/`.
+- A workflow given by ref uses no project: `--project` is not read, `git rev-parse` is not run, and nothing is written under `<home>/projects/`.
 
 `theway workflow tests --input file=src/rate-limit.js --compact`, shortened:
 
@@ -247,12 +247,12 @@ theway: prompts/run-tests.md: body: ${{ inputs.nope }} names no input of this pr
 theway: workflows/w.yaml: steps[0].uses: acme/tools@v2: cannot read https://github.com/acme/tools
 theway: workflows/w.yaml: steps[0].uses: acme/tools@v2: https://github.com/acme/tools has no tag or branch v2
 theway: workflows/w.yaml: steps[0].uses: prompts/tag.md not found in acme/tools@v2 (<home>/cache/acme/tools/<sha>)
-theway: invalid workflow 'acme/tools/x.md@v2': must be a workflow name or <owner>/<repo>/<path>.yaml@<ref>
+theway: invalid workflow 'acme/tools/x.md@v2': must be a workflow name, <owner>/<repo>/<name>@<ref> or <owner>/<repo>/<path>.yaml@<ref>
 theway: acme/tools/workflows/release.yaml@v2: acme/tools@v2: cannot read https://github.com/acme/tools
 theway: acme/tools/workflows/release.yaml@v2: workflows/release.yaml not found in acme/tools@v2 (<home>/cache/acme/tools/<sha>)
 theway: acme/tools/workflows/release.yaml@v2: uses: a workflow of a repository cannot use another workflow
 theway: acme/tools/workflows/release.yaml@v2: steps[0].uses: prompts/tag.md not found in <home>/cache/acme/tools/<sha>/prompts
-theway: workflows/w.yaml: uses: must be <owner>/<repo>/<path>.yaml@<ref>
+theway: workflows/w.yaml: uses: must be <owner>/<repo>/<name>@<ref> or <owner>/<repo>/<path>.yaml@<ref>
 theway: workflows/w.yaml: steps: refused together with uses
 theway: workflows/w.yaml: with: needs uses
 theway: workflows/w.yaml: with: must be a map of input name to a value

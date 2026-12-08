@@ -371,10 +371,10 @@ fn read_remote<'a>(
     }))
 }
 
-/// The workflow of a repository `written` names, `<owner>/<repo>/<path>.yaml@<ref>`, read through the lock and the
-/// cache, checked as a workflow of the project is with the ref as written as the prefix of its lines, and resolved.
-/// Nothing is fetched, and nothing of the project folder or the home but the lock and the cache is read. A
-/// `first_use` collects the refs to lock, as for a workflow of the project.
+/// The workflow of a repository `written` names, `<owner>/<repo>/<name>@<ref>` or `<owner>/<repo>/<path>.yaml@<ref>`,
+/// read through the lock and the cache, checked as a workflow of the project is with the ref as written as the prefix
+/// of its lines, and resolved. Nothing is fetched, and nothing of the project folder or the home but the lock and the
+/// cache is read. A `first_use` collects the refs to lock, as for a workflow of the project.
 pub fn resolve_workflow_ref(
     home: &Path,
     written: &str,
@@ -383,7 +383,7 @@ pub fn resolve_workflow_ref(
 ) -> Result<ResolvedWorkflow, WorkflowError> {
     let Some(r) = remote_workflow_ref(written) else {
         return Err(WorkflowError::Lines(vec![format!(
-            "invalid workflow '{}': must be a workflow name or <owner>/<repo>/<path>.yaml@<ref>",
+            "invalid workflow '{}': must be a workflow name, <owner>/<repo>/<name>@<ref> or <owner>/<repo>/<path>.yaml@<ref>",
             escaped(written)
         )]));
     };

@@ -1,4 +1,4 @@
-use super::{Matrix, matrix_of, prompt_ref, remote_prompt_ref};
+use super::{Matrix, matrix_of, prompt_ref, remote_prompt_ref, remote_workflow_ref};
 use crate::yaml::text::{Value, parse_yaml};
 
 #[test]
@@ -78,4 +78,38 @@ fn a_remote_prompt_is_owner_repo_path_md_at_ref_and_the_local_form_is_unchanged(
         prompt_ref(Some(&local)).map(|n| n.to_string()),
         Some("tag".to_string())
     );
+}
+
+#[test]
+fn a_remote_workflow_by_name_is_its_workflows_yaml_and_the_path_form_is_unchanged() {
+    let remote = |text: &str| remote_workflow_ref(text).map(|r| (r.repo.key(), r.path.clone()));
+    let some = |key: &str, path: &str| Some((key.to_string(), path.to_string()));
+    assert_eq!(
+        remote("acme/tools/release@v1"),
+        some("acme/tools@v1", "workflows/release.yaml")
+    );
+    assert_eq!(
+        remote("acme/tools/release-notes@release/1.x"),
+        some("acme/tools@release/1.x", "workflows/release-notes.yaml")
+    );
+    assert_eq!(
+        remote("acme/tools/workflows/release.yaml@v1"),
+        some("acme/tools@v1", "workflows/release.yaml")
+    );
+    assert_eq!(
+        remote("acme/tools/release.yaml@v1"),
+        some("acme/tools@v1", "release.yaml")
+    );
+    for bad in [
+        "acme/tools@v1",
+        "acme/tools/release",
+        "acme/tools/Hello@v1",
+        "acme/tools/a_b@v1",
+        "acme/tools/a.b@v1",
+        "acme/tools/-a@v1",
+        "acme/tools/sub/release@v1",
+        "acme/tools/workflows/release@v1",
+    ] {
+        assert_eq!((bad, remote(bad)), (bad, None));
+    }
 }
