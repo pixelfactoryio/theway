@@ -1,5 +1,24 @@
 # Changelog
 
+## [0.31.0](https://github.com/pixelfactoryio/theway/compare/v0.30.0...v0.31.0) (2026-12-08)
+
+
+### ⚠ BREAKING CHANGES
+
+* **cli:** remove the change model and its subcommands ([#247](https://github.com/pixelfactoryio/theway/issues/247))
+* **cli:** a workflow input that sets type and a workflow that sets default fail the check with the unknown-key line; theway workflow needs a name; the resolved document has no default and no input type.
+* **dashboard:** remove the change screens and open on the workflows list ([#245](https://github.com/pixelfactoryio/theway/issues/245))
+* **install:** install writes no file in the data home; the config, standards and context commands and install --standards are removed.
+* **plugin:** /theway:engineering, /theway:list, /theway:archive and /theway:document are removed, /theway:workflow needs --workflow <name>, and theway authority no longer reads <home>/standards/authority.md.
+
+### Features
+
+* **cli:** remove the change model and its subcommands ([#247](https://github.com/pixelfactoryio/theway/issues/247)) ([124b03e](https://github.com/pixelfactoryio/theway/commit/124b03ea8eb53549e1e8948225ac333b38e66f45))
+* **cli:** remove the input key type and the workflow key default ([#246](https://github.com/pixelfactoryio/theway/issues/246)) ([c1fca19](https://github.com/pixelfactoryio/theway/commit/c1fca19b15469ec040397189ecb4a61ceefea44d))
+* **dashboard:** remove the change screens and open on the workflows list ([#245](https://github.com/pixelfactoryio/theway/issues/245)) ([f0291d3](https://github.com/pixelfactoryio/theway/commit/f0291d35d408489e817113449f7b2d76d8e31e89))
+* **install:** create an empty data home and remove config, standards and context ([#244](https://github.com/pixelfactoryio/theway/issues/244)) ([fa15aa5](https://github.com/pixelfactoryio/theway/commit/fa15aa5e85f0ddafc48c53c8caa093d13c593639))
+* **plugin:** keep /theway:workflow as the only command and build the authority text into the cli ([#243](https://github.com/pixelfactoryio/theway/issues/243)) ([0aa8755](https://github.com/pixelfactoryio/theway/commit/0aa8755ec172a5b25e5ee34d5aadc40c3abcf5ba))
+
 ## [0.30.0](https://github.com/pixelfactoryio/theway/compare/v0.29.0...v0.30.0) (2026-12-06)
 
 
