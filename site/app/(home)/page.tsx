@@ -155,6 +155,14 @@ const prose = `${codeInk} [&_code]:rounded-[4px] [&_code]:bg-[color-mix(in_oklab
 /* Running text keeps one measure per size: about 74 characters of the 17px lead, 75 of the 15px text. */
 const leadMeasure = 'max-w-[36rem]';
 const textMeasure = 'max-w-[33rem]';
+/*
+ * A section's one row: its text (the h2 first) and its artifact, stacked 32px apart below 1024px; from there the
+ * 12-column grid, the text on 5 columns and the artifact on 7, and from 1280px the artifact at least 43rem, so no line of
+ * the tests.yaml crop wraps.
+ */
+const split = 'grid gap-8 lg:grid-cols-12 lg:gap-12 xl:grid-cols-[minmax(0,5fr)_minmax(43rem,7fr)]';
+const textColumn = 'flex flex-col lg:col-span-5 xl:col-span-1';
+const artifactColumn = 'min-w-0 lg:col-span-7 xl:col-span-1';
 /* Long lines of a crop (paths, tool output) wrap anywhere inside the panel, as Claude Code wraps them. */
 const wrap = 'min-w-0 whitespace-pre-wrap [overflow-wrap:anywhere]';
 
@@ -333,103 +341,109 @@ export default function HomePage() {
       </section>
 
       <section aria-labelledby="workflows" className={`${column} pt-24 md:pt-36`}>
-        <h2 id="workflows" className={h2}>
-          Workflows
-        </h2>
-        <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
-          A workflow is your development process, for Claude Code to follow. It decides which steps there are and in
-          what order, who does each step, what happens when a step fails, and when the run stops and comes back to
-          you.
-        </p>
-        <div className="mt-12 grid gap-8 md:mt-16 lg:grid-cols-12 lg:gap-12">
-          <div className={`flex flex-col ${textMeasure} lg:col-span-5 lg:pt-2`}>
-            <p className={`text-pretty text-ui text-dim ${prose}`}>
-              This is <code>tests</code>. It writes the missing tests of one file, runs two test suites and fixes
-              the tests when a suite fails.
+        <div className={split}>
+          <div className={textColumn}>
+            <h2 id="workflows" className={h2}>
+              Workflows
+            </h2>
+            <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
+              A workflow is your development process, for Claude Code to follow. It decides which steps there are and in
+              what order, who does each step, what happens when a step fails, and when the run stops and comes back to
+              you.
             </p>
-            <FactRows rows={stepKeys} monoKeys />
+            <div className={`mt-6 ${textMeasure}`}>
+              <p className={`text-pretty text-ui text-dim ${prose}`}>
+                This is <code>tests</code>. It writes the missing tests of one file, runs two test suites and fixes
+                the tests when a suite fails.
+              </p>
+              <FactRows rows={stepKeys} monoKeys />
+            </div>
           </div>
-          <div className="min-w-0 lg:col-span-7">
+          <div className={artifactColumn}>
             <FileCrop crop={{ kind: 'file', path: '~/.theway/workflows/tests.yaml', language: 'YAML', lines: testsWorkflow }} />
           </div>
         </div>
       </section>
 
       <section aria-labelledby="predictable" className={`${column} pt-24 md:pt-36`}>
-        <h2 id="predictable" className={h2}>
-          Predictable runs
-        </h2>
-        <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
-          Without a workflow, the process lives in the conversation. Claude decides at each moment what comes next, so
-          it can skip a step, change the order or call the work done early. In a workflow, the order of the steps and
-          what follows each result are fixed. They are not left to Claude’s judgment during the run.
-        </p>
-        <div className="mt-12 grid gap-8 md:mt-16 lg:grid-cols-12 lg:gap-12">
-          <div className={`flex flex-col ${textMeasure} lg:col-span-5 lg:pt-2`}>
-            <p className={`text-pretty text-ui text-dim ${prose}`}>
-              This is a run of <code>tests</code>, started with <code>/theway:workflow</code>. It goes through the two
-              steps of the workflow above, in their order, the second once per suite.
+        <div className={split}>
+          <div className={textColumn}>
+            <h2 id="predictable" className={h2}>
+              Predictable runs
+            </h2>
+            <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
+              Without a workflow, the process lives in the conversation. Claude decides at each moment what comes next,
+              so it can skip a step, change the order or call the work done early. In a workflow, the order of the steps
+              and what follows each result are fixed. They are not left to Claude’s judgment during the run.
             </p>
-            <p className={`mt-4 text-pretty text-ui text-dim ${prose}`}>
-              Each step is one narrow job that ends with one of three results, and each result has one consequence. For
-              the steps done by agents, a script goes through them and decides what comes next, and the model does the
-              work inside a step. A step in your session is done by Claude, which follows the same rules without the
-              script.
-            </p>
-            <FactRows rows={results} monoKeys />
-            <p className={`mt-6 text-pretty text-ui text-dim ${prose}`}>
-              Before the first step, theway checks the workflow and every prompt it uses. A workflow with a mistake
-              does not start.
-            </p>
+            <div className={`mt-6 ${textMeasure}`}>
+              <p className={`text-pretty text-ui text-dim ${prose}`}>
+                This is a run of <code>tests</code>, started with <code>/theway:workflow</code>. It goes through the two
+                steps of the workflow above, in their order, the second once per suite.
+              </p>
+              <p className={`mt-4 text-pretty text-ui text-dim ${prose}`}>
+                Each step is one narrow job that ends with one of three results, and each result has one consequence.
+                For the steps done by agents, a script goes through them and decides what comes next, and the model does
+                the work inside a step. A step in your session is done by Claude, which follows the same rules without
+                the script.
+              </p>
+              <p className={`mt-4 text-pretty text-ui text-dim ${prose}`}>
+                Before the first step, theway checks the workflow and every prompt it uses. A workflow with a mistake
+                does not start.
+              </p>
+            </div>
           </div>
-          <div className="min-w-0 lg:col-span-7">
+          <div className={artifactColumn}>
             <SessionCrop entries={run} />
+            <FactRows rows={results} monoKeys />
           </div>
         </div>
       </section>
 
       <section aria-labelledby="loop" className={`${column} pt-24 md:pt-36`}>
-        <h2 id="loop" className={h2}>
-          Failure handling
-        </h2>
-        <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
-          Without a workflow, a failure in the middle of the process comes back to you. You read the output, ask for a
-          fix, then ask for the step again. In a workflow, you name a fix and a number of tries for a step, and the run
-          does that loop itself.
-        </p>
-        <p className={`mt-4 ${leadMeasure} text-pretty text-ui text-dim ${prose}`}>
-          In <code>tests</code>, <code>run-suite</code> names <code>fix-tests</code> as its fix, with two tries. When
-          the tries run out, the run ends as failed and tells you which step and why. Below are the failed step, its
-          fix and the step again, from the run above.
-        </p>
-        <ol className="mt-12 md:mt-16">
-          {loop.map((step, i) => (
-            <li key={i} className="relative grid grid-cols-[0.75rem_minmax(0,1fr)] gap-x-5 pb-14 last:pb-0 md:gap-x-8">
-              {i < loop.length - 1 ? (
-                <span aria-hidden="true" className="absolute bottom-0 left-[calc(0.375rem-0.5px)] top-5 w-px bg-line" />
-              ) : null}
-              <span
-                aria-hidden="true"
-                className="mt-1.5 size-3 rounded-full border-2 border-dim bg-ground"
-              />
-              <div className="min-w-0">
-                <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-                  <span className={`font-mono text-code font-medium ${wrap}`}>{step.who}</span>
-                  {step.repeat ? (
-                    <span className="inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-0.5 text-[14px] text-dim">
-                      <RotateCcw aria-hidden="true" className="size-4" />
-                      {step.repeat}
-                    </span>
-                  ) : null}
+        <div className={split}>
+          {/* Sticky beside the timeline from 1024px: it holds no link, so it never covers a focused element */}
+          <div className={`${textColumn} lg:sticky lg:top-24 lg:self-start`}>
+            <h2 id="loop" className={h2}>
+              Failure handling
+            </h2>
+            <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
+              Without a workflow, a failure in the middle of the process comes back to you. You read the output, ask for
+              a fix, then ask for the step again. In a workflow, you name a fix and a number of tries for a step, and the
+              run does that loop itself.
+            </p>
+            <p className={`mt-6 ${textMeasure} text-pretty text-ui text-dim ${prose}`}>
+              In <code>tests</code>, <code>run-suite</code> names <code>fix-tests</code> as its fix, with two tries.
+              When the tries run out, the run ends as failed and tells you which step and why. Below are the failed
+              step, its fix and the step again, from the run above.
+            </p>
+          </div>
+          <ol className={artifactColumn}>
+            {loop.map((step, i) => (
+              <li key={i} className="relative grid grid-cols-[0.75rem_minmax(0,1fr)] gap-x-5 pb-14 last:pb-0 md:gap-x-8">
+                {i < loop.length - 1 ? (
+                  <span aria-hidden="true" className="absolute bottom-0 left-[calc(0.375rem-0.5px)] top-5 w-px bg-line" />
+                ) : null}
+                <span aria-hidden="true" className="mt-1.5 size-3 rounded-full border-2 border-dim bg-ground" />
+                <div className="min-w-0">
+                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                    <span className={`font-mono text-code font-medium ${wrap}`}>{step.who}</span>
+                    {step.repeat ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-md border border-line px-2 py-0.5 text-[14px] text-dim">
+                        <RotateCcw aria-hidden="true" className="size-4" />
+                        {step.repeat}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className={`mt-2 ${textMeasure} text-pretty text-ui text-dim ${prose}`}>{inlineCode(step.text)}</p>
+                  <div className="mt-5">
+                    {step.crop.kind === 'file' ? <FileCrop crop={step.crop} /> : <SessionCrop entries={step.crop.entries} />}
+                  </div>
                 </div>
-                <p className={`mt-2 ${textMeasure} text-pretty text-ui text-dim ${prose}`}>{inlineCode(step.text)}</p>
-                <div className="mt-5 max-w-[48rem]">
-                  {step.crop.kind === 'file' ? <FileCrop crop={step.crop} /> : <SessionCrop entries={step.crop.entries} />}
-                </div>
-              </div>
-            </li>
-          ))}
-        </ol>
+              </li>
+            ))}
+          </ol>
+        </div>
       </section>
 
       <section aria-labelledby="more" className={`${column} pt-24 md:pt-36`}>
