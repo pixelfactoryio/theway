@@ -340,7 +340,7 @@ export default function HomePage() {
         </figure>
       </section>
 
-      <section aria-labelledby="workflows" className={`${column} pt-24 md:pt-36`}>
+      <section aria-labelledby="workflows" className={`${column} pt-16 md:pt-24`}>
         <div className={split}>
           <div className={textColumn}>
             <h2 id="workflows" className={h2}>
@@ -365,7 +365,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section aria-labelledby="predictable" className={`${column} pt-24 md:pt-36`}>
+      <section aria-labelledby="predictable" className={`${column} pt-16 md:pt-24`}>
         <div className={split}>
           <div className={textColumn}>
             <h2 id="predictable" className={h2}>
@@ -400,7 +400,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section aria-labelledby="loop" className={`${column} pt-24 md:pt-36`}>
+      <section aria-labelledby="loop" className={`${column} pt-16 md:pt-24`}>
         <div className={split}>
           {/* Sticky beside the timeline from 1024px: it holds no link, so it never covers a focused element */}
           <div className={`${textColumn} lg:sticky lg:top-24 lg:self-start`}>
@@ -446,7 +446,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section aria-labelledby="more" className={`${column} pt-24 md:pt-36`}>
+      <section aria-labelledby="more" className={`${column} pt-16 md:pt-24`}>
         <h2 id="more" className={h2}>
           Also in a workflow
         </h2>
@@ -455,7 +455,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section aria-label="Examples and docs" className={`${column} grid gap-12 pt-24 md:pt-36 lg:grid-cols-2 lg:gap-8`}>
+      <section aria-label="Examples and docs" className={`${column} grid gap-12 pt-16 md:pt-24 lg:grid-cols-2 lg:gap-8`}>
         <div>
           <h2 className={h2}>Examples</h2>
           <div className="mt-8">
@@ -470,7 +470,7 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section aria-labelledby="install" className={`${column} pb-20 pt-24 md:pb-28 md:pt-36`}>
+      <section aria-labelledby="install" className={`${column} pb-20 pt-16 md:pb-28 md:pt-24`}>
         <div className="flex flex-col gap-6 rounded-xl border border-line bg-panel p-6 shadow-panel md:p-8 min-[1360px]:flex-row min-[1360px]:items-center min-[1360px]:gap-8">
           <div className="min-[1360px]:w-[18rem] min-[1360px]:shrink-0">
             <h2 id="install" className="text-[1.375rem] font-semibold leading-7 tracking-[-0.015em]">
