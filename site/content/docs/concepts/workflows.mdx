@@ -107,7 +107,7 @@ theway reads the workflow and every prompt it uses, and refuses to start a run w
 
 | | |
 |---|---|
-| When | Before the first step of [`/theway:workflow`](../commands/workflow.mdx), with [`theway workflow`](../cli.mdx#workflow), and in the [workflow editor](../dashboard.mdx) while you edit. |
+| When | Before the first step of [`/theway:workflow`](../commands/workflow.mdx), with [`theway workflow`](../cli.mdx#workflow), and in the [workflow editor](../cli.mdx#dashboard) while you edit. |
 | Catches | A prompt that does not exist. A value the prompt does not declare, or a required one that is missing. A fix with no `tries`, or `tries` with no fix. An agent step with no model. An unknown key. A ref that cannot be locked on its first use. In the workflow editor, a ref that is not locked or whose commit is missing from the cache. |
 | Says | The file, the place in it and the problem, in one line, followed by git's lines for a failed fetch. |
 | Settles | The file used for each workflow and prompt, the label of each step and the value of each input. The run executes that resolved form. |
@@ -134,7 +134,7 @@ A workflow or a prompt applies to all your projects or to one project. A project
 | File names | `workflows/<name>.yaml` and `prompts/<name>.md`. `<name>` is lowercase letters and digits, with words joined by single hyphens. |
 | `<key>` | The [project key](#project-key) of the repository you run Claude Code in. |
 | A path inside a prompt (`prompts/run-tests.md`) | The file in the project folder when it exists there, else the file in the home. |
-| `<home>/projects/<key>/` | Created by the [workflow editor](../dashboard.mdx) with the project's first workflow or prompt, or by hand. |
+| `<home>/projects/<key>/` | Created by the [workflow editor](../cli.mdx#dashboard) with the project's first workflow or prompt, or by hand. |
 
 ## Project key
 
