@@ -309,7 +309,7 @@ export default function HomePage() {
     <div className="flex flex-1 flex-col">
       {/* Everything on the centre line from 768px, the demo across the column below */}
       <section aria-labelledby="hero" className={`${column} pt-12 md:pt-20`}>
-        <div className="mx-auto flex max-w-[54rem] flex-col md:items-center md:text-center">
+        <div className="mx-auto flex max-w-[56rem] flex-col md:items-center md:text-center">
           <h1 id="hero" className="text-pretty text-display-sm font-semibold tracking-display md:text-balance md:text-display">
             A Claude Code plugin for predictable runs and failure&nbsp;handling
           </h1>
@@ -317,7 +317,7 @@ export default function HomePage() {
             Claude Code follows a process only when you drive it. With theway, you write that process as a workflow
             and Claude Code follows it.
           </p>
-          <InstallPill commands={installCommands} className="mt-8 w-full text-left" />
+          <InstallPill commands={installCommands} className="mt-8 w-full max-w-[54rem] text-left" />
           <div className="mt-6 grid w-full gap-2.5 sm:flex sm:w-auto sm:gap-3">
             <Link href="/docs/" className={`${button} bg-action text-white hover:bg-action/90`}>
               Read the docs
