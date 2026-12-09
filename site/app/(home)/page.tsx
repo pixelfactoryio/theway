@@ -287,8 +287,11 @@ function FactRows({ rows, monoKeys = false }: { rows: [string, ReactNode][]; mon
   );
 }
 
-/* A list of links as the dashboard's rows: one line each on the panel, the name, its description, an arrow. */
-function LinkRows({ rows, wide = false }: { rows: [string, string, string][]; wide?: boolean }) {
+/*
+ * A list of links as the dashboard's rows on the panel: the name, its description (beside it from 640px, under it again
+ * from 1024px, in the three columns), an arrow.
+ */
+function LinkRows({ rows }: { rows: [string, string, string][] }) {
   return (
     <ul className="overflow-hidden rounded-xl border border-line bg-panel shadow-panel">
       {rows.map(([name, description, href]) => (
@@ -297,8 +300,8 @@ function LinkRows({ rows, wide = false }: { rows: [string, string, string][]; wi
             href={href}
             className="group flex items-center gap-4 px-4 py-3 transition-colors hover:bg-hover focus-visible:-outline-offset-2 md:px-5"
           >
-            <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4">
-              <span className={`shrink-0 ${wide ? 'sm:w-52' : 'sm:w-44'} text-ui font-medium`}>{name}</span>
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5 sm:flex-row sm:items-baseline sm:gap-4 lg:flex-col lg:items-start lg:gap-1">
+              <span className="shrink-0 text-ui font-medium sm:w-44 lg:w-auto">{name}</span>
               <span className={`text-pretty text-[14px] text-dim ${prose}`}>{inlineCode(description)}</span>
             </span>
             <ArrowRight
@@ -446,23 +449,26 @@ export default function HomePage() {
         </div>
       </section>
 
-      <section aria-labelledby="more" className={`${column} pt-16 md:pt-24`}>
-        <h2 id="more" className={h2}>
-          Also in a workflow
-        </h2>
-        <div className="mt-8">
-          <LinkRows rows={more} />
-        </div>
-      </section>
-
-      <section aria-label="Examples and docs" className={`${column} grid gap-12 pt-16 md:pt-24 lg:grid-cols-2 lg:gap-8`}>
-        <div>
-          <h2 className={h2}>Examples</h2>
+      {/* Three columns from 1024px, each h2 on the subgrid's first row so the lists share a top when one wraps */}
+      <section
+        aria-label="Also in a workflow, examples and docs"
+        className={`${column} grid gap-12 pt-16 md:pt-24 lg:grid-cols-3 lg:grid-rows-[auto_auto] lg:gap-x-8 lg:gap-y-0`}
+      >
+        <div className="lg:row-span-2 lg:grid lg:grid-rows-subgrid">
+          <h2 id="more" className={h2}>
+            Also in a workflow
+          </h2>
           <div className="mt-8">
-            <LinkRows rows={examples} wide />
+            <LinkRows rows={more} />
           </div>
         </div>
-        <div>
+        <div className="lg:row-span-2 lg:grid lg:grid-rows-subgrid">
+          <h2 className={h2}>Examples</h2>
+          <div className="mt-8">
+            <LinkRows rows={examples} />
+          </div>
+        </div>
+        <div className="lg:row-span-2 lg:grid lg:grid-rows-subgrid">
           <h2 className={h2}>Docs</h2>
           <div className="mt-8">
             <LinkRows rows={docs} />
