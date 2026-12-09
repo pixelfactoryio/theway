@@ -1,5 +1,17 @@
 # Changelog
 
+## [0.32.0](https://github.com/pixelfactoryio/theway/compare/v0.31.0...v0.32.0) (2026-12-09)
+
+
+### ⚠ BREAKING CHANGES
+
+* **plugin:** `/theway:workflow --workflow <name>` becomes `/theway:workflow <name>`.
+
+### Features
+
+* **cli:** name a workflow of another repository by &lt;owner&gt;/&lt;repo&gt;/&lt;name&gt;@&lt;ref&gt; ([#254](https://github.com/pixelfactoryio/theway/issues/254)) ([bd4c38d](https://github.com/pixelfactoryio/theway/commit/bd4c38d81481b7e5fd1fea7fe6a81e36b063377c))
+* **plugin:** take the workflow as the first argument of /theway:workflow ([#252](https://github.com/pixelfactoryio/theway/issues/252)) ([e9afd5f](https://github.com/pixelfactoryio/theway/commit/e9afd5fbbe8893b3882fd654943777fd6d69c84c))
+
 ## [0.31.0](https://github.com/pixelfactoryio/theway/compare/v0.30.0...v0.31.0) (2026-12-08)
 
 
