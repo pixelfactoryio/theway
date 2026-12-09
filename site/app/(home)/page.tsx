@@ -417,7 +417,7 @@ export default function HomePage() {
             </p>
             <p className={`mt-6 ${textMeasure} text-pretty text-ui text-dim ${prose}`}>
               In <code>tests</code>, <code>run-suite</code> names <code>fix-tests</code> as its fix, with two tries.
-              When the tries run out, the run ends as failed and tells you which step and why. Below are the failed
+              When the tries run out, the run ends as failed and tells you which step and why. Here are the failed
               step, its fix and the step again, from the run above.
             </p>
           </div>
