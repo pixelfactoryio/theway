@@ -107,8 +107,8 @@ test("install copies the plugin into CLAUDE_CONFIG_DIR/skills/theway and creates
   for (const word of ["Initialized", "config.yaml", "standards"]) expect(res.stdout + res.stderr).not.toContain(word)
   expect(existsSync(join(env.claude, "skills", "theway", ".claude-plugin", "plugin.json"))).toBe(true)
   expect(readdirSync(join(env.claude, "skills", "theway", "commands"))).toEqual(["workflow.md"])
-  expect(readFileSync(join(env.claude, "skills", "theway", "workflows", "run-pipeline.js"), "utf-8")).toBe(
-    readFileSync(join(REPO, "plugin", "workflows", "run-pipeline.js"), "utf-8"),
+  expect(readFileSync(join(env.claude, "skills", "theway", "workflows", "theway-agents.js"), "utf-8")).toBe(
+    readFileSync(join(REPO, "plugin", "workflows", "theway-agents.js"), "utf-8"),
   )
   expect(readdirSync(env.theway).sort()).toEqual(["prompts", "workflows"])
   for (const dir of ["prompts", "workflows"]) expect(readdirSync(join(env.theway, dir))).toEqual([])

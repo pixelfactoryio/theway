@@ -15,7 +15,7 @@ type Entry = { term: string; flags: string; files: string[]; allow: Allow[] }
 
 /** Every tracked file: the scope `repo`. */
 const REPOSITORY = [""]
-const PIPELINE = "plugin/workflows/run-pipeline.js"
+const AGENTS_SCRIPT = "plugin/workflows/theway-agents.js"
 const WORKFLOW = "plugin/commands/workflow.md"
 
 /** Each term's literal is built by concatenation, so this file never matches itself. */
@@ -91,7 +91,7 @@ const ENTRIES: Entry[] = [
   {
     term: [escapeRegExp("min" + "("), escapeRegExp("light `" + "fix-`"), escapeRegExp("phases" + ":")].join("|"),
     flags: "",
-    files: [PIPELINE],
+    files: [AGENTS_SCRIPT],
     allow: [],
   },
   {
@@ -108,7 +108,7 @@ const ENTRIES: Entry[] = [
       "sync " + "main",
     ].join("|"),
     flags: "",
-    files: [PIPELINE, WORKFLOW],
+    files: [AGENTS_SCRIPT, WORKFLOW],
     allow: [],
   },
   {
@@ -141,6 +141,8 @@ const ENTRIES: Entry[] = [
     files: ["README.md", "plugin/commands/"],
     allow: [],
   },
+  // The plugin's script is theway-agents: theway has no such concept.
+  { term: "pipe" + "line", flags: "i", files: REPOSITORY, allow: [] },
 ]
 
 /** Never swept: the release history, and this file. */
