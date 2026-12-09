@@ -478,7 +478,7 @@ export default function HomePage() {
 
       <section aria-labelledby="install" className={`${column} pb-20 pt-16 md:pb-28 md:pt-24`}>
         <div className="flex flex-col gap-6 rounded-xl border border-line bg-panel p-6 shadow-panel md:p-8 min-[1360px]:flex-row min-[1360px]:items-center min-[1360px]:gap-8">
-          <div className="min-[1360px]:w-[18rem] min-[1360px]:shrink-0">
+          <div className="min-[1360px]:w-auto min-[1360px]:min-w-0 min-[1360px]:flex-1">
             <h2 id="install" className="text-[1.375rem] font-semibold leading-7 tracking-[-0.015em]">
               Install theway
             </h2>
@@ -487,7 +487,7 @@ export default function HomePage() {
               Then start a new Claude Code session or run <code>/reload-plugins</code>.
             </p>
           </div>
-          <InstallPill commands={installCommands} className="w-full max-w-[54rem] min-[1360px]:max-w-none min-[1360px]:flex-1" />
+          <InstallPill commands={installCommands} className="w-full max-w-[54rem] min-[1360px]:w-[54rem] min-[1360px]:flex-none" />
         </div>
       </section>
 
