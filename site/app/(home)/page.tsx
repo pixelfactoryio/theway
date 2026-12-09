@@ -270,7 +270,7 @@ function SessionCrop({ entries }: { entries: Entry[] }) {
 }
 
 /*
- * Key/value rows under a section's text: the key on one line at the left, the value at the right, wrapping.
+ * Key/value rows: the key on one line in a 6rem column, its value beside it, 16px after, left-aligned and wrapping.
  * The keys are in the secondary ink with the values' code in the ink, or (`monoKeys`) mono in the ink over values in the
  * secondary ink.
  */
@@ -278,9 +278,9 @@ function FactRows({ rows, monoKeys = false }: { rows: [string, ReactNode][]; mon
   return (
     <dl className="mt-6 divide-y divide-line border-y border-line text-[14px]">
       {rows.map(([key, value]) => (
-        <div key={key} className="flex items-baseline justify-between gap-4 py-2.5">
-          <dt className={`shrink-0 whitespace-nowrap ${monoKeys ? 'font-mono text-code' : 'text-dim'}`}>{key}</dt>
-          <dd className={`text-right ${monoKeys ? 'text-dim' : codeInk}`}>{value}</dd>
+        <div key={key} className="grid grid-cols-[6rem_minmax(0,1fr)] items-baseline gap-x-4 py-2.5">
+          <dt className={`whitespace-nowrap ${monoKeys ? 'font-mono text-code' : 'text-dim'}`}>{key}</dt>
+          <dd className={monoKeys ? 'text-dim' : codeInk}>{value}</dd>
         </div>
       ))}
     </dl>
