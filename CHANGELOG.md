@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.32.1](https://github.com/pixelfactoryio/theway/compare/v0.32.0...v0.32.1) (2026-12-09)
+
+
+### Bug Fixes
+
+* **plugin:** name the script that runs agent steps theway-agents ([#259](https://github.com/pixelfactoryio/theway/issues/259)) ([6dcb3d0](https://github.com/pixelfactoryio/theway/commit/6dcb3d02c1b8eb7f42ece8d3b8a40a213a70466e))
+
 ## [0.32.0](https://github.com/pixelfactoryio/theway/compare/v0.31.0...v0.32.0) (2026-12-09)
 
 
