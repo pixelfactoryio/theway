@@ -315,9 +315,11 @@ export default function HomePage() {
           </h1>
           <p className={`mt-5 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
             Claude Code writes code fast, but it follows a process only when you drive it. In every session you ask
-            for the spec, then the review, then the CI fix, and a step you forget does not happen. With theway, you
-            write that process as a workflow and Claude Code follows it. Every run goes through the same steps in the
-            same order, and a failed step is handled the way you decided.
+            for the spec, then the review, then the CI fix, and a step you forget does not happen.
+          </p>
+          <p className={`mt-3 ${leadMeasure} text-pretty text-lead text-dim ${prose}`}>
+            With theway, you write that process as a workflow and Claude Code follows it. Every run goes through the
+            same steps in the same order, and a failed step is handled the way you decided.
           </p>
           <InstallPill commands={installCommands} className="mt-8 w-full text-left" />
           <div className="mt-6 grid w-full gap-2.5 sm:flex sm:w-auto sm:gap-3">
