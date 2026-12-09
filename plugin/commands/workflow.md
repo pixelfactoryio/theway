@@ -6,7 +6,7 @@ allowed-tools: Bash(theway:*)
 
 # theway: Workflow
 
-Run one workflow: a flat list of steps that `theway workflow` resolves from `<home>/projects/<key>/workflows/` or `<home>/workflows/`, or from another repository by ref. Each step uses a prompt, `prompts/<name>.md` or a prompt of another repository by ref, `<owner>/<repo>/<path>.md@<ref>`, and each run of it answers `pass`, `fail` or `blocked` with a report. A step whose `runs_on` is `agents` runs through agents in the plugin workflow `theway:run-pipeline`; a step whose `runs_on` is `session` is done by you, in this session. The prompts say what each step does, commits and pushes.
+Run one workflow: a flat list of steps that `theway workflow` resolves from `<home>/projects/<key>/workflows/` or `<home>/workflows/`, or from another repository by ref. Each step uses a prompt, `prompts/<name>.md` or a prompt of another repository by ref, `<owner>/<repo>/<path>.md@<ref>`, and each run of it answers `pass`, `fail` or `blocked` with a report. A step whose `runs_on` is `agents` runs through agents in the plugin workflow `theway:theway-agents`; a step whose `runs_on` is `session` is done by you, in this session. The prompts say what each step does, commits and pushes.
 
 ## Locate the home
 
@@ -53,7 +53,7 @@ Run Steps 1-3 once per run: once per value for a workflow with an `each: true` i
 
 Run the workflow's steps in order, in segments, keeping every report in order. A report is `{ label, round, result, report }`: `round` starts at 1 and grows each time a step runs again after a fix; an `on_fail` report carries the round whose failure it fixes.
 
-**Agent segment.** Consecutive steps whose `runs_on` is `agents` are one segment: call the Workflow tool once, with `name: "theway:run-pipeline"` and these `args`, as a JSON object (not a string):
+**Agent segment.** Consecutive steps whose `runs_on` is `agents` are one segment: call the Workflow tool once, with `name: "theway:theway-agents"` and these `args`, as a JSON object (not a string):
 
 | Key | Value |
 |---|---|
@@ -65,7 +65,7 @@ Run the workflow's steps in order, in segments, keeping every report in order. A
 | `steps` | the segment's step indices (0-based, ascending and consecutive) |
 | `reports` | every report of the run so far, possibly `[]` |
 
-The script returns `{ status, error, reports }`, with `status` `succeeded`, `blocked` or `failed` and `error` `null` when `succeeded`; append its `reports` to the run's. It fails with `run-pipeline is started by /theway:workflow with its args` when a key is missing or does not match these rules.
+The script returns `{ status, error, reports }`, with `status` `succeeded`, `blocked` or `failed` and `error` `null` when `succeeded`; append its `reports` to the run's. It fails with `theway-agents is started by /theway:workflow with its args` when a key is missing or does not match these rules.
 
 - **When the Workflow tool is not available in this session:** make each agent call of the segment with the Agent tool, with the same prompt as the script (below), its `model`, asking for a final JSON object with `result` and `report`, under the same control flow.
 - **When neither the Workflow tool nor the Agent tool is available:** do the segment's steps yourself, as a session step, and say "inline" for them in the report.

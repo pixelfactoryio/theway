@@ -1,15 +1,15 @@
 export const meta = {
-  name: 'run-pipeline',
+  name: 'theway-agents',
   description: 'Run the agent steps of a resolved theway workflow; started by /theway:workflow',
 }
 
-// run-pipeline is started by /theway:workflow with its args: the resolved workflow (theway workflow, with or without
+// theway-agents is started by /theway:workflow with its args: the resolved workflow (theway workflow, with or without
 // --compact), the segment to run (steps: consecutive indices of steps whose runs_on is agents) and the reports of the
 // steps before it. It knows no
 // prompt, step or workflow by name: each run of a step is one agent that answers pass, fail or blocked with a report,
 // and on_fail and tries decide what happens after a fail.
 
-const ARGS_ERROR = 'run-pipeline is started by /theway:workflow with its args'
+const ARGS_ERROR = 'theway-agents is started by /theway:workflow with its args'
 const RESULTS = ['pass', 'fail', 'blocked']
 
 const isString = (v) => typeof v === 'string'
@@ -199,6 +199,6 @@ try {
   for (const i of args.steps) await driveStep(args.workflow.steps[i])
 } catch (e) {
   if (e instanceof Stop) return { status: e.status, error: e.error, reports }
-  return { status: 'failed', error: `run-pipeline threw: ${reasonOf(e)}`, reports }
+  return { status: 'failed', error: `theway-agents threw: ${reasonOf(e)}`, reports }
 }
 return { status: 'succeeded', error: null, reports }

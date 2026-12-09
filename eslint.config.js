@@ -12,7 +12,7 @@ export default defineConfig([
     "src/dashboard/client/components/ui/",
     "src/dashboard/client/components/reui/",
     "src/dashboard/client/hooks/",
-    "plugin/workflows/run-pipeline.js",
+    "plugin/workflows/theway-agents.js",
   ]),
   {
     files: ["**/*.{ts,tsx,js}"],
