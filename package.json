@@ -1,6 +1,6 @@
 {
   "name": "@pixelfactoryio/theway",
-  "version": "0.32.1",
+  "version": "0.33.0",
   "description": "A Claude Code plugin for workflows of prompts",
   "license": "MIT",
   "repository": {

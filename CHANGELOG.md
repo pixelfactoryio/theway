@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.33.0](https://github.com/pixelfactoryio/theway/compare/v0.32.1...v0.33.0) (2026-12-10)
+
+
+### Features
+
+* **cli:** print the locked commit and rules version in theway workflow ([#263](https://github.com/pixelfactoryio/theway/issues/263)) ([3c9bcac](https://github.com/pixelfactoryio/theway/commit/3c9bcac8d2cc8f2c4ed8e8706cc169b6c885eb3a))
+
 ## [0.32.1](https://github.com/pixelfactoryio/theway/compare/v0.32.0...v0.32.1) (2026-12-09)
 
 
