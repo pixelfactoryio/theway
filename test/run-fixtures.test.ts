@@ -7,7 +7,7 @@ import { join } from "node:path"
 import { drive, THEWAY_BIN } from "./helpers"
 
 // The cases are the contract of the control flow and the prompts of theway-agents.js: for each case, the script must
-// give the status, the error, the reports and every call's model and prompt the case expects. They are checked here,
+// give the status, the error, the reports and every call's step, model and prompt the case expects. They are checked here,
 // and by programs that run workflows themselves.
 
 const REPO = join(import.meta.dirname, "..")
@@ -23,7 +23,7 @@ type Case = {
     status: string
     error: string | null
     reports: { label: string; round: number; result: string; report: string }[]
-    calls: { label: string; model: string | null; prompt: string }[]
+    calls: { label: string; step: string; model: string | null; prompt: string }[]
   }
 }
 
@@ -97,7 +97,12 @@ for (const file of cases) {
       reports: c.expected.reports,
     })
     expect(
-      calls.map((k) => ({ label: k.label, model: (k.opts.model as string | undefined) ?? null, prompt: k.text })),
+      calls.map((k) => ({
+        label: k.label,
+        step: k.opts.phase,
+        model: (k.opts.model as string | undefined) ?? null,
+        prompt: k.text,
+      })),
     ).toEqual(
       c.expected.calls.map((call) => ({
         ...call,
