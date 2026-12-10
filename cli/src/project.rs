@@ -57,6 +57,18 @@ pub fn project_root(env: &Env) -> Result<PathBuf, CliError> {
     Ok(physical(root))
 }
 
+/// The top level of the current checkout, as a physical path: `git rev-parse --show-toplevel` from the current
+/// directory, the worktree in a linked worktree; the current directory when git fails or prints nothing (outside git,
+/// in a git dir, in a bare repository).
+pub fn checkout_root(env: &Env) -> Result<PathBuf, CliError> {
+    let cwd = env.cwd()?.to_path_buf();
+    let root = match rev_parse(&cwd, &["--show-toplevel"]) {
+        Some(top) if !top.is_empty() => normalize(&cwd.join(top)),
+        _ => cwd,
+    };
+    Ok(physical(root))
+}
+
 /// The folder of a project under the home.
 pub fn project_dir(home: &Path, key: &ProjectKey) -> PathBuf {
     home.join("projects").join(key.as_str())

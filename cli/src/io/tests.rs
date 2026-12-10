@@ -4,8 +4,8 @@ use std::path::Path;
 use std::path::PathBuf;
 
 use crate::io::{
-    claude_dirs, create_dir_all, home_from, remove_dir_all, remove_file, remove_if_empty, rename,
-    temp_path, write_atomic, write_bytes,
+    Appender, claude_dirs, create_dir_all, home_from, remove_dir_all, remove_file, remove_if_empty,
+    rename, temp_path, write_atomic, write_bytes,
 };
 
 fn home() -> tempfile::TempDir {
@@ -144,4 +144,19 @@ fn claude_dirs_is_the_trimmed_variable_else_claude_under_the_users_home() {
     );
     assert_eq!(claude_dirs(Some("".into()), None), (None, None));
     assert_eq!(claude_dirs(None, None), (None, None));
+}
+
+#[test]
+fn an_appender_creates_its_file_empty_and_appends_each_line() {
+    let h = home();
+    let file = h.path().join("events.jsonl");
+    fs::write(&file, "old\n").expect("write");
+    let mut a = Appender::create(&file).expect("create");
+    assert_eq!(fs::read_to_string(&file).expect("read"), "");
+    a.append("one\n");
+    a.append("two\n");
+    assert_eq!(fs::read_to_string(&file).expect("read"), "one\ntwo\n");
+    let missing = h.path().join("no").join("events.jsonl");
+    let e = Appender::create(&missing).expect_err("no folder");
+    assert_eq!(e.path, missing);
 }

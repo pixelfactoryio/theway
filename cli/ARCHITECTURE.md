@@ -6,14 +6,14 @@ This document describes the `theway` binary: how its crate is laid out and the r
 
 `theway` is one binary built from one crate. It has two faces:
 
-- **The commands.** Each `theway <command>` reads the data home (the `THEWAY_HOME`, the pointer or `~/.theway`), the project of the current directory and the workflow and prompt files, prints its result on stdout and its warnings and errors on stderr, and exits. Most commands only read; `install`, `uninstall`, `lock`, `unlock`, `workflow` (a ref on its first use) and the first run in a project (its key claim) write.
+- **The commands.** Each `theway <command>` reads the data home (the `THEWAY_HOME`, the pointer or `~/.theway`), the project of the current directory and the workflow and prompt files, prints its result on stdout and its warnings and errors on stderr, and exits. Most commands only read; `install`, `uninstall`, `lock`, `unlock`, `workflow` (a ref on its first use), `run` (its `--out` and `--events` files, and a ref on its first use) and the first run in a project (its key claim) write.
 - **The dashboard.** `theway dashboard` serves a local HTTP app on `127.0.0.1`: a single page built into the binary, a read API over the home, a stream that tells the open pages when files under the home change, and the write routes of workflow and prompt files.
 
 The plugin files that install copies into Claude Code are embedded in the binary, so one file is the whole install.
 
 ## Entry points
 
-- `main.rs` calls `cli::run`, the crate's only export. `run` parses the command line with clap, resolves the environment once (`io::Env::resolve`) for the commands that need it, checks the installed plugin's version against its own before every command except install and uninstall, runs the command, and turns its `CliError` into stderr lines and the exit code.
+- `main.rs` calls `cli::run`, the crate's only export. `run` parses the command line with clap, resolves the environment once (`io::Env::resolve`) for the commands that need it, checks the installed plugin's version against its own before every command except install and uninstall, runs the command, and turns its `CliError` into stderr lines and the exit code, and the status of `theway run` into the exit code 0, 1 or 2.
 - Each command is a `cmd_<name>` function in its own module (`commands::path::cmd_path`, `commands::workflow::cmd_workflow`, `install::cmd_install`, …). It prints its results, warnings and errors through `output`. Three other places print, also through `output`: `cli::run` (the version, an unknown command's lines, a command's error and the plugin-version warning), `dashboard::run` (its warnings and the dashboard's URL) and `dashboard::write::read_settings` (a warning when `dashboard.json` is not valid settings).
 - `dashboard::run` starts the server. Its routes are declared in one place, `dashboard::server::routes`: the page and its assets, `/api/projects` for the projects, `/api/workflows` and `/api/prompts` with each file's routes, `/api/check`, `/api/workflows/edit`, `/api/new-file-text`, `/api/dashboard` and `/api/events`.
 
@@ -23,7 +23,7 @@ The plugin files that install copies into Claude Code are embedded in the binary
 
 The command line: every command and its arguments as clap types, and `run`, which parses, resolves `Env`, warns when the installed plugin is another version, runs the command and prints its error.
 
-**Architecture Invariant:** the only module that uses clap and the only one that maps an error to an exit code. It never prints except through `output`, apart from clap's own help and error text (`e.print()`).
+**Architecture Invariant:** the only module that uses clap and the only one that maps an error, or a run's status, to an exit code (1 for an error and a failed run, 2 for a blocked run). It never prints except through `output`, apart from clap's own help and error text (`e.print()`).
 
 ### `error`
 
@@ -41,7 +41,7 @@ The only writer to stdout and stderr: `print`, `warning`, `info`, `detail`, `err
 
 The data home and the environment a command runs in (`Env`), path helpers (`normalize`, `resolve_path`), the read helpers, a file's version (`sha256`), and the write helpers every other module writes through (`write_atomic`, `write_bytes`, `create_dir_all`, `rename`, `remove_file`, …).
 
-**Architecture Invariant:** the only module that writes the filesystem. `Env::resolve` is the only reader of the process environment, the current directory and the user's home folder for the commands; its readers (`home_dir`, `pointer_path`, `read_pointer`, `theway_home`) are private.
+**Architecture Invariant:** the only module that writes the filesystem, `Appender` included, the file `theway run` appends its events to. `Env::resolve` is the only reader of the process environment, the current directory and the user's home folder for the commands; its readers (`home_dir`, `pointer_path`, `read_pointer`, `theway_home`) are private.
 
 ### `ids`
 
@@ -53,7 +53,7 @@ Every ID grammar and the identifiers parsed once at a boundary: `ProjectKey`, `W
 
 The project of the current directory: its root (through `git rev-parse`), its key, its folder under the home, and the claim of that key; and the project keys of a home (`project_keys`).
 
-**Architecture Invariant:** the key claim is the one write of project resolution.
+**Architecture Invariant:** the key claim is the one write of project resolution; it starts only `git`. `checkout_root` gives the top level of the current checkout, the repository of `theway run`.
 
 ### `assets`
 
@@ -111,9 +111,45 @@ The single-file command modules: `lock`, `path`, `unlock` and `workflow`, one `t
 
 #### `commands::workflow`
 
-`theway workflow <name>`: the workflow it names, checked and resolved, as JSON. Each ref the check found not locked is locked on this first use, and each locked commit the cache lost is fetched again, through `lock::plain`; the workflow is then resolved again, until no ref is left to lock.
+`theway workflow <name>`: the workflow it names, checked and resolved, as JSON. Each ref the check found not locked is locked on this first use, and each locked commit the cache lost is fetched again, through `lock::plain`; the workflow is then resolved again, until no ref is left to lock. `resolve_named` is that resolution, which `run` shares.
 
 **Architecture Invariant:** writes only `<home>/lock.yaml` and under `<home>/cache/`, through `lock`, and only for a ref on its first use or a locked commit the cache lost; each round of locking holds the `lock::guard` lock from before it reads `lock.yaml` until its refs are done, and releases it before the workflow is resolved again. A workflow by ref resolves no project key: it runs no `git rev-parse` and writes nothing under `<home>/projects/`.
+
+### `run`
+
+`theway run <name>`: the workflow resolved through `commands::workflow::resolve_named`, the project key resolved for a workflow by ref too; the context of the run (the top level of the checkout from `project::checkout_root`, the home, the project folder, the Authority text); the steps of the run (`Steps`, built from the resolved workflow and read from the compact document's field names); and `cmd_run`, which drives `run::flow`, builds each prompt with `run::prompt`, runs the calls of a batch on scoped `std::thread` threads, at most `--concurrency` at a time, measures each call's duration, prints the progress through `output`, appends the events through `io::Appender` or `output::print`, and writes `--out` through `io::write_atomic`.
+
+**Architecture Invariant:** `cmd_run` is the one command that does not return `Result<(), CliError>`: it returns the run's status to `cli::run`. Its writes are the `--out` file, written once when the run ends, and the `--events` file, created before the first call; neither is written when the command stops before it. It uses no tokio.
+
+#### `run::flow`
+
+The control flow of a run as a state machine, the rules of `theway-agents.js`: the next batch (every run of one step, or its on-fail), the outcomes of a batch in its order, the reports in the order applied, and the end with its status and error.
+
+**Architecture Invariant:** no I/O: it starts no thread or process and reads no file, clock, environment or stream. For a step it reads only the labels of its runs, the label of its on-fail and `tries`, never `runs_on`.
+
+#### `run::prompt`
+
+The prompt of a call: the text `theway-agents.js` gives for the compact document. The fixtures of `test/fixtures/run/` check both sides give the same text.
+
+**Architecture Invariant:** no I/O.
+
+#### `run::harness`
+
+The `Harness` trait, a call (the prompt, the model, the working directory), its outcome (a result with its report, no result, or a throw with its reason) and the session ID and cost a harness gives.
+
+**Architecture Invariant:** no I/O.
+
+#### `run::claude`
+
+The Claude Code harness: one call is one `claude -p --output-format json --json-schema <schema> [--model <model>]` process in the repository, the prompt on stdin, stdout and stderr read while it is written, the environment inherited, no timeout; and the outcome table over its exit code, stdout and stderr.
+
+**Architecture Invariant:** the only module that starts `claude`, and it starts nothing else; it passes no other argument.
+
+#### `run::record`
+
+The run document `--out` writes and the event lines `--events` writes, as serde types whose keys come in a fixed order.
+
+**Architecture Invariant:** no I/O.
 
 ### `authority`
 
@@ -163,7 +199,7 @@ The workflow and prompt files of the home and of a project by `Scope`, their nam
 
 The lock of remote repositories: the `<owner>/<repo>@<ref>` grammar, `<home>/lock.yaml`, the cache of locked commits under `<home>/cache/`, the `git` processes that fill it, and the file lock on `<home>/cache/.lock` that every command changing them holds. The grammar and the reading of the lock are what the workflow language calls.
 
-**Architecture Invariant:** writes through `io` only; the only module besides `project` that starts a process, and it starts only `git`.
+**Architecture Invariant:** writes through `io` only; with `project` and `run::claude`, one of the three modules that start a process, and it starts only `git`.
 
 #### `lock::refs`
 
@@ -309,7 +345,7 @@ A workflow's text as its page reads and edits it: `draw` (the cards), `form` (th
 
 ### Errors
 
-A command returns `Result<(), CliError>`. Helpers return their results, warnings and errors, or pass warnings to a sink the caller gives them; apart from the printing places listed under Entry points, they never print, and no function exits. `cli::run` prints the error once, through `output::error`, and returns the exit code. No non-test code calls `process::exit`, `panic!`, `todo!`, `unimplemented!` or `.unwrap()`.
+A command returns `Result<(), CliError>`, except `cmd_run`, which returns the run's status. Helpers return their results, warnings and errors, or pass warnings to a sink the caller gives them; apart from the printing places listed under Entry points, they never print, and no function exits. `cli::run` prints the error once, through `output::error`, and returns the exit code. No non-test code calls `process::exit`, `panic!`, `todo!`, `unimplemented!` or `.unwrap()`.
 
 ### Output
 

@@ -1,6 +1,6 @@
 /** Helpers shared by the test files. */
 import { spawn, spawnSync } from "node:child_process"
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs"
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { dirname, join } from "node:path"
 import { pathToFileURL } from "node:url"
@@ -332,4 +332,49 @@ export async function until(holds: () => boolean, ms = 30_000): Promise<void> {
     if (Date.now() > end) throw new Error("the awaited state never came")
     await new Promise((r) => setTimeout(r, 10))
   }
+}
+
+/** The plugin script that runs the agent steps of a resolved workflow. */
+const AGENTS_SCRIPT = join(import.meta.dirname, "..", "plugin", "workflows", "theway-agents.js")
+
+/** A report theway-agents.js applied. */
+export type Report = { label: string; round: number; result: string; report: string }
+
+/** An agent call theway-agents.js made: its label, prompt text, options, and how many reports it saw applied. */
+export type Call = { label: string; text: string; opts: Record<string, unknown>; applied: number }
+
+/**
+ * Runs theway-agents.js with `args`, answering each agent by its label from `script`, one answer per call in order; an
+ * Error answer is thrown. `agent` and `parallel` are stubbed as the Workflow tool gives them: `parallel` turns a throw
+ * into `null`.
+ */
+export async function drive(args: Record<string, unknown>, script: Record<string, unknown[]>) {
+  const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor
+  const body = readFileSync(AGENTS_SCRIPT, "utf-8").slice("export ".length)
+  const run = new AsyncFunction("args", "agent", "parallel", "log", body)
+  const calls: Call[] = []
+  const logs: string[] = []
+  // Each call's answer is applied as one report, in call order; the runs of a parallel batch see the reports before it.
+  let batch: number | null = null
+  const agent = async (text: string, opts: Record<string, unknown>) => {
+    const label = opts.label as string
+    calls.push({ label, text, opts, applied: batch ?? calls.length })
+    const queue = script[label] ?? []
+    if (queue.length === 0) throw new Error(`no scripted answer for ${label}`)
+    const next = queue.shift()
+    if (next instanceof Error) throw next
+    return next
+  }
+  const parallel = async (thunks: (() => Promise<unknown>)[]) => {
+    batch = calls.length
+    const started = thunks.map((t) => t().catch(() => null))
+    batch = null
+    return Promise.all(started)
+  }
+  const result = (await run(args, agent, parallel, (m: string) => logs.push(m))) as {
+    status: string
+    error: string | null
+    reports: Report[]
+  }
+  return { result, calls, logs }
 }

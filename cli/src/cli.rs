@@ -10,6 +10,8 @@ use std::process::ExitCode;
 use crate::commands::{lock, path, unlock, workflow};
 use crate::error::CliError;
 use crate::io::{Env, read_bytes, shown};
+use crate::run::cmd_run;
+use crate::run::record::Status;
 use crate::{authority, dashboard, install, output, project};
 
 /// A `--path` or `--home` value: any text but the empty one.
@@ -27,6 +29,15 @@ fn port(value: &str) -> Result<u16, String> {
     match value.parse::<u16>() {
         Ok(n) if digits => Ok(n),
         _ => Err("must be an integer from 0 to 65535".to_string()),
+    }
+}
+
+/// A `--concurrency` value: digits only, an integer of 1 or more.
+fn positive(value: &str) -> Result<usize, String> {
+    let digits = !value.is_empty() && value.chars().all(|c| c.is_ascii_digit());
+    match value.parse::<usize>() {
+        Ok(n) if digits && n >= 1 => Ok(n),
+        _ => Err("must be a positive integer".to_string()),
     }
 }
 
@@ -71,6 +82,28 @@ enum Command {
         #[arg(long)]
         compact: bool,
     },
+    /// Run a workflow through Claude Code, with no session driving it
+    #[command(args_override_self = true)]
+    Run {
+        #[arg(value_name = "name")]
+        name: String,
+        #[arg(long, value_name = "name=value", allow_hyphen_values = true)]
+        input: Vec<String>,
+        #[arg(long, value_name = "key", allow_hyphen_values = true)]
+        project: Option<String>,
+        #[arg(
+            long,
+            value_name = "n",
+            allow_hyphen_values = true,
+            value_parser = positive,
+            default_value_t = 4
+        )]
+        concurrency: usize,
+        #[arg(long, value_name = "file", allow_hyphen_values = true, value_parser = non_empty)]
+        out: Option<String>,
+        #[arg(long, value_name = "file", allow_hyphen_values = true, value_parser = non_empty)]
+        events: Option<String>,
+    },
     /// Lock a repository's ref to a commit and fetch it into the cache, or to a local folder
     #[command(args_override_self = true)]
     Lock {
@@ -114,26 +147,60 @@ enum Command {
 }
 
 impl Command {
-    /// Runs the command with the environment `cli::run` resolved: a command that reads it reports its error.
-    fn run(self, env: Result<Env, CliError>) -> Result<(), CliError> {
+    /// Runs the command with the environment `cli::run` resolved, and gives its exit code: a command that reads the
+    /// environment reports its error.
+    fn run(self, env: Result<Env, CliError>) -> Result<ExitCode, CliError> {
+        let done = |r: Result<(), CliError>| r.map(|()| ExitCode::SUCCESS);
         match self {
-            Command::Path { verbose } => path::cmd_path(&env?, verbose),
-            Command::Project { project } => project::cmd_project(&env?, project.as_deref()),
+            Command::Path { verbose } => done(path::cmd_path(&env?, verbose)),
+            Command::Project { project } => done(project::cmd_project(&env?, project.as_deref())),
             Command::Workflow {
                 name,
                 project,
                 input,
                 compact,
-            } => workflow::cmd_workflow(&env?, &name, project.as_deref(), &input, compact),
+            } => done(workflow::cmd_workflow(
+                &env?,
+                &name,
+                project.as_deref(),
+                &input,
+                compact,
+            )),
+            Command::Run {
+                name,
+                input,
+                project,
+                concurrency,
+                out,
+                events,
+            } => cmd_run(
+                &env?,
+                &name,
+                project.as_deref(),
+                &input,
+                concurrency,
+                out.as_deref(),
+                events.as_deref(),
+            )
+            .map(status_code),
             Command::Lock { update, path, refs } => {
-                lock::cmd_lock(&env?, update, path.as_deref(), &refs)
+                done(lock::cmd_lock(&env?, update, path.as_deref(), &refs))
             }
-            Command::Unlock { refs } => unlock::cmd_unlock(&env?, &refs),
-            Command::Authority => authority::cmd_authority(),
-            Command::Install { home } => install::cmd_install(&env?, home.as_deref()),
-            Command::Uninstall => install::cmd_uninstall(&env?),
-            Command::Dashboard { port } => dashboard::run(&env?, port),
+            Command::Unlock { refs } => done(unlock::cmd_unlock(&env?, &refs)),
+            Command::Authority => done(authority::cmd_authority()),
+            Command::Install { home } => done(install::cmd_install(&env?, home.as_deref())),
+            Command::Uninstall => done(install::cmd_uninstall(&env?)),
+            Command::Dashboard { port } => done(dashboard::run(&env?, port)),
         }
+    }
+}
+
+/// The exit code of a run's status: 0 when it succeeded, 1 when it failed, 2 when it is blocked.
+fn status_code(status: Status) -> ExitCode {
+    match status {
+        Status::Succeeded => ExitCode::SUCCESS,
+        Status::Failed => ExitCode::FAILURE,
+        Status::Blocked => ExitCode::from(2),
     }
 }
 
@@ -208,7 +275,7 @@ pub fn run() -> ExitCode {
         output::warning(&w);
     }
     match cli.command.run(env) {
-        Ok(()) => ExitCode::SUCCESS,
+        Ok(code) => code,
         Err(e) => {
             output::error(&e);
             ExitCode::FAILURE

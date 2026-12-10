@@ -16,7 +16,7 @@ use crate::language::schema::{
     runs_on_value,
 };
 use crate::language::step::{
-    ByKey, Ctx, FirstUse, LockSlot, Prompt, Step, check_step, lines_of, locate,
+    ByKey, Ctx, FirstUse, LockSlot, Prompt, Step, check_step, lines_of, locate, locked_sha,
 };
 use crate::step_files::{file_of, searched};
 use crate::text::{escaped, non_empty};
@@ -292,6 +292,7 @@ pub fn resolve_workflow_file(
             name: name.to_string(),
             file: &file,
             uses: None,
+            commit: None,
             root: &root,
         },
         inputs,
@@ -323,10 +324,11 @@ fn locate_remote<'a>(
     Some((file, ctx))
 }
 
-/// A workflow of a repository, read and checked: its file, its root map, the context it was checked in and what the
-/// check found.
+/// A workflow of a repository, read and checked: its file, the commit the lock records for its repository (`None` for
+/// an entry that holds a folder), its root map, the context it was checked in and what the check found.
 struct Remote<'a> {
     file: PathBuf,
+    commit: Option<String>,
     root: Value,
     ctx: Ctx<'a>,
     checked: Checked,
@@ -355,6 +357,7 @@ fn read_remote<'a>(
     let Some((file, mut ctx)) = locate_remote(home, written, r, prefix, lock, &mut lines) else {
         return RemoteRead::Unlocated(lines);
     };
+    let commit = locked_sha(&ctx.lock, &r.repo.key());
     let root = match read_text_in(&file, None)
         .map_err(|e| WorkflowError::Lines(vec![format!("{written}: cannot be read: {e}")]))
         .and_then(|text| parse_root(written, &text))
@@ -365,6 +368,7 @@ fn read_remote<'a>(
     let checked = check_workflow(&mut ctx, &root);
     RemoteRead::Checked(Box::new(Remote {
         file,
+        commit,
         root,
         ctx,
         checked,
@@ -389,6 +393,7 @@ pub fn resolve_workflow_ref(
     };
     let Remote {
         file,
+        commit,
         root,
         ctx,
         checked,
@@ -405,6 +410,7 @@ pub fn resolve_workflow_ref(
             name: written.to_string(),
             file: &file,
             uses: None,
+            commit,
             root: &root,
         },
         inputs,
@@ -483,7 +489,7 @@ fn resolve_pointer(
     head_lines(&rel, root, &mut by_key);
 
     // The target's context and its check, or the lines it gives when it could not be read.
-    let mut target: Result<(Ctx<'_>, Checked), Vec<String>> = Err(Vec::new());
+    let mut target: Result<(Ctx<'_>, Checked, Option<String>), Vec<String>> = Err(Vec::new());
     let written = root.get("uses").and_then(Value::as_str).unwrap_or_default();
     match remote_workflow_ref(written) {
         None => by_key
@@ -497,8 +503,13 @@ fn resolve_pointer(
             // A target of another version gives its line, never the error of a v1 file of this home.
             RemoteRead::Unreadable(e) => target = Err(e.lines()),
             RemoteRead::Checked(remote) => {
-                let Remote { ctx, checked, .. } = *remote;
-                target = Ok((ctx, checked));
+                let Remote {
+                    ctx,
+                    checked,
+                    commit,
+                    ..
+                } = *remote;
+                target = Ok((ctx, checked, commit));
             }
         },
     }
@@ -517,7 +528,7 @@ fn resolve_pointer(
         target
             .as_ref()
             .ok()
-            .map(|(tctx, _)| (written, &tctx.inputs)),
+            .map(|(tctx, _, _)| (written, &tctx.inputs)),
         &mut lines,
     );
     by_key.entry("with".to_string()).or_default().extend(lines);
@@ -529,7 +540,7 @@ fn resolve_pointer(
     if !errors.is_empty() {
         return Err(WorkflowError::Lines(errors));
     }
-    let (mut tctx, checked) = target.map_err(WorkflowError::Lines)?;
+    let (mut tctx, checked, commit) = target.map_err(WorkflowError::Lines)?;
     for (k, text) in presets {
         if let Some(decl) = tctx.inputs.get_mut(&k) {
             decl.input.default = Some(text);
@@ -544,18 +555,20 @@ fn resolve_pointer(
             name: name.to_string(),
             file,
             uses: Some(written.to_string()),
+            commit,
             root,
         },
         inputs,
     )
 }
 
-/// The root fields of a resolved document that are not its target's: its name, its file, the ref it points to and
-/// the root map its `description` comes from.
+/// The root fields of a resolved document that are not its target's: its name, its file, the ref it points to, the
+/// commit the lock records for the repository it was read from and the root map its `description` comes from.
 struct Head<'r> {
     name: String,
     file: &'r Path,
     uses: Option<String>,
+    commit: Option<String>,
     root: &'r Value,
 }
 
@@ -708,5 +721,6 @@ fn document(
         resolved,
         steps: doc_steps,
         folders,
+        commit: head.commit,
     }
 }

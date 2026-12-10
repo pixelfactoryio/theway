@@ -62,7 +62,9 @@ pub struct ResolvedStep {
 /// The document `theway workflow <name>` prints for a `theway.workflow/v1beta1` file. `name` is the workflow's name,
 /// or the ref as written for a workflow of a repository; `uses` is the ref a workflow that points to another one
 /// names, `None` for any other workflow. `folders` is not printed: the key and the folder of each lock entry that
-/// holds a folder its resolution read, in the order first read.
+/// holds a folder its resolution read, in the order first read. `commit` is not printed either: the commit the lock
+/// records for the repository of a workflow by ref, or of the workflow a pointer names; `None` for a workflow of the
+/// project or the home with no `uses`, and for a lock entry that holds a folder.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct ResolvedWorkflow {
     pub name: String,
@@ -77,6 +79,8 @@ pub struct ResolvedWorkflow {
     pub steps: Vec<ResolvedStep>,
     #[serde(skip)]
     pub folders: Vec<(String, PathBuf)>,
+    #[serde(skip)]
+    pub commit: Option<String>,
 }
 
 /// The document without its bulky text, for a session to pass on: no prompt text, no description, no `with` as

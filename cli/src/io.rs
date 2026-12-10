@@ -467,6 +467,32 @@ pub fn open_lock_file(path: &Path) -> Result<fs::File, PathError> {
         .map_err(|e| PathError::new(path, e))
 }
 
+/// A file that lines are appended to, each written whole, created empty by `create`.
+#[derive(Debug)]
+pub struct Appender(fs::File);
+
+impl Appender {
+    /// Creates the file at `path` empty, truncating it when it exists.
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "io.rs's write helpers are where the crate writes the filesystem"
+    )]
+    pub fn create(path: &Path) -> Result<Appender, PathError> {
+        fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(path)
+            .map(Appender)
+            .map_err(|e| PathError::new(path, e))
+    }
+
+    /// Appends `text` in one write, ignoring any error: a line that cannot be written has no one to tell.
+    pub fn append(&mut self, text: &str) {
+        let _ = self.0.write_all(text.as_bytes());
+    }
+}
+
 /// Removes the file at `path`; nothing there is not an error, a folder is.
 #[expect(
     clippy::disallowed_methods,

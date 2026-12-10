@@ -8,6 +8,7 @@ mod prompt;
 mod resolve;
 mod step;
 
+pub use document::ResolvedWorkflow;
 pub use files::{Scope, WorkflowFileItem, list_prompt_files, list_workflow_files, workflow_names};
 pub use prompt::parse_prompt_file;
 pub use resolve::{resolve_workflow_file, resolve_workflow_ref};

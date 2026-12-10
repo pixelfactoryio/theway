@@ -7,7 +7,7 @@ use std::path::Path;
 use crate::error::CliError;
 use crate::ids::{ProjectKey, WorkflowName, parse_workflow_name};
 use crate::io::{Env, shown};
-use crate::language::{FirstUse, resolve_workflow_file, resolve_workflow_ref};
+use crate::language::{FirstUse, ResolvedWorkflow, resolve_workflow_file, resolve_workflow_ref};
 use crate::lock::file::read_lock;
 use crate::lock::guard::HomeLock;
 use crate::lock::plain::{Plain, lock_plain};
@@ -91,29 +91,35 @@ enum Wanted<'w> {
     Ref(&'w str),
 }
 
-/// `theway workflow <name> [--project <key>] [--input <name>=<value>]… [--compact]`: one
-/// `theway.workflow/v1beta1` workflow, checked and resolved, as JSON. A name holding a `/` is a workflow of a
-/// repository by ref, `<owner>/<repo>/<name>@<ref>` or `<owner>/<repo>/<path>.yaml@<ref>`. `--compact` prints it
-/// without its prompt text. A ref the workflow uses that is not locked is locked on this first use, and a locked commit
-/// the cache lost is fetched again, as `theway lock <owner>/<repo>@<ref>` does: a warning gives the line of each,
-/// whether the check then passes or not. Only the refs of the workflow printed are locked. A warning names each lock
-/// entry that holds a folder the printed workflow reads. A workflow by ref reads nothing of the project: no project key
-/// is resolved or claimed, and `--project` is not read.
-pub fn cmd_workflow(
+/// The workflow `wanted` names, checked and resolved with the `--input` options `given`, as `theway workflow` resolves
+/// it: a ref the workflow uses that is not locked is locked on this first use, and a locked commit the cache lost is
+/// fetched again, each with a warning; a warning names each lock entry that holds a folder the workflow reads. With
+/// `key_for_ref`, the project key is resolved for a workflow by ref too, and comes back beside the document; without
+/// it, a workflow by ref reads nothing of the project and gives no key.
+pub fn resolve_named(
     env: &Env,
     wanted: &str,
     over: Option<&str>,
     given: &[String],
-    compact: bool,
-) -> Result<(), CliError> {
+    key_for_ref: bool,
+) -> Result<(ResolvedWorkflow, Option<ProjectKey>), CliError> {
     let home = &env.home;
     // The project key, then the name, then the `--input` options: the first that fails gives the error.
-    let (wanted, inputs) = if wanted.contains('/') {
-        (Wanted::Ref(wanted), parse_inputs(given)?)
+    let (wanted, key, inputs) = if wanted.contains('/') {
+        let key = if key_for_ref {
+            Some(project_key(env, over, &mut warning)?)
+        } else {
+            None
+        };
+        (Wanted::Ref(wanted), key, parse_inputs(given)?)
     } else {
         let key = project_key(env, over, &mut warning)?;
         let name = parse_workflow_name(wanted)?;
-        (Wanted::File(key, name), parse_inputs(given)?)
+        (
+            Wanted::File(key.clone(), name),
+            Some(key),
+            parse_inputs(given)?,
+        )
     };
     let resolve = |first_use: Option<&FirstUse>| match &wanted {
         Wanted::File(key, name) => {
@@ -129,6 +135,25 @@ pub fn cmd_workflow(
     for (key, dir) in &doc.folders {
         warning(&format!("{key} is read from {}", shown(dir)));
     }
+    Ok((doc, key))
+}
+
+/// `theway workflow <name> [--project <key>] [--input <name>=<value>]… [--compact]`: one
+/// `theway.workflow/v1beta1` workflow, checked and resolved, as JSON. A name holding a `/` is a workflow of a
+/// repository by ref, `<owner>/<repo>/<name>@<ref>` or `<owner>/<repo>/<path>.yaml@<ref>`. `--compact` prints it
+/// without its prompt text. A ref the workflow uses that is not locked is locked on this first use, and a locked commit
+/// the cache lost is fetched again, as `theway lock <owner>/<repo>@<ref>` does: a warning gives the line of each,
+/// whether the check then passes or not. Only the refs of the workflow printed are locked. A warning names each lock
+/// entry that holds a folder the printed workflow reads. A workflow by ref reads nothing of the project: no project key
+/// is resolved or claimed, and `--project` is not read.
+pub fn cmd_workflow(
+    env: &Env,
+    wanted: &str,
+    over: Option<&str>,
+    given: &[String],
+    compact: bool,
+) -> Result<(), CliError> {
+    let (doc, _) = resolve_named(env, wanted, over, given, false)?;
     let json = if compact {
         serde_json::to_string_pretty(&doc.compact())
     } else {
