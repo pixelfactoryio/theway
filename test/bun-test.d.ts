@@ -14,6 +14,7 @@ declare module "bun:test" {
     toBe(expected: unknown): void
     toBeDefined(): void
     toBeGreaterThan(expected: number | bigint): void
+    toBeGreaterThanOrEqual(expected: number | bigint): void
     toBeInstanceOf(expected: unknown): void
     toBeLessThan(expected: number | bigint): void
     toBeNull(): void
@@ -30,4 +31,14 @@ declare module "bun:test" {
 
 declare const Bun: {
   YAML: { parse(text: string): unknown }
+  /** Registers a runtime plugin: the preload uses its `onLoad`, which serves a file's contents in its place. */
+  plugin(plugin: {
+    name: string
+    setup(build: {
+      onLoad(
+        options: { filter: RegExp },
+        callback: (args: { path: string }) => { contents: string; loader: "js" },
+      ): void
+    }): void
+  }): void
 }

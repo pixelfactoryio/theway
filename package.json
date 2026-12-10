@@ -28,6 +28,7 @@
     "build:cli": "cd cli && cargo build --release --locked",
     "typecheck": "tsc --noEmit -p . && tsc --noEmit -p src/dashboard/client",
     "test": "bun run build && bun test",
+    "test:agents-coverage": "bun test --coverage test/lint.test.ts test/run-fixtures.test.ts",
     "lint:md": "git ls-files -z '*.md' ':!:CHANGELOG.md' | xargs -0 markdownlint-cli2",
     "lint": "eslint --max-warnings 0 .",
     "format": "prettier --write \"**/*.{ts,tsx,js}\"",

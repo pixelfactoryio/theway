@@ -25,7 +25,13 @@ const release = load("release-please.yml")
 const build = load("build.yml")
 
 /** The steps of the `test` job that run only on Linux: the platform does not change their result. */
-const LINUX_ONLY_STEPS = ["Lint install script", "Parse install.ps1", "Install Claude Code CLI", "Validate plugin"]
+const LINUX_ONLY_STEPS = [
+  "Lint install script",
+  "Parse install.ps1",
+  "Check coverage of theway-agents.js",
+  "Install Claude Code CLI",
+  "Validate plugin",
+]
 
 /** The run lines of a job's steps that mention the Claude Code package. */
 const claudeCodeLines = (job: Job) =>

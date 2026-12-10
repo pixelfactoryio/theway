@@ -325,6 +325,52 @@ export function runAsync(
   })
 }
 
+/** A report of a step's call, as theway-agents.js returns it. */
+export type Report = { label: string; round: number; result: string; report: string }
+/** An agent call of theway-agents.js: its label, prompt text and options, and how many answers were applied before it. */
+export type Call = { label: string; text: string; opts: Record<string, unknown>; applied: number }
+
+/** theway-agents.js as the test preload serves it: a function of the Workflow tool's parameters. */
+type AgentsScript = (
+  args: unknown,
+  agent: (text: string, opts: Record<string, unknown>) => Promise<unknown>,
+  parallel: (thunks: (() => Promise<unknown>)[]) => Promise<unknown[]>,
+  log: (message: string) => void,
+) => Promise<{ status: string; error: string | null; reports: Report[] }>
+
+/** The path of theway-agents.js, held in a variable so `tsc` does not read the script. */
+const AGENTS_SCRIPT = join(import.meta.dirname, "..", "plugin", "workflows", "theway-agents.js")
+
+/**
+ * Runs theway-agents.js with `args`, answering each agent by its label from `script`, one answer per call in order; an
+ * Error answer is thrown. `agent` and `parallel` are stubbed as the Workflow tool gives them: `parallel` turns a throw
+ * into `null`.
+ */
+export async function drive(args: Record<string, unknown>, script: Record<string, unknown[]>) {
+  const run = ((await import(AGENTS_SCRIPT)) as { default: AgentsScript }).default
+  const calls: Call[] = []
+  const logs: string[] = []
+  // Each call's answer is applied as one report, in call order; the runs of a parallel batch see the reports before it.
+  let batch: number | null = null
+  const agent = async (text: string, opts: Record<string, unknown>) => {
+    const label = opts.label as string
+    calls.push({ label, text, opts, applied: batch ?? calls.length })
+    const queue = script[label] ?? []
+    if (queue.length === 0) throw new Error(`no scripted answer for ${label}`)
+    const next = queue.shift()
+    if (next instanceof Error) throw next
+    return next
+  }
+  const parallel = async (thunks: (() => Promise<unknown>)[]) => {
+    batch = calls.length
+    const started = thunks.map((t) => t().catch(() => null))
+    batch = null
+    return Promise.all(started)
+  }
+  const result = await run(args, agent, parallel, (m: string) => logs.push(m))
+  return { result, calls, logs }
+}
+
 /** Waits until `holds()` is true, checking every 10 ms; fails after `ms` milliseconds. */
 export async function until(holds: () => boolean, ms = 30_000): Promise<void> {
   const end = Date.now() + ms
