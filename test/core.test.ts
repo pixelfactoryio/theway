@@ -428,7 +428,17 @@ test("v1beta1: --compact prints the resolved workflow without prompt text, descr
   expect([res.status, res.stderr]).toEqual([0, ""])
   const doc = JSON.parse(res.stdout) as Record<string, unknown> & { steps: Record<string, unknown>[] }
   const full = agentsResolved(dir)
-  expect(Object.keys(doc)).toEqual(["name", "file", "uses", "resolved", "runs_on", "inputs", "steps"])
+  expect(Object.keys(doc)).toEqual([
+    "name",
+    "file",
+    "uses",
+    "commit",
+    "resolved",
+    "rules",
+    "runs_on",
+    "inputs",
+    "steps",
+  ])
   expect([doc.name, doc.file, doc.uses, doc.resolved, doc.runs_on, doc.inputs]).toEqual([
     full.name,
     full.file,

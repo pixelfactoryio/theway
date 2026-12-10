@@ -141,7 +141,9 @@ export type ResolvedStep = {
 /**
  * The document `theway workflow <name>` prints for a `theway.workflow/v1beta1` file. `name` is the workflow's name, or
  * the ref as written for a workflow of a repository; `uses` is the ref a workflow that points to another one names,
- * `null` for any other workflow.
+ * `null` for any other workflow. `commit` is the commit `lock.yaml` records for a workflow used by ref, `null` for a
+ * workflow of the project or the home and for a lock entry that holds a folder; `rules` is the version of the rules
+ * of a run.
  */
 export type ResolvedWorkflow = {
   name: string
@@ -149,9 +151,11 @@ export type ResolvedWorkflow = {
   description: string
   file: string
   uses: string | null
+  commit: string | null
   inputs: Record<string, ResolvedInput>
   runs_on: RunsOn
   resolved: boolean
+  rules: number
   steps: ResolvedStep[]
 }
 

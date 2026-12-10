@@ -1021,6 +1021,30 @@ fn pointer(
 const POINTER: &str = "version: theway.workflow/v1beta1\ndescription: Release\nuses: acme/tools/workflows/release.yaml@v1\n";
 
 #[test]
+fn the_commit_of_a_workflow_by_ref_or_of_a_pointer_is_the_locked_one_and_none_for_a_local_workflow()
+{
+    let (_t, dir, _root) = release_home();
+    let doc = by_ref(&dir, RELEASE, &[("version", "v2"), ("channel", "beta")]).expect("resolves");
+    assert_eq!(doc.commit.as_deref(), Some(SHA));
+    let doc = pointer(&dir, POINTER, &[("version", "v2"), ("channel", "beta")]).expect("resolves");
+    assert_eq!(doc.commit.as_deref(), Some(SHA));
+    // A local workflow with a step of the repository has no commit.
+    let doc = steps_of(&dir, REMOTE_STEP).expect("resolves");
+    assert_eq!(doc.commit, None);
+    // The commit is printed, in the full and the compact document.
+    let doc = by_ref(&dir, RELEASE, &[("version", "v2"), ("channel", "beta")]).expect("resolves");
+    let full = serde_json::to_value(&doc).expect("json");
+    assert_eq!(full.get("commit").and_then(|v| v.as_str()), Some(SHA));
+    assert_eq!(
+        serde_json::to_value(doc.compact())
+            .expect("json")
+            .get("commit")
+            .and_then(|v| v.as_str()),
+        Some(SHA)
+    );
+}
+
+#[test]
 fn a_workflow_by_ref_resolves_from_the_cache_with_its_repository_root_on_every_step_and_fix() {
     let (_t, dir, root) = release_home();
     let doc = by_ref(
@@ -1070,7 +1094,7 @@ fn a_workflow_by_ref_resolves_from_the_cache_with_its_repository_root_on_every_s
     assert_eq!(
         keys,
         [
-            "name", "file", "uses", "resolved", "runs_on", "inputs", "steps"
+            "name", "file", "uses", "commit", "resolved", "rules", "runs_on", "inputs", "steps"
         ]
     );
     let full = serde_json::to_value(&doc).expect("json");
@@ -1083,11 +1107,17 @@ fn a_workflow_by_ref_resolves_from_the_cache_with_its_repository_root_on_every_s
             "description",
             "file",
             "uses",
+            "commit",
             "inputs",
             "runs_on",
             "resolved",
+            "rules",
             "steps"
         ]
+    );
+    assert_eq!(
+        (full["rules"].as_u64(), compact["rules"].as_u64()),
+        (Some(1), Some(1))
     );
     let input: Vec<&String> = full["inputs"]["change"]
         .as_object()
@@ -1514,6 +1544,8 @@ fn a_folder_entry_is_the_root_of_a_workflow_by_ref_and_of_a_pointer() {
         folders_of(&doc),
         vec![("acme/tools@v1".to_string(), shown(&root))]
     );
+    // An entry that holds a folder has no commit.
+    assert_eq!(doc.commit, None);
     let doc = pointer(
         &dir,
         &format!("{POINTER}with:\n  channel: stable\n"),

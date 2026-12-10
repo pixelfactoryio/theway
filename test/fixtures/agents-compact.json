@@ -2,7 +2,9 @@
   "name": "agents",
   "file": "/h/workflows/agents.yaml",
   "uses": null,
+  "commit": null,
   "resolved": true,
+  "rules": 1,
   "runs_on": "agents",
   "inputs": {
     "change": {

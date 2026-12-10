@@ -144,6 +144,15 @@ fn lock_in<'s>(home: &Path, slot: &'s mut LockSlot, out: &mut Vec<String>) -> Op
         .as_ref()
 }
 
+/// The commit the lock of `slot`, once read, records for the repository `key`; `None` when the lock was not read, has
+/// no such entry, or holds a folder for it.
+pub(super) fn locked_sha(slot: &LockSlot, key: &str) -> Option<String> {
+    match &slot.lock.as_ref()?.as_ref()?.get(key)?.pin {
+        Pin::Sha(sha) => Some(sha.clone()),
+        Pin::Path(_) => None,
+    }
+}
+
 /// Error lines grouped by the key they belong to.
 pub(super) type ByKey = IndexMap<String, Vec<String>>;
 
