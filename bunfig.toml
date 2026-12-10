@@ -1,3 +1,6 @@
 [test]
 root = "test"
 preload = ["./test/setup.ts"]
+# With --coverage only: the report holds plugin/workflows/theway-agents.js alone, and fails below full coverage.
+coverageThreshold = 1.0
+coveragePathIgnorePatterns = ["test/**"]

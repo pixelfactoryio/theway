@@ -3,7 +3,7 @@ import { spawnSync } from "node:child_process"
 import { cpSync, mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join, relative } from "node:path"
-import { escapeRegExp, THEWAY_BIN } from "./helpers"
+import { type Call, drive, escapeRegExp, type Report, THEWAY_BIN } from "./helpers"
 
 const REPO = join(import.meta.dirname, "..")
 const PLUGIN = join(REPO, "plugin")
@@ -334,8 +334,6 @@ type Resolved = {
   resolved: boolean
   steps: ResolvedStep[]
 }
-type Report = { label: string; round: number; result: string; report: string }
-type Call = { label: string; text: string; opts: Record<string, unknown>; applied: number }
 
 /** The resolved agents workflow of `test/fixtures/agents-resolved.json`, with `<home>` set to `/h`. */
 const resolvedAgents = () =>
@@ -443,42 +441,6 @@ function expectPrompt(workflow: Resolved, call: Call, before: Report[]): void {
       required: ["result", "report"],
     },
   })
-}
-
-/**
- * Runs theway-agents.js with `args`, answering each agent by its label from `script`, one answer per call in order; an
- * Error answer is thrown. `agent` and `parallel` are stubbed as the Workflow tool gives them: `parallel` turns a throw
- * into `null`.
- */
-async function drive(args: Record<string, unknown>, script: Record<string, unknown[]>) {
-  const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor
-  const body = read(AGENTS_SCRIPT).slice("export ".length)
-  const run = new AsyncFunction("args", "agent", "parallel", "log", body)
-  const calls: Call[] = []
-  const logs: string[] = []
-  // Each call's answer is applied as one report, in call order; the runs of a parallel batch see the reports before it.
-  let batch: number | null = null
-  const agent = async (text: string, opts: Record<string, unknown>) => {
-    const label = opts.label as string
-    calls.push({ label, text, opts, applied: batch ?? calls.length })
-    const queue = script[label] ?? []
-    if (queue.length === 0) throw new Error(`no scripted answer for ${label}`)
-    const next = queue.shift()
-    if (next instanceof Error) throw next
-    return next
-  }
-  const parallel = async (thunks: (() => Promise<unknown>)[]) => {
-    batch = calls.length
-    const started = thunks.map((t) => t().catch(() => null))
-    batch = null
-    return Promise.all(started)
-  }
-  const result = (await run(args, agent, parallel, (m: string) => logs.push(m))) as {
-    status: string
-    error: string | null
-    reports: Report[]
-  }
-  return { result, calls, logs }
 }
 
 /** Drives a segment and checks every prompt against the reports applied before it, those of `args.reports` first. */
@@ -737,6 +699,17 @@ test("theway-agents.js fails on an agent that returns no result or throws", asyn
   expect(sibling.result.reports).toEqual([
     { label: "3.review[prompts/correctness.md]", round: 1, result: "fail", report: "edge case" },
   ])
+})
+
+test("theway-agents.js fails naming its own error when reading an answer throws", async () => {
+  const answer = {
+    get result(): string {
+      throw new Error("unreadable answer")
+    },
+    report: "ok",
+  }
+  const { result } = await drive(engineArgs(resolvedAgents(), [1]), { "2.implement": [answer] })
+  expect(result).toEqual({ status: "failed", error: "theway-agents threw: unreadable answer", reports: [] })
 })
 
 test("theway-agents.js runs the compact document: each agent reads its prompt file, with the inputs' values", async () => {

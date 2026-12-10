@@ -115,6 +115,9 @@ jobs:
       - name: Test
         run: bun test
 
+      - name: Check coverage of theway-agents.js
+        run: bun run test:agents-coverage
+
       - name: Install Claude Code CLI
         run: |
           bun install -g @anthropic-ai/claude-code@2.1.325
