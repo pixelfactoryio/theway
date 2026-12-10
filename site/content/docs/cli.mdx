@@ -198,7 +198,9 @@ Checks a [workflow](./concepts/workflows.mdx) and the prompts of its steps, and 
 - Without `--input`, a workflow with a required input keeps its references, `"resolved"` is `false` and the input values are `null`.
 - Once any `--input` is given, a missing or empty required input is an error.
 - An empty value, `--input <name>=`, is an input not given: the input takes its `default`, and no pattern check applies to it.
-- The document holds `name`, `version`, `description`, `file`, `uses`, `inputs`, `runs_on`, `resolved` and `steps`. Each input has `description`, `required`, `default`, `pattern`, `each` and `value`. Each step has `index`, `uses`, `file`, `root`, `description`, `runs_on`, `model`, `matrix`, `with`, `runs` (each a `label`, its `with` and its `prompt`), `on_fail` and `tries`.
+- The document holds `name`, `version`, `description`, `file`, `uses`, `commit`, `inputs`, `runs_on`, `resolved`, `rules` and `steps`. Each input has `description`, `required`, `default`, `pattern`, `each` and `value`. Each step has `index`, `uses`, `file`, `root`, `description`, `runs_on`, `model`, `matrix`, `with`, `runs` (each a `label`, its `with` and its `prompt`), `on_fail` and `tries`.
+- `commit` is the commit `<home>/lock.yaml` records for a workflow used by ref, by its ref or through a workflow that points to it. It is `null` for a workflow of the project or the home, and for a lock entry that holds a folder.
+- `rules` is the version of the rules of a run. It changes when what a run does with a step's result, or the text an agent gets, changes.
 - A workflow given by ref uses no project: `--project` is not read, `git rev-parse` is not run, and nothing is written under `<home>/projects/`.
 
 `theway workflow tests --input file=src/rate-limit.js --compact`, shortened:
@@ -208,7 +210,9 @@ Checks a [workflow](./concepts/workflows.mdx) and the prompts of its steps, and 
   "name": "tests",
   "file": "/home/you/.theway/workflows/tests.yaml",
   "uses": null,
+  "commit": null,
   "resolved": true,
+  "rules": 1,
   "runs_on": "agents",
   "inputs": {
     "file": { "description": "The source file to test", "required": true, "default": null, "pattern": null, "each": false, "value": "src/rate-limit.js" }
