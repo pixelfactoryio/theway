@@ -10,6 +10,7 @@ theway uninstall
 theway path [--verbose]
 theway project [--project <key>]
 theway workflow <name> [--input <name>=<value>]... [--compact] [--project <key>]
+theway run <name> [--input <name>=<value>]... [--project <key>] [--concurrency <n>] [--out <file>] [--events <file>|-]
 theway lock [--update] [<owner>/<repo>@<ref>...]
 theway lock <owner>/<repo>@<ref> --path <dir>
 theway unlock <owner>/<repo>@<ref>...
@@ -24,6 +25,8 @@ theway authority
 | `theway: <message>` | 1 |
 | `theway: warning: <message>` | Unchanged |
 | `error: <message>`, from the argument parser | 1 |
+| `theway: run failed`, from [`theway run`](#run) | 1 |
+| `theway: run blocked`, from [`theway run`](#run) | 2 |
 
 ```text
 error: invalid value '<value>' for '<option> <placeholder>': <reason>
@@ -50,7 +53,7 @@ Other variables are under [Other locations](./installation.mdx#other-locations).
 
 A project's own workflows and prompts are in `<home>/projects/<key>/`. [`theway project`](#project) prints the key.
 
-The home holds the lock of other repositories, written by [`theway lock`](#lock), [`theway unlock`](#unlock) and [`theway workflow`](#workflow) on a ref's first use or for a commit missing from the cache:
+The home holds the lock of other repositories, written by [`theway lock`](#lock), [`theway unlock`](#unlock), and [`theway workflow`](#workflow) and [`theway run`](#run) on a ref's first use or for a commit missing from the cache:
 
 | Path | Holds |
 |---|---|
@@ -277,6 +280,136 @@ A ref that cannot be locked on its first use prints the error line of [`theway l
 
 To fix the last error, rewrite the file as [Moving from v1](./concepts/workflows.mdx#moving-from-v1) says.
 
+## run
+
+```text
+theway run <name> [--input <name>=<value>]... [--project <key>] [--concurrency <n>] [--out <file>] [--events <file>|-]
+```
+
+Runs a workflow from a terminal, a script or CI, with no Claude Code session driving it. The workflow is checked and resolved as [`theway workflow`](#workflow) does, then every step runs through Claude Code started headless, whatever its `runs_on`. One invocation is one run.
+
+| Option | Effect |
+|---|---|
+| `<name>`, `--input <name>=<value>` | As [`theway workflow`](#workflow): the same check, the same lock of a ref on its first use, the same warnings and error lines. An input with `each: true` takes one value like any other |
+| `--project <key>` | As `theway workflow`. The key is resolved for a workflow by ref too, as each prompt names the project folder |
+| `--concurrency <n>` | The most calls that run at once, for the runs of a matrix. An integer of 1 or more, default 4 |
+| `--out <file>` | Writes the run as one JSON document when it ends. Not written when the command stops before its first call |
+| `--events <file>` | Writes what happens as JSON lines, each when it happens. The file is created empty before the first call |
+| `--events -` | Writes the event lines to stdout |
+
+A path is relative to the current directory. Without `--events -`, stdout stays empty.
+
+### A call
+
+Each run of a step, and each run of its on-fail, is one call: one `claude` process, started in the top level of the current checkout (`git rev-parse --show-toplevel`, the worktree in a linked worktree, the current directory outside a work tree), with the environment of `theway run`.
+
+```text
+claude -p --output-format json --json-schema <schema> [--model <model>]
+```
+
+- `--model` is given only when the step, or its on-fail, names a model.
+- The prompt goes on stdin. It is the prompt `/theway:workflow` gives its agents: the Authority rule, the repository, the home, the project folder, the workflow and its inputs, every report of the run so far, the prompt file to read and the values of its inputs.
+- The schema asks for `result`, one of `pass`, `fail` and `blocked`, and `report`.
+- No other argument is passed: no permission flag, no `--bare`, no turn limit. A call has no timeout.
+
+The steps run in order, as `/theway:workflow` runs its agent steps:
+
+- The runs of a matrix start together, at most `--concurrency` at once. They share the working tree.
+- A `blocked` run stops the run, `blocked`.
+- A `fail` runs the step's on-fail, then every run of the step again as the next round. After `tries` on-fail runs, or with no on-fail, the run stops, `failed`. An on-fail that answers `fail` or `blocked` stops the run with its report.
+- A call with no result, or one that throws, stops the run, `failed`. The on-fail does not run. In a matrix, the results of the other runs are kept as reports.
+
+| What `claude` did | Outcome |
+|---|---|
+| Exited 0 with a `structured_output` holding a `result` and a `report` | That result |
+| Exited 0 otherwise, or with `is_error` true | No result: `<label> returned no result` |
+| Exited with another code | `<label> threw: claude exited <code>: <line>`, `<line>` being the first line of stderr, else the first line of the `result` claude printed on stdout |
+| Was stopped by a signal | `<label> threw: claude was stopped by a signal` |
+| Could not be started | `<label> threw: cannot run claude: <error>; theway run needs claude on the PATH` |
+
+### Claude Code settings
+
+- `claude` runs with the Claude Code settings and credentials of your machine and of the repository. With Claude Code v2.1.302 or later, a tool call that needs approval is denied unless those settings allow it, and in a folder never trusted, the allow rules of the repository's `.claude/settings.json` are not used. Earlier versions may start a `-p` run in auto mode.
+- `claude -p` without `--bare` runs the hooks of the repository's `.claude/settings.json` and connects the MCP servers of its `.mcp.json`, even in a folder never trusted. `theway run` in a checkout you don't trust runs code that checkout supplies.
+- `theway run` depends on `claude -p` running without `--bare`, which loads the credentials, CLAUDE.md, rules, hooks, skills, plugins and MCP servers.
+- On Windows, `claude.exe` must be on the `PATH`.
+
+### Output
+
+| Line on stderr | When |
+|---|---|
+| `theway: ▸ <step>` | A step starts its first round. `<step>` is the label of its first run without the matrix value |
+| `theway: ▸ <step> (round <n>)` | A step starts a later round |
+| `theway: <label>: <result>` | A call gave a result, in its first round |
+| `theway: <label> (round <n>): <result>` | A call gave a result in a later round |
+| `theway: run succeeded`, `theway: run blocked`, `theway: run failed` | The run ended |
+| The error, as it is | After `run blocked` and `run failed` |
+
+The result lines print as the calls end. A call with no result, or one that throws, prints no line of its own: its error is the run's error. The error of a `blocked` or `failed` run is `<label>: <report>` of each such call, separated by a blank line.
+
+| Exit code | When |
+|---|---|
+| 0 | The run succeeded |
+| 1 | The run failed, the command stopped before its first call, or `--out` could not be written |
+| 2 | The run is blocked |
+
+### The run document
+
+`--out run.json`, shortened:
+
+```json
+{
+  "workflow": { "name": "agents", "file": "/home/you/.theway/workflows/agents.yaml", "uses": "acme/tools/agents@v1" },
+  "commit": "41d0a7c9e25b8f1364a0d7e9b2c5f8a1d3e6b790",
+  "inputs": { "change": "add-foo" },
+  "status": "failed",
+  "error": "2.implement returned no result",
+  "runs": [
+    { "label": "1.branch", "round": 1, "result": "pass", "report": "…", "harness": "claude-code", "model": "sonnet", "session_id": "107866d3-…", "duration_ms": 3195, "cost_usd": 0.0132611 },
+    { "label": "2.implement", "round": 1, "result": null, "report": null, "harness": "claude-code", "model": null, "session_id": null, "duration_ms": 812, "cost_usd": null }
+  ]
+}
+```
+
+- `workflow` holds the `name`, `file` and `uses` of the resolved workflow.
+- `commit` is the commit `<home>/lock.yaml` records for the repository of a workflow given by ref, or of the workflow a pointer names. It is `null` for a workflow of the project or the home with no `uses`, and for an entry that holds a folder.
+- `inputs` holds every input of the workflow with its value.
+- `status` is `succeeded`, `blocked` or `failed`. `error` is `null` when the run succeeded.
+- `runs` holds one entry per call made, on-fail calls included, in the order of the run. `result` and `report` are `null` for a call with no result or one that threw. `model` is the model asked for. `session_id` and `cost_usd` come from claude's output, `null` when it gave none.
+
+### Events
+
+One JSON object per line. The lines of the calls that run at once come in the order things happen.
+
+| `event` | When | Keys, in order |
+|---|---|---|
+| `step` | A step starts a round | `event`, `index` (the step's 0-based index), `label` (the step's name), `round` |
+| `call` | A call starts | `event`, `label`, `round`, `model` |
+| `report` | A call ends | `event`, then the keys of an entry of `runs` |
+| `end` | The run ended | `event`, `status`, `error` |
+
+```json
+{"event":"step","index":0,"label":"1.branch","round":1}
+{"event":"call","label":"1.branch","round":1,"model":"sonnet"}
+{"event":"report","label":"1.branch","round":1,"result":"pass","report":"…","harness":"claude-code","model":"sonnet","session_id":"107866d3-…","duration_ms":3195,"cost_usd":0.0132611}
+{"event":"end","status":"succeeded","error":null}
+```
+
+A line that cannot be appended to the events file is dropped, and the run goes on.
+
+### Errors
+
+Exit 1, with no call made, besides the errors of [`theway workflow`](#workflow) and [`theway project`](#project):
+
+```text
+theway: --input <name>: required input is not given
+theway: <path>: <error>
+error: invalid value '<value>' for '--concurrency <n>': must be a positive integer
+error: invalid value '' for '--out <file>': must not be empty
+```
+
+`theway: <path>: <error>` is an events file that cannot be created. Printed after the run, it is an `--out` file that cannot be written, and the exit code is 1.
+
 ## lock
 
 ```text
@@ -467,7 +600,7 @@ theway: <message>
 theway authority
 ```
 
-Prints the Authority rule, a fixed text built into the binary. It reads no file. [`/theway:workflow`](./commands/workflow.mdx) puts this text in every agent prompt.
+Prints the Authority rule, a fixed text built into the binary. It reads no file. [`/theway:workflow`](./commands/workflow.mdx) and [`theway run`](#run) put this text in every agent prompt.
 
 ## See also
 
